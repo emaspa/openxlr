@@ -192,9 +192,9 @@ layout as it stands, or why it cannot, and changes nothing.
 `{"cmd":"loadEqProfile","channel":"xlr1","profile":"builtin:warm"}` puts
 the Warm preset on XLR 1 with its EQ on, and
 `{"cmd":"loadEqProfile","channel":"xlr1","profile":"saved:Podcast"}` a
-saved one. `saveEqProfile` with a `name` and the `bands` of a `setEq`
-saves one, and `renameEqProfile` and `deleteEqProfile` change the saved
-ones.
+saved one. `saveEqProfile` takes a `name`, the `bands` of a `setEq`, and
+optional `gainDb` for the whole curve. Omitting `gainDb` saves 0 dB.
+`renameEqProfile` and `deleteEqProfile` change the saved profiles.
 
 [Noise removal](api.md#noise-removal) takes one command, with any of its
 three fields:

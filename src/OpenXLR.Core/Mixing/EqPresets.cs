@@ -12,7 +12,7 @@ namespace OpenXLR.Core.Mixing;
 
 /// <summary>
 /// A built-in EQ profile: a stable key, its English name, and the EQ with
-/// its bands and the switch on. Clients name it in their own language from
+/// its bands, zero overall gain and the switch on. Clients name it in their own language from
 /// the key; the English name is what the daemon reports.
 /// </summary>
 public sealed record EqPreset(string Key, string Name, MicEq Eq)

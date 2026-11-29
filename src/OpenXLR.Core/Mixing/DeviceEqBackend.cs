@@ -95,12 +95,13 @@ public sealed record UnitEqSupport(string Name, string? Firmware, bool Ready, st
     public double MaxGain { get; init; } = WaveFxEq.DefaultMaxGainDb;
 
     /// <summary>
-    /// Whether the unit can hold <paramref name="eq"/>: no more bands than it
+    /// Whether the unit can hold <paramref name="eq"/>: zero overall gain, no more bands than it
     /// has, and every band's gain within <see cref="MaxGain"/>. A gain is held
     /// to it whatever the band's type, since the unit stores every band's gain.
     /// </summary>
     public bool Holds(MicEq eq)
-        => eq.Bands.Count is >= MicEq.MinimumBands and <= WaveFxEq.Bands && eq.Bands.All(b => Math.Abs(b.Gain) <= MaxGain);
+        => eq.GainDb == 0 && eq.Bands.Count is >= MicEq.MinimumBands and <= WaveFxEq.Bands
+            && eq.Bands.All(b => Math.Abs(b.Gain) <= MaxGain);
 
     /// <summary>
     /// Whether the unit runs the microphone compressor and expander now, and
@@ -156,6 +157,7 @@ public static class DeviceEqMapping
     /// <summary>A microphone's EQ as its unit holds it.</summary>
     public static DeviceEq ToDevice(MicEq eq)
     {
+        if (eq.GainDb != 0) throw new ArgumentException("The device EQ has no overall gain control.", nameof(eq));
         if (MicEq.Check(eq) is not null || eq.Bands.Count > WaveFxEq.Bands)
             throw new ArgumentException("The device EQ supports one to four bands.", nameof(eq));
         return new(eq.Enabled, [.. eq.Bands.Select(ToDevice),

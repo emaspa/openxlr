@@ -20,7 +20,7 @@ public sealed class TuiMixEqTests
     {
         JsonNode root = JsonNode.Parse("""
             {"type":"state","connected":true,"capabilities":{"xlrInputs":1},"state":{},
-             "mixer":{"channels":[],"inserts":{},
+             "mixer":{"channels":[],"inserts":{},"eqLimits":{"gainDb":{"min":-20,"max":20,"step":0.25}},
                       "mixes":[{"id":"monitor","name":"Monitor A","kind":"monitor"},{"id":"stream","name":"Stream","kind":"virtualMic"}]},
              "devices":[],"profiles":[]}
             """)!;
@@ -80,7 +80,9 @@ public sealed class TuiMixEqTests
         app.Handle(new KeyPress(Key.Char, ' '));
         Select(app, "Band 2 gain");
         app.Handle(new KeyPress(Key.Right));
-        Assert.Equal(["setEqEnabled", "setEqBand"], sent.Select(c => c["cmd"]!.GetValue<string>()));
+        Select(app, "EQ gain");
+        app.Handle(new KeyPress(Key.Left));
+        Assert.Equal(["setEqEnabled", "setEqBand", "setEq"], sent.Select(c => c["cmd"]!.GetValue<string>()));
         Assert.All(sent, c =>
         {
             Assert.Equal("stream", c["mix"]!.GetValue<string>());
@@ -88,6 +90,9 @@ public sealed class TuiMixEqTests
         });
         Assert.Equal(2, sent[1]["band"]!.GetValue<int>());
         Assert.Equal(.25, sent[1]["gain"]!.GetValue<double>());
+        Assert.Equal(-.25, sent[2]["eq"]!["gainDb"]!.GetValue<double>());
+        Assert.True(sent[2]["eq"]!["enabled"]!.GetValue<bool>());
+        Assert.Equal(.25, sent[2]["eq"]!["bands"]![1]!["gain"]!.GetValue<double>());
         app.Handle(new KeyPress(Key.Escape));
         Assert.Contains(Frame(app), line => line.Contains("Output volume", StringComparison.Ordinal));
     }

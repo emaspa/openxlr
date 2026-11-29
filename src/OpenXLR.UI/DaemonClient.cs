@@ -585,7 +585,7 @@ public sealed class DaemonClient : IAsyncDisposable, IEqCommands, IEqProfileComm
         Dictionary<string, object> payload = EqCommand("setEq", channel);
         payload["eq"] = new Dictionary<string, object>
         {
-            ["enabled"] = eq.Enabled,
+            ["enabled"] = eq.Enabled, ["gainDb"] = eq.GainDb,
             ["bands"] = eq.Bands.Select(b => new Dictionary<string, object>
             {
                 ["enabled"] = b.Enabled, ["type"] = b.Type, ["frequency"] = b.Frequency, ["gain"] = b.Gain, ["q"] = b.Q,
@@ -594,10 +594,10 @@ public sealed class DaemonClient : IAsyncDisposable, IEqCommands, IEqProfileComm
         return SendAsync(payload);
     }
 
-    public Task<string?> SaveEqProfileAsync(string name, IReadOnlyList<EqBand> bands, bool replace)
+    public Task<string?> SaveEqProfileAsync(string name, IReadOnlyList<EqBand> bands, bool replace, double gainDb)
         => EditLayoutAsync(new Dictionary<string, object>
         {
-            ["cmd"] = "saveEqProfile", ["name"] = name, ["replace"] = replace,
+            ["cmd"] = "saveEqProfile", ["name"] = name, ["replace"] = replace, ["gainDb"] = gainDb,
             ["bands"] = bands.Select(b => new Dictionary<string, object>
             {
                 ["enabled"] = b.Enabled, ["type"] = b.Type, ["frequency"] = b.Frequency, ["gain"] = b.Gain, ["q"] = b.Q,

@@ -66,7 +66,11 @@ public sealed class EqProfileStoreTests : IDisposable
         Assert.Null(state.Problem);
         Assert.Equal(EqPresets.All.Select(p => p.Id), state.Profiles.Select(p => p.Id));
         Assert.Equal(EqPresets.All.Select(p => p.Name), state.Profiles.Select(p => p.Name));
-        Assert.All(state.Profiles, p => Assert.True(p.Builtin));
+        Assert.All(state.Profiles, p =>
+        {
+            Assert.True(p.Builtin);
+            Assert.Equal(0, p.GainDb);
+        });
         // Mic setup offers the voice curves of the same table, not a copy of them.
         Assert.Equal(EqPresets.Voices.Select(p => p.Key), OpenXLR.UI.MicSetupPresets.All.Select(p => p.Id));
         foreach ((EqPreset preset, OpenXLR.UI.MicSetupPreset offered) in EqPresets.Voices.Zip(OpenXLR.UI.MicSetupPresets.All))
@@ -96,7 +100,7 @@ public sealed class EqProfileStoreTests : IDisposable
 
         var exists = Assert.Throws<InvalidDataException>(() => EqProfileStore.Save("voice", Bands(-3)));
         Assert.Equal("an EQ profile named Voice already exists", exists.Message);
-        EqProfileStore.Save("voice", Bands(-3), replace: true);
+        EqProfileStore.Save("voice", Bands(-3), replace: true, gainDb: 2.125);
         Assert.Equal(["voice", "Music", "Bright"], EqProfileStore.Read().Profiles.Select(p => p.Name));
         Assert.Equal(-3, EqProfileStore.Find("saved:VOICE")!.Bands[1].Gain);
 
@@ -124,7 +128,8 @@ public sealed class EqProfileStoreTests : IDisposable
         JsonNode file = JsonNode.Parse(File.ReadAllText(EqProfileStore.FilePath))!;
         Assert.Equal(1, file["version"]!.GetValue<int>());
         Assert.Equal(["version", "profiles"], file.AsObject().Select(p => p.Key));
-        Assert.Equal(["name", "bands"], file["profiles"]![0]!.AsObject().Select(p => p.Key));
+        Assert.Equal(["name", "gainDb", "bands"], file["profiles"]![0]!.AsObject().Select(p => p.Key));
+        Assert.Equal(2.25, file["profiles"]![0]!["gainDb"]!.GetValue<double>());
         JsonNode band = file["profiles"]![0]!["bands"]![1]!;
         Assert.Equal(["enabled", "type", "frequency", "gain", "q"], band.AsObject().Select(p => p.Key));
         Assert.Equal(-3, band["gain"]!.GetValue<double>());
@@ -144,6 +149,7 @@ public sealed class EqProfileStoreTests : IDisposable
             """);
         EqProfileEntry podcast = EqProfileStore.State().Profiles.Single(p => !p.Builtin);
         Assert.Equal("saved:Podcast", podcast.Id);
+        Assert.Equal(0, podcast.GainDb);
         Assert.Equal([80d, 250], podcast.Bands.Select(b => b.Frequency));
         Assert.Equal(MicEq.SnapQ(1.4), podcast.Bands[1].Q);
         EqProfileStore.Save("Second", Bands());
@@ -177,8 +183,21 @@ public sealed class EqProfileStoreTests : IDisposable
         Assert.All(profile.Bands, b => Assert.Null(MicEq.Check(b)));
     }
 
+    [Theory]
+    [InlineData(-21, -20)]
+    [InlineData(21, 20)]
+    [InlineData(-1.125, -1.25)]
+    public void HandEditedGainIsHeldToTheRangeAndSnapped(double gainDb, double expected)
+    {
+        WriteFile(JsonSerializer.Serialize(new { version = 1, profiles = new[] { new { name = "Edited", gainDb, bands = Bands() } } }, Web));
+        Assert.Equal(expected, Assert.Single(EqProfileStore.Read().Profiles).GainDb);
+    }
+
     public static TheoryData<string> UnreadableEntries => new()
     {
+        $$"""{"name":"Text gainDb","gainDb":"2","bands":[{{Band}}]}""",
+        $$"""{"name":"Null gainDb","gainDb":null,"bands":[{{Band}}]}""",
+        $$"""{"name":"Infinite gainDb","gainDb":1e400,"bands":[{{Band}}]}""",
         """{"name":"Bad type","bands":[{"enabled":true,"type":"bandPass","frequency":1000,"gain":0,"q":1}]}""",
         """{"name":"No gain","bands":[{"enabled":true,"type":"peak","frequency":1000,"q":1}]}""",
         """{"name":"Text gain","bands":[{"enabled":true,"type":"peak","frequency":1000,"gain":"3","q":1}]}""",
@@ -303,6 +322,9 @@ public sealed class EqProfileStoreTests : IDisposable
     [InlineData("""{"cmd":"loadEqProfile","channel":"xlr1","profile":"saved:"}""", "loadEqProfile: 'profile' is not a profile id")]
     [InlineData("""{"cmd":"saveEqProfile","name":"Voice","bands":[{"enabled":true,"type":"peak","frequency":1000,"gain":3,"q":1}]}""", null)]
     [InlineData("""{"cmd":"saveEqProfile","name":"Voice","replace":true,"bands":[{"enabled":true,"type":"peak","frequency":1000,"gain":3,"q":1}]}""", null)]
+    [InlineData("""{"cmd":"saveEqProfile","name":"Voice","bands":[""" + Band + """],"gainDb":21}""", "saveEqProfile: gainDb must be -20 to +20 dB")]
+    [InlineData("""{"cmd":"saveEqProfile","name":"Voice","bands":[""" + Band + """],"gainDb":"1"}""", "saveEqProfile: gainDb must be a number")]
+    [InlineData("""{"cmd":"saveEqProfile","name":"Voice","bands":[""" + Band + """],"gainDb":null}""", "saveEqProfile: gainDb must be a number")]
     [InlineData("""{"cmd":"saveEqProfile","name":"Voice"}""", "saveEqProfile: need 'bands'")]
     [InlineData("""{"cmd":"saveEqProfile","name":"Voice","bands":[]}""", "saveEqProfile: need 1 to 16 bands")]
     [InlineData("""{"cmd":"saveEqProfile","name":"Voice","bands":[{"enabled":true,"type":"peak","frequency":1000,"gain":30,"q":1}]}""", "saveEqProfile: band 1: gain must be -20 to +20 dB")]
@@ -313,27 +335,32 @@ public sealed class EqProfileStoreTests : IDisposable
     [InlineData("""{"cmd":"deleteEqProfile"}""", "deleteEqProfile: need 'name', a profile name has 1 to 80 characters and no control characters")]
     public void TheCommandsAreCheckedBeforeTheyAct(string json, string? error) => Assert.Equal(error, Check(json));
 
-    [Fact]
-    public void ALoadBecomesOneSetEqWithTheProfilesBandsAndTheEqOn()
+    [Theory]
+    [InlineData("xlr1", null)]
+    [InlineData("guest", null)]
+    [InlineData(null, "monitor")]
+    public void ALoadBecomesOneSetEqWithTheProfilesCurveAndGain(string? channel, string? mix)
     {
-        EqProfileStore.Save("Six", [.. Enumerable.Repeat(MicEq.Default.Bands[1] with { Gain = 2 }, 6)]);
-        var load = new Command { Cmd = "loadEqProfile", Channel = "guest", Profile = "saved:six" };
+        EqProfileStore.Save("Six", [.. Enumerable.Repeat(MicEq.Default.Bands[1] with { Gain = 2 }, 6)], gainDb: -3.5);
+        var load = new Command { Cmd = "loadEqProfile", Channel = channel, Mix = mix, Profile = "saved:six" };
         Command setEq = MixerService.ProfileEq(load, EqLimits.Instance, out string? error)!;
         Assert.Null(error);
         Assert.Equal("setEq", setEq.Cmd);
-        Assert.Equal("guest", setEq.Channel);
+        Assert.Equal((channel, mix), (setEq.Channel, setEq.Mix));
         MicEq eq = MicEq.Read(setEq.Eq, out error)!;
         Assert.Null(error);
         Assert.True(eq.Enabled);
         Assert.Equal(EqProfileStore.Find("saved:Six")!.Bands, eq.Bands);
-        Assert.Null(Check(JsonSerializer.Serialize(new { cmd = setEq.Cmd, channel = setEq.Channel, eq = setEq.Eq })));
+        Assert.Equal(-3.5, eq.GainDb);
+        Assert.Null(Check(JsonSerializer.Serialize(new { cmd = setEq.Cmd, channel, mix, eq = setEq.Eq })));
 
         Command builtin = MixerService.ProfileEq(load with { Profile = "builtin:broadcast" }, EqLimits.Instance, out _)!;
         Assert.Equal(EqPresets.Broadcast.Eq, MicEq.Read(builtin.Eq, out _));
 
         // A microphone whose EQ takes four bands and no other count refuses six.
         Assert.Null(MixerService.ProfileEq(load, new EqLimits(), out error));
-        Assert.Equal("loadEqProfile: Six has 6 bands, and this microphone's EQ takes 4 to 4", error);
+        string target = mix is null ? "microphone" : "mix";
+        Assert.Equal($"loadEqProfile: Six has 6 bands, and this {target}'s EQ takes 4 to 4", error);
         Assert.Null(MixerService.ProfileEq(load with { Profile = "saved:Gone" }, EqLimits.Instance, out error));
         Assert.Equal("loadEqProfile: there is no EQ profile 'saved:Gone'", error);
     }
@@ -355,17 +382,20 @@ public sealed class EqProfileStoreTests : IDisposable
         Assert.False(again.Ok);
         Assert.Equal("saveEqProfile: an EQ profile named Podcast already exists",
             again.Messages.OfType<ErrorMessage>().Single().Message);
-        Assert.True((await hub.ExecuteForApiAsync($$"""{"cmd":"saveEqProfile","name":"podcast","replace":true,"bands":[{{band}}]}""")).Ok);
+        Assert.Equal(0, EqProfileStore.Find("saved:Podcast")!.GainDb);
+        Assert.True((await hub.ExecuteForApiAsync($$"""{"cmd":"saveEqProfile","name":"podcast","replace":true,"gainDb":-3.36,"bands":[{{band}}]}""")).Ok);
         Assert.True((await hub.ExecuteForApiAsync("""{"cmd":"renameEqProfile","name":"PODCAST","newName":"Voice"}""")).Ok);
         state = hub.Snapshot();
         EqProfileEntry voice = state.EqProfiles!.Single(p => !p.Builtin);
         Assert.Equal(("saved:Voice", "Voice", 1), (voice.Id, voice.Name, voice.Bands.Count));
+        Assert.Equal(-3.25, voice.GainDb);
         Assert.Equal(MicEq.SnapQ(1), voice.Bands[0].Q);
 
         // On the wire: id, name, builtin and bands, each band as setEq carries it.
         JsonNode wire = JsonNode.Parse(JsonSerializer.Serialize(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)))!;
         JsonNode first = wire["eqProfiles"]![0]!;
-        Assert.Equal(["id", "name", "builtin", "bands"], first.AsObject().Select(p => p.Key));
+        Assert.Equal(["id", "name", "builtin", "bands", "gainDb"], first.AsObject().Select(p => p.Key));
+        Assert.Equal(0, first["gainDb"]!.GetValue<double>());
         Assert.Equal(["enabled", "type", "frequency", "gain", "q"], first["bands"]![0]!.AsObject().Select(p => p.Key));
 
         // A hand edit: listEqProfiles reads the file again.

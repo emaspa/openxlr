@@ -624,21 +624,19 @@ public static class CommandValidation
                 return cmd.NewName is not null && cmd.NewName.Length <= 256 && EqProfileStore.ValidName(cmd.NewName.Trim())
                     ? null : $"renameEqProfile: need 'newName', {EqProfileStore.NameRule}";
             case "saveEqProfile":
-                return EqProfileBands(cmd, out string? error) is null ? $"saveEqProfile: {error}" : null;
+                return ReadEqProfile(cmd, out string? error) is null ? $"saveEqProfile: {error}" : null;
             default:
                 return null;
         }
     }
 
-    /// <summary>The bands of a <c>saveEqProfile</c>, read as <c>setEq</c> reads an EQ's; null when they cannot be taken.</summary>
-    internal static IReadOnlyList<EqBand>? EqProfileBands(Command cmd) => EqProfileBands(cmd, out _);
-
-    private static IReadOnlyList<EqBand>? EqProfileBands(Command cmd, out string? error)
+    /// <summary>The curve to save, checked and snapped as for <c>setEq</c>.</summary>
+    internal static MicEq? ReadEqProfile(Command cmd, out string? error)
     {
         error = "need 'bands'";
         if (cmd.Bands.ValueKind != JsonValueKind.Array) return null;
-        MicEq? eq = MicEq.Read(JsonSerializer.SerializeToElement(new { enabled = true, bands = cmd.Bands }), out error);
-        return eq?.Bands;
+        JsonElement gainDb = cmd.GainDb.ValueKind == JsonValueKind.Undefined ? JsonSerializer.SerializeToElement(0) : cmd.GainDb;
+        return MicEq.Read(JsonSerializer.SerializeToElement(new { enabled = true, gainDb, bands = cmd.Bands }), out error);
     }
 
     /// <summary>

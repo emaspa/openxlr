@@ -77,6 +77,12 @@ public sealed partial class DspAudioIntegrationTests
             Assert.Equal(chain.Nodes, Chain("stream", "OpenXLR_ins_").Nodes);
             Assert.Equal(hosts + 1, NativeHosts());
         }
+        MicEq curve = mixer.MixEqFor("stream");
+        Live(() => mixer.SetMixEq("stream", curve with { GainDb = -6 }), flat + 6);
+        Assert.Equal(-6, MixState(mixer, "stream").GainDb);
+        Live(() => mixer.SetMixEqEnabled("stream", false), flat);
+        Live(() => mixer.SetMixEqEnabled("stream", true), flat + 6);
+        Live(() => mixer.SetMixEq("stream", curve), flat + 12);
         Live(() => mixer.SetMixEqBand("stream", 2, new(Enabled: false)), flat);
         Live(() => mixer.SetMixEqBand("stream", 2, new(Enabled: true)), flat + 12);
         Live(() => mixer.SetMixEqEnabled("stream", false), flat);

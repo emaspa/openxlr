@@ -2753,7 +2753,7 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
     <value>Копирај</value>
   </data>
   <data name="EqCopyTip" xml:space="preserve">
-    <value>Копирај овај EQ, његов прекидач и све његове појасеве за лепљење на други микрофон.</value>
+    <value>Копирај стање прекидача, појачање и појасеве за лепљење у други EQ.</value>
   </data>
   <data name="EqPaste" xml:space="preserve">
     <value>Налепи</value>
@@ -2765,10 +2765,10 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
     <value>Ресетуј</value>
   </data>
   <data name="EqResetTip" xml:space="preserve">
-    <value>Врати четири појаса на почетне вредности. Стање укључености EQ-а остаје исто.</value>
+    <value>Врати четири подразумевана појаса и постави појачање EQ-а на 0 dB. Стање укључености EQ-а остаје исто.</value>
   </data>
   <data name="EqResetConfirm" xml:space="preserve">
-    <value>Вратити четири појаса EQ-а {0} на почетне вредности? Стање укључености EQ-а остаје исто.</value>
+    <value>Вратити четири подразумевана појаса и поставити појачање EQ-а {0} на 0 dB? Стање укључености EQ-а остаје исто.</value>
   </data>
   <data name="EqProfileLabel" xml:space="preserve">
     <value>Профил</value>
@@ -2780,10 +2780,10 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
     <value>Сачувани EQ профили</value>
   </data>
   <data name="EqProfileListTip" xml:space="preserve">
-    <value>Изабери профил да примениш његове појасеве на овај микрофон и укључиш његов EQ.</value>
+    <value>Учитај појачање и појасеве профила и укључи EQ.</value>
   </data>
   <data name="EqProfileSaveTip" xml:space="preserve">
-    <value>Сачувај појасеве овог EQ-а под именом, да их учиташ на било ком микрофону.</value>
+    <value>Сачувај појачање и појасеве као EQ профил.</value>
   </data>
   <data name="EqProfileRenameTip" xml:space="preserve">
     <value>Дај изабраном профилу друго име.</value>
@@ -2804,7 +2804,7 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
     <value>Замени EQ профил</value>
   </data>
   <data name="EqProfileReplaceConfirm" xml:space="preserve">
-    <value>EQ профил са именом {0} већ постоји. Заменити његове појасеве појасевима овог EQ-а?</value>
+    <value>EQ профил са именом {0} већ постоји. Заменити његово појачање и појасеве вредностима овог EQ-а?</value>
   </data>
   <data name="EqProfileReplace" xml:space="preserve">
     <value>Замени</value>
@@ -3298,6 +3298,9 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
   <data name="EqAddBand" xml:space="preserve"><value>Додај појас</value></data>
   <data name="EqRemoveBandName" xml:space="preserve"><value>Уклони EQ појас {0}</value></data>
   <data name="EqDeviceBandLimit" xml:space="preserve"><value>{0} подржава највише {1} EQ појаса. Овај EQ ради у софтверу док број појасева поново не стане на уређај.</value></data>
+  <data name="EqGlobalGain" xml:space="preserve"><value>Појачање EQ-а (dB)</value></data>
+  <data name="EqGlobalGainTip" xml:space="preserve"><value>Подеси ниво после свих појасева. EQ профил чува ово појачање заједно са појасевима.</value></data>
+  <data name="EqDeviceGlobalGainLimit" xml:space="preserve"><value>Појачање EQ-а различито од нуле захтева софтверску обраду. Постави појачање на 0 dB да би обрада на уређају била могућа.</value></data>
   <data name="EqDeviceGainLimit" xml:space="preserve"><value>{0} прихвата појачање појаса од -{1} до +{1} dB. Овај EQ ради у софтверу док појачање сваког појаса поново не стане у тај опсег.</value></data>
   <data name="EqRemoveBand" xml:space="preserve"><value>Уклони</value></data>
   <data name="OlderDaemonCannotConnectNote" xml:space="preserve">

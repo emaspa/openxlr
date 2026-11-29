@@ -790,7 +790,8 @@ public sealed partial class WebSocketHub
             switch (cmd.Cmd)
             {
                 case "saveEqProfile":
-                    OpenXLR.Core.Mixing.EqProfileStore.Save(cmd.Name!, CommandValidation.EqProfileBands(cmd)!, cmd.Replace == true);
+                    var eq = CommandValidation.ReadEqProfile(cmd, out _)!;
+                    OpenXLR.Core.Mixing.EqProfileStore.Save(cmd.Name!, eq.Bands, cmd.Replace == true, eq.GainDb);
                     break;
                 case "renameEqProfile":
                     OpenXLR.Core.Mixing.EqProfileStore.Rename(cmd.Name!, cmd.NewName!);
@@ -810,7 +811,7 @@ public sealed partial class WebSocketHub
     private static bool SameEqProfiles(OpenXLR.Core.Mixing.EqProfilesState a, OpenXLR.Core.Mixing.EqProfilesState b)
         => a.Problem == b.Problem && a.Profiles.Count == b.Profiles.Count
            && a.Profiles.Zip(b.Profiles).All(p => p.First.Id == p.Second.Id && p.First.Name == p.Second.Name
-               && p.First.Bands.SequenceEqual(p.Second.Bands));
+               && p.First.GainDb == p.Second.GainDb && p.First.Bands.SequenceEqual(p.Second.Bands));
 
     /// <summary>
     /// Recall a saved profile onto the device and the mixer. Both halves are

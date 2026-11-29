@@ -362,6 +362,10 @@ public sealed class DynamicsTests : IDisposable
         var stage = new SoftwareEqBackend(new PipeWireAdapter(), new FilterHandle("eq", "eq", "eq", host.Process) { NativeHost = host },
             MicEq.Default, MicNoise.Default);
 
+        stage.Apply(MicEq.Default);
+        stage.Apply(MicEq.Default with { GainDb = 5.25 });
+        stage.Apply(MicEq.Default with { GainDb = 5.25 });
+        stage.Apply(MicEq.Default);
         // Never switched on: a helper without them is sent nothing.
         stage.ApplyCompressor(MicCompressor.Default with { Threshold = -30 });
         stage.ApplyExpander(MicExpander.Default);
@@ -374,6 +378,7 @@ public sealed class DynamicsTests : IDisposable
         stage.SetDynamicsMeters(false);
         string[] expected =
         [
+            "set eq_gain_db 5.25", "set eq_gain_db 0",
             "set comp_threshold -30", "set comp_makeup 4.5", "set comp_enabled 1",
             "set exp_hold 80", "set exp_enabled 1",
             "set comp_enabled 0",

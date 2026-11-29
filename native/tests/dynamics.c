@@ -147,10 +147,9 @@ static void check_controls(void) {
     float initial = c->output ? atomic_load(&c->observed) : atomic_load(&c->desired);
     assert(initial == controls[i].initial);
   }
-  // The stage's own controls keep their places ahead of the new ones; only
-  // the stage's two non-finite meters, added later, come after them.
-  assert(!strcmp(h->controls[h->control_count - 3].symbol, "comp_output"));
-  assert(!strcmp(h->controls[h->control_count - 1].symbol, "stage_resets"));
+  // The EQ's stage meters still immediately follow the dynamics controls.
+  assert(find(h, "comp_output") + 1 == find(h, "stage_nonfinite"));
+  assert(find(h, "stage_nonfinite") + 1 == find(h, "stage_resets"));
   release(h);
   puts("controls: the comp_* and exp_* controls and meters at the planned ranges and defaults, after the others");
 }

@@ -21,6 +21,23 @@ public sealed class VariableMicEqTests
     }
 
     [Theory]
+    [InlineData("", 0.0)]
+    [InlineData(",\"gainDb\":-6.14", -6.25)]
+    [InlineData(",\"gainDb\":20", 20.0)]
+    [InlineData(",\"gainDb\":-20", -20.0)]
+    [InlineData(",\"gainDb\":20.01", null)]
+    [InlineData(",\"gainDb\":-20.01", null)]
+    [InlineData(",\"gainDb\":null", null)]
+    [InlineData(",\"gainDb\":\"3\"", null)]
+    public void WholeEqGainIsOptionalAndSnappedOnlyInsideItsRange(string field, double? expected)
+    {
+        using var doc = JsonDocument.Parse("{\"enabled\":true,\"bands\":[{\"enabled\":true,\"type\":\"peak\",\"frequency\":1000,\"gain\":0,\"q\":1}]" + field + "}");
+        MicEq? eq = MicEq.Read(doc.RootElement, out string? error);
+        Assert.Equal(expected, eq?.GainDb);
+        Assert.Equal(expected is null, error is not null);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(17)]
     public void BandCountIsBoundedBeforeValuesAreRead(int count)
@@ -47,7 +64,7 @@ public sealed class VariableMicEqTests
         string directory = Directory.CreateTempSubdirectory("openxlr-variable-eq-").FullName;
         try
         {
-            MicEq eq = new() { Enabled = true, Bands = Enumerable.Range(0, 16).Select(i => new EqBand { Gain = i / 4.0 }).ToArray() };
+            MicEq eq = new() { Enabled = true, GainDb = -5.75, Bands = Enumerable.Range(0, 16).Select(i => new EqBand { Gain = i / 4.0 }).ToArray() };
             MixerSettings settings = new() { Eq = new() { ["xlr1"] = eq } };
             string path = Path.Combine(directory, "mixer.json");
             Assert.Null(settings.Save(path));

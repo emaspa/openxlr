@@ -53,7 +53,8 @@ public sealed class EqResponseTests
                 Assert.True(Math.Abs(EqResponse.MagnitudeDb(eq, row.Rate, frequencies[i]) - row.Db[i]) < 0.01,
                     $"{row.Rate} Hz, {string.Join(", ", row.Bands.Where(b => b.Enabled))} at {frequencies[i]:0.##} Hz: {EqResponse.MagnitudeDb(eq, row.Rate, frequencies[i])} against {row.Db[i]}");
             // Off, the EQ does nothing; the bands still draw.
-            Assert.Equal(0, EqResponse.MagnitudeDb(eq with { Enabled = false }, row.Rate, 1000));
+            Assert.Equal(0, EqResponse.MagnitudeDb(eq with { Enabled = false, GainDb = 3.25 }, row.Rate, 1000));
+            Assert.Equal(EqResponse.MagnitudeDb(eq, row.Rate, 1000) - 2.75, EqResponse.MagnitudeDb(eq with { GainDb = -2.75 }, row.Rate, 1000), 12);
             Assert.Equal(EqResponse.MagnitudeDb(eq, row.Rate, 1000), EqResponse.CascadeDb(row.Bands, row.Rate, 1000), 12);
         }
     }

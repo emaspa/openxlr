@@ -2823,7 +2823,7 @@ Il profilo UCM del Wave XLR Pro resta una configurazione manuale sull'host. Inst
     <value>Copia</value>
   </data>
   <data name="EqCopyTip" xml:space="preserve">
-    <value>Copia questo EQ, il suo interruttore e tutte le sue bande, per incollarlo su un altro microfono.</value>
+    <value>Copia lo stato acceso o spento, il guadagno e le bande per incollarli in un altro EQ.</value>
   </data>
   <data name="EqPaste" xml:space="preserve">
     <value>Incolla</value>
@@ -2835,10 +2835,10 @@ Il profilo UCM del Wave XLR Pro resta una configurazione manuale sull'host. Inst
     <value>Ripristina</value>
   </data>
   <data name="EqResetTip" xml:space="preserve">
-    <value>Riporta le quattro bande ai valori iniziali. L'EQ resta acceso o spento.</value>
+    <value>Ripristina le quattro bande predefinite e riporta il guadagno EQ a 0 dB. L'EQ resta acceso o spento.</value>
   </data>
   <data name="EqResetConfirm" xml:space="preserve">
-    <value>Riportare le quattro bande dell'EQ di {0} ai valori iniziali? L'EQ resta acceso o spento come è ora.</value>
+    <value>Ripristinare le quattro bande predefinite e riportare il guadagno EQ di {0} a 0 dB? L'EQ resta acceso o spento.</value>
   </data>
   <data name="EqProfileLabel" xml:space="preserve">
     <value>Profilo</value>
@@ -2850,10 +2850,10 @@ Il profilo UCM del Wave XLR Pro resta una configurazione manuale sull'host. Inst
     <value>Profili EQ salvati</value>
   </data>
   <data name="EqProfileListTip" xml:space="preserve">
-    <value>Scegli un profilo per applicarne le bande a questo microfono e accenderne l'EQ.</value>
+    <value>Carica il guadagno e le bande del profilo e accende l'EQ.</value>
   </data>
   <data name="EqProfileSaveTip" xml:space="preserve">
-    <value>Salva le bande di questo EQ con un nome, da caricare su qualsiasi microfono.</value>
+    <value>Salva il guadagno e le bande in un profilo EQ.</value>
   </data>
   <data name="EqProfileRenameTip" xml:space="preserve">
     <value>Dai un altro nome al profilo scelto.</value>
@@ -2874,7 +2874,7 @@ Il profilo UCM del Wave XLR Pro resta una configurazione manuale sull'host. Inst
     <value>Sostituisci profilo EQ</value>
   </data>
   <data name="EqProfileReplaceConfirm" xml:space="preserve">
-    <value>Esiste già un profilo EQ chiamato {0}. Sostituire le sue bande con quelle di questo EQ?</value>
+    <value>Esiste già un profilo EQ chiamato {0}. Sostituire il guadagno e le bande con quelli di questo EQ?</value>
   </data>
   <data name="EqProfileReplace" xml:space="preserve">
     <value>Sostituisci</value>
@@ -3383,6 +3383,9 @@ Il profilo UCM del Wave XLR Pro resta una configurazione manuale sull'host. Inst
   <data name="EqAddBand" xml:space="preserve"><value>Aggiungi banda</value></data>
   <data name="EqRemoveBandName" xml:space="preserve"><value>Rimuovi la banda {0} dell'EQ</value></data>
   <data name="EqDeviceBandLimit" xml:space="preserve"><value>{0} supporta fino a {1} bande di EQ. Questo EQ funziona via software finché il numero di bande non rientra di nuovo nell'unità.</value></data>
+  <data name="EqGlobalGain" xml:space="preserve"><value>Guadagno EQ (dB)</value></data>
+  <data name="EqGlobalGainTip" xml:space="preserve"><value>Regola il livello dopo tutte le bande. Il profilo EQ salva questo guadagno insieme alle bande.</value></data>
+  <data name="EqDeviceGlobalGainLimit" xml:space="preserve"><value>Un guadagno EQ diverso da zero richiede l'elaborazione software. Imposta il guadagno EQ a 0 dB per consentire l'elaborazione sul dispositivo.</value></data>
   <data name="EqDeviceGainLimit" xml:space="preserve"><value>{0} accetta guadagni di banda da -{1} a +{1} dB. Questo EQ funziona via software finché il guadagno di ogni banda non rientra di nuovo in questo intervallo.</value></data>
   <data name="EqRemoveBand" xml:space="preserve"><value>Rimuovi</value></data>
   <data name="MicSetupStepLevel" xml:space="preserve">

@@ -2935,7 +2935,7 @@ The Wave XLR Pro UCM profile remains a manual host setup. Install LV2 plugins fr
     <value>Copy</value>
   </data>
   <data name="EqCopyTip" xml:space="preserve">
-    <value>Copy this EQ, its switch and all its bands, to paste on another microphone.</value>
+    <value>Copy the EQ switch, gain and bands to paste into another EQ.</value>
   </data>
   <data name="EqPaste" xml:space="preserve">
     <value>Paste</value>
@@ -2947,10 +2947,10 @@ The Wave XLR Pro UCM profile remains a manual host setup. Install LV2 plugins fr
     <value>Reset</value>
   </data>
   <data name="EqResetTip" xml:space="preserve">
-    <value>Put the four bands back where they start. The EQ stays on or off.</value>
+    <value>Restore the four default bands and set EQ gain to 0 dB. The EQ stays on or off.</value>
   </data>
   <data name="EqResetConfirm" xml:space="preserve">
-    <value>Put the four bands of the {0} EQ back where they start? The EQ stays on or off as it is.</value>
+    <value>Restore the four default bands and set EQ gain to 0 dB for {0}? The EQ stays on or off as it is.</value>
   </data>
   <data name="EqProfileLabel" xml:space="preserve">
     <value>Profile</value>
@@ -2962,10 +2962,10 @@ The Wave XLR Pro UCM profile remains a manual host setup. Install LV2 plugins fr
     <value>Saved EQ profiles</value>
   </data>
   <data name="EqProfileListTip" xml:space="preserve">
-    <value>Pick a profile to put its bands on this microphone and switch its EQ on.</value>
+    <value>Load the profile's gain and bands and switch the EQ on.</value>
   </data>
   <data name="EqProfileSaveTip" xml:space="preserve">
-    <value>Save this EQ's bands under a name, to load on any microphone.</value>
+    <value>Save the gain and bands as an EQ profile.</value>
   </data>
   <data name="EqProfileRenameTip" xml:space="preserve">
     <value>Give the chosen profile another name.</value>
@@ -2986,7 +2986,7 @@ The Wave XLR Pro UCM profile remains a manual host setup. Install LV2 plugins fr
     <value>Replace EQ profile</value>
   </data>
   <data name="EqProfileReplaceConfirm" xml:space="preserve">
-    <value>An EQ profile named {0} already exists. Replace its bands with this EQ's?</value>
+    <value>An EQ profile named {0} already exists. Replace its gain and bands with this EQ's?</value>
   </data>
   <data name="EqProfileReplace" xml:space="preserve">
     <value>Replace</value>
@@ -3927,6 +3927,9 @@ The Wave XLR Pro UCM profile remains a manual host setup. Install LV2 plugins fr
   <data name="EqAddBand" xml:space="preserve"><value>Add band</value></data>
   <data name="EqRemoveBandName" xml:space="preserve"><value>Remove EQ band {0}</value></data>
   <data name="EqDeviceBandLimit" xml:space="preserve"><value>{0} supports up to {1} EQ bands. This EQ runs in software until its band count fits the unit again.</value></data>
+  <data name="EqGlobalGain" xml:space="preserve"><value>EQ gain (dB)</value></data>
+  <data name="EqGlobalGainTip" xml:space="preserve"><value>Adjust the level after all bands. EQ profiles save this gain with the bands.</value></data>
+  <data name="EqDeviceGlobalGainLimit" xml:space="preserve"><value>Nonzero EQ gain requires software processing. Set EQ gain to 0 dB to allow processing on the unit.</value></data>
   <data name="EqDeviceGainLimit" xml:space="preserve"><value>{0} takes band gains from -{1} to +{1} dB. This EQ runs in software until every band's gain fits that range again.</value></data>
   <data name="EqRemoveBand" xml:space="preserve"><value>Remove</value></data>
   <data name="NoiseRemoval" xml:space="preserve">

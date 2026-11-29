@@ -292,9 +292,11 @@ public sealed class MicEqTests
     [Fact]
     public void TheNativeControlsCarryEveryValueByItsSymbol()
     {
-        MicEq eq = MicEq.Default with { Enabled = true };
+        Assert.DoesNotContain("eq_gain_db", SoftwareEqBackend.Controls(MicEq.Default).Keys);
+        MicEq eq = MicEq.Default with { Enabled = true, GainDb = -4.25 };
         Dictionary<string, double> controls = SoftwareEqBackend.Controls(eq);
-        Assert.Equal(21, controls.Count);
+        Assert.Equal(22, controls.Count);
+        Assert.Equal(-4.25, controls["eq_gain_db"]);
         Assert.Equal(1, controls["enabled"]);
         Assert.Equal(0, controls["band1_type"]);
         Assert.Equal(2, controls["band2_type"]);

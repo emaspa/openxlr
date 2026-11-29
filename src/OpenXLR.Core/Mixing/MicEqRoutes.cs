@@ -739,14 +739,14 @@ public sealed partial class Mixer
         string processing = EqProcessingLocked(channel);
         MicEqDevice? device = EqDeviceStateLocked(channel, carried);
         if (_eqDevices.ContainsKey(channel))
-            return new MicEqState(eq.Enabled, eq.Bands, "device", true, null) { Processing = processing, Device = device };
+            return new MicEqState(eq.Enabled, eq.Bands, "device", true, null) { GainDb = eq.GainDb, Processing = processing, Device = device };
         bool installed = _pw.EqHostInstalled;
         bool blocked = _restarts.Blocked(EqKey(channel));
         string? error = !installed ? EqNeedsHost
             : blocked ? _restarts.Message(EqKey(channel), EqGivenUp)
             : eq.Enabled ? _eqErrors.GetValueOrDefault(channel) : null;
         string? backend = _eqStages.ContainsKey(channel) ? "software" : null;
-        return new MicEqState(eq.Enabled, eq.Bands, backend, installed && !blocked, error) { Processing = processing, Device = device };
+        return new MicEqState(eq.Enabled, eq.Bands, backend, installed && !blocked, error) { GainDb = eq.GainDb, Processing = processing, Device = device };
     }
 
     /// <summary>

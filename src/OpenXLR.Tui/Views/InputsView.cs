@@ -314,7 +314,7 @@ internal sealed class InputsView : View
                 rows.Add(new ActionRow($"{channel.Name} bands", "edit EQ",
                     () => _eqEditor = new EqEditor(id, link.SessionRevision)));
             if (!eq.Offered) continue;
-            rows.Add(new ChoiceRow($"{channel.Name} EQ runs", places, eq.Processing == "software" ? 1 : 0,
+            rows.Add(new ChoiceRow(eq.GainDb == 0 ? $"{channel.Name} EQ runs" : $"{channel.Name} EQ preference", places, eq.Processing == "software" ? 1 : 0,
                 index => link.Send("setEqProcessing", body =>
                 {
                     body["channel"] = id;

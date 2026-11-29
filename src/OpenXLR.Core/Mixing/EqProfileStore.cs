@@ -6,8 +6,8 @@ using System.Text.Json;
 
 namespace OpenXLR.Core.Mixing;
 
-/// <summary>A saved microphone EQ: a name and its bands, as <c>setEq</c> carries them, with no channel and no switch.</summary>
-public sealed record SavedEqProfile(string Name, IReadOnlyList<EqBand> Bands);
+/// <summary>A named EQ curve and its gain, without a target or an on switch.</summary>
+public sealed record SavedEqProfile(string Name, IReadOnlyList<EqBand> Bands, double GainDb = 0);
 
 /// <summary>What the profile file holds: the profiles that read, and how many entries did not.</summary>
 public sealed record SavedEqProfileList(IReadOnlyList<SavedEqProfile> Profiles, int Unreadable)
@@ -15,8 +15,8 @@ public sealed record SavedEqProfileList(IReadOnlyList<SavedEqProfile> Profiles, 
     public static SavedEqProfileList Empty { get; } = new([], 0);
 }
 
-/// <summary>One profile as the state lists it: built in or saved, its id, name and bands.</summary>
-public sealed record EqProfileEntry(string Id, string Name, bool Builtin, IReadOnlyList<EqBand> Bands);
+/// <summary>One profile as the state lists it: built in or saved, its id, name, bands and gain.</summary>
+public sealed record EqProfileEntry(string Id, string Name, bool Builtin, IReadOnlyList<EqBand> Bands, double GainDb = 0);
 
 /// <summary>
 /// Why the profile file is not listed whole: <c>unreadable</c> (some entries
@@ -141,7 +141,13 @@ public static class EqProfileStore
             if (ReadBand(band) is not { } value) return null;
             read.Add(value);
         }
-        return new(text, read);
+        double gainDb = 0;
+        if (entry.TryGetProperty("gainDb", out JsonElement gain))
+        {
+            if (gain.ValueKind != JsonValueKind.Number || !gain.TryGetDouble(out gainDb) || !double.IsFinite(gainDb)) return null;
+            gainDb = MicEq.SnapGain(Math.Clamp(gainDb, MicEq.MinGain, MicEq.MaxGain));
+        }
+        return new(text, read, gainDb);
     }
 
     /// <summary>
@@ -198,8 +204,8 @@ public static class EqProfileStore
             catch (EqProfileFileException ex) { problem = new(ex.Reason, null, path, ex.Message); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { problem = new("failed", null, path, ex.Message); }
             _state = new(
-                [.. EqPresets.All.Select(p => new EqProfileEntry(p.Id, p.Name, true, p.Eq.Bands)),
-                 .. saved.Select(p => new EqProfileEntry(EqProfileIds.Saved(p.Name), p.Name, false, p.Bands))],
+                [.. EqPresets.All.Select(p => new EqProfileEntry(p.Id, p.Name, true, p.Eq.Bands, p.Eq.GainDb)),
+                 .. saved.Select(p => new EqProfileEntry(EqProfileIds.Saved(p.Name), p.Name, false, p.Bands, p.GainDb))],
                 problem);
             _seen = seen;
             return _state;
@@ -217,7 +223,7 @@ public static class EqProfileStore
     {
         if (id is null) return null;
         if (id.StartsWith(EqProfileIds.BuiltinPrefix, StringComparison.Ordinal))
-            return EqPresets.FindId(id) is { } preset ? new(preset.Id, preset.Name, true, preset.Eq.Bands) : null;
+            return EqPresets.FindId(id) is { } preset ? new(preset.Id, preset.Name, true, preset.Eq.Bands, preset.Eq.GainDb) : null;
         if (!id.StartsWith(EqProfileIds.SavedPrefix, StringComparison.Ordinal)) return null;
         string name = id[EqProfileIds.SavedPrefix.Length..];
         return State().Profiles.FirstOrDefault(p => !p.Builtin && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -235,16 +241,17 @@ public static class EqProfileStore
     }
 
     /// <summary>
-    /// Save bands under a name. A name already saved is refused unless
-    /// <paramref name="replace"/>, which puts the new bands in its place.
-    /// Bands outside the EQ's ranges are refused, not held.
+    /// Save a curve under a name. A name already saved is refused unless
+    /// <paramref name="replace"/> is set. Values outside the EQ's ranges are refused.
     /// </summary>
-    public static SavedEqProfile Save(string name, IReadOnlyList<EqBand> bands, bool replace = false)
+    public static SavedEqProfile Save(string name, IReadOnlyList<EqBand> bands, bool replace = false, double gainDb = 0)
     {
         name = name.Trim();
         if (!ValidName(name)) throw new InvalidDataException(NameRule);
-        if (MicEq.Check(new MicEq { Bands = bands }) is { } problem) throw new InvalidDataException($"bands: {problem}");
-        var profile = new SavedEqProfile(name, [.. bands.Select(Clamp)]);
+        var eq = new MicEq { Bands = bands, GainDb = gainDb };
+        if (MicEq.Check(eq) is { } problem) throw new InvalidDataException(problem);
+        eq = MicEq.Snap(eq);
+        var profile = new SavedEqProfile(name, eq.Bands, eq.GainDb);
         lock (Gate)
         {
             List<SavedEqProfile> profiles = Writable();
@@ -307,6 +314,7 @@ public static class EqProfileStore
             profiles = profiles.Select(p => new
             {
                 name = p.Name,
+                gainDb = p.GainDb,
                 bands = p.Bands.Select(b => new { enabled = b.Enabled, type = b.Type, frequency = b.Frequency, gain = b.Gain, q = b.Q }),
             }),
         };

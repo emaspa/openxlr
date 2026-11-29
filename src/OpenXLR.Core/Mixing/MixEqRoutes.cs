@@ -364,7 +364,7 @@ public sealed partial class Mixer
             : blocked ? _restarts.Message(key, MixEqGivenUp)
             : eq.Enabled ? _mixEqErrors.GetValueOrDefault(mix) : null;
         string? backend = _mixEqStages.ContainsKey(mix) ? "software" : null;
-        return new MicEqState(eq.Enabled, eq.Bands, backend, installed && !blocked, error) { Processing = MicEqProcessing.Software };
+        return new MicEqState(eq.Enabled, eq.Bands, backend, installed && !blocked, error) { GainDb = eq.GainDb, Processing = MicEqProcessing.Software };
     }
 
     /// <summary>The saved EQs as the settings file keeps them: every mix of the layout that has one.</summary>

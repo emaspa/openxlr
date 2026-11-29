@@ -70,8 +70,8 @@ public sealed class EqProfileTests : IDisposable
             finally { Push(); }
         }
 
-        public Task<string?> SaveEqProfileAsync(string name, IReadOnlyList<EqBand> bands, bool replace) => Run("saveEqProfile", () =>
-            Store.Save(name, [.. bands.Select(b => new StoreBand { Enabled = b.Enabled, Type = b.Type, Frequency = b.Frequency, Gain = b.Gain, Q = b.Q })], replace));
+        public Task<string?> SaveEqProfileAsync(string name, IReadOnlyList<EqBand> bands, bool replace, double gainDb) => Run("saveEqProfile", () =>
+            Store.Save(name, [.. bands.Select(b => new StoreBand { Enabled = b.Enabled, Type = b.Type, Frequency = b.Frequency, Gain = b.Gain, Q = b.Q })], replace, gainDb));
 
         public Task<string?> RenameEqProfileAsync(string name, string newName) => Run("renameEqProfile", () => Store.Rename(name, newName));
 
@@ -122,6 +122,8 @@ public sealed class EqProfileTests : IDisposable
         var daemon = new Daemon();
         using MicEqViewModel xlr1 = Eq(daemon, "xlr1"), xlr2 = Eq(daemon, "xlr2");
         xlr1.Enabled = true;
+        xlr1.Apply(new JsonObject { ["enabled"] = true }, JsonNode.Parse("""{"gainDb":{"min":-20,"max":20,"step":0.25}}"""));
+        xlr1.GainDbValue = -4.25m;
         xlr1.Bands[1].DragTo(1000, 6);
         xlr1.Bands[3].Enabled = true;
         daemon.Sent.Clear();
@@ -143,6 +145,7 @@ public sealed class EqProfileTests : IDisposable
         // The other editor lists it too, without being asked, and its EQ holds none of the list.
         EqProfile listed = Assert.Single(Saved(loading));
         Assert.Equal(xlr1.Current.Bands, listed.Bands);
+        Assert.Equal(-4.25, listed.GainDb);
         Assert.Equal("Podcast", listed.DisplayName);
         Assert.Null(loading.Selected);
         Assert.Empty(daemon.Sent);
@@ -153,6 +156,8 @@ public sealed class EqProfileTests : IDisposable
         Assert.Same(listed, loading.Selected);
         Assert.Null(loading.Error);
         Assert.True(xlr2.Enabled);
+        Assert.Equal(-4.25, xlr2.Current.GainDb);
+        Assert.False(listed.HeldBy(xlr2.Current with { GainDb = 0 }));
         Assert.Equal(1000, xlr2.Bands[1].Frequency);
         Assert.Equal(6, xlr2.Bands[1].Gain);
         // The same profile again is no pick: a list does not report its own choice.

@@ -124,7 +124,10 @@ public sealed record Command
     /// <summary>"saveEqProfile": the bands to save, each as <c>setEq</c> carries them, 1 to 16.</summary>
     [JsonPropertyName("bands")] public System.Text.Json.JsonElement Bands { get; init; }
 
-    /// <summary>"saveEqProfile": put the bands in place of a saved profile of that name rather than refuse it.</summary>
+    /// <summary>"saveEqProfile": gain of the whole curve in dB, zero when omitted.</summary>
+    [JsonPropertyName("gainDb")] public System.Text.Json.JsonElement GainDb { get; init; }
+
+    /// <summary>"saveEqProfile": replace a saved profile of that name rather than refuse it.</summary>
     [JsonPropertyName("replace")] public bool? Replace { get; init; }
 
     /// <summary>"renameEqProfile": the saved profile's new name.</summary>

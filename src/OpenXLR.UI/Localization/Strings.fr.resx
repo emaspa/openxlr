@@ -2953,7 +2953,7 @@ Le profil UCM du Wave XLR Pro reste une configuration manuelle de l'hôte. Insta
     <value>Copier</value>
   </data>
   <data name="EqCopyTip" xml:space="preserve">
-    <value>Copie cet égaliseur, son commutateur et toutes ses bandes, pour le coller sur un autre microphone.</value>
+    <value>Copie l'état de l'égaliseur, son gain et ses bandes pour les coller dans un autre égaliseur.</value>
   </data>
   <data name="EqPaste" xml:space="preserve">
     <value>Coller</value>
@@ -2965,10 +2965,10 @@ Le profil UCM du Wave XLR Pro reste une configuration manuelle de l'hôte. Insta
     <value>Réinitialiser</value>
   </data>
   <data name="EqResetTip" xml:space="preserve">
-    <value>Remet les quatre bandes à leur position de départ. L'égaliseur reste activé ou désactivé.</value>
+    <value>Rétablit les quatre bandes par défaut et remet le gain à 0 dB. L'égaliseur reste activé ou désactivé.</value>
   </data>
   <data name="EqResetConfirm" xml:space="preserve">
-    <value>Remettre les quatre bandes de l'égaliseur de {0} à leur position de départ ? L'égaliseur reste activé ou désactivé, tel qu'il est.</value>
+    <value>Rétablir les quatre bandes par défaut et remettre le gain de l'égaliseur de {0} à 0 dB ? L'égaliseur reste activé ou désactivé.</value>
   </data>
   <data name="EqProfileLabel" xml:space="preserve">
     <value>Profil</value>
@@ -2980,10 +2980,10 @@ Le profil UCM du Wave XLR Pro reste une configuration manuelle de l'hôte. Insta
     <value>Profils d'égaliseur enregistrés</value>
   </data>
   <data name="EqProfileListTip" xml:space="preserve">
-    <value>Choisissez un profil pour appliquer ses bandes à ce microphone et activer son égaliseur.</value>
+    <value>Charge le gain et les bandes du profil et active l'égaliseur.</value>
   </data>
   <data name="EqProfileSaveTip" xml:space="preserve">
-    <value>Enregistre les bandes de cet égaliseur sous un nom, pour les charger sur n'importe quel microphone.</value>
+    <value>Enregistre le gain et les bandes dans un profil d'égaliseur.</value>
   </data>
   <data name="EqProfileRenameTip" xml:space="preserve">
     <value>Donne un autre nom au profil choisi.</value>
@@ -3004,7 +3004,7 @@ Le profil UCM du Wave XLR Pro reste une configuration manuelle de l'hôte. Insta
     <value>Remplacer le profil d'égaliseur</value>
   </data>
   <data name="EqProfileReplaceConfirm" xml:space="preserve">
-    <value>Un profil d'égaliseur nommé {0} existe déjà. Remplacer ses bandes par celles de cet égaliseur ?</value>
+    <value>Un profil d'égaliseur nommé {0} existe déjà. Remplacer son gain et ses bandes par ceux de cet égaliseur ?</value>
   </data>
   <data name="EqProfileReplace" xml:space="preserve">
     <value>Remplacer</value>
@@ -3951,6 +3951,9 @@ Le profil UCM du Wave XLR Pro reste une configuration manuelle de l'hôte. Insta
   <data name="EqDeviceBandLimit" xml:space="preserve">
     <value>Le {0} prend en charge jusqu'à {1} bandes d'égaliseur. Cet égaliseur s'exécute en logiciel jusqu'à ce que son nombre de bandes convienne de nouveau à l'appareil.</value>
   </data>
+  <data name="EqGlobalGain" xml:space="preserve"><value>Gain de l'égaliseur (dB)</value></data>
+  <data name="EqGlobalGainTip" xml:space="preserve"><value>Règle le niveau après toutes les bandes. Le profil de l'égaliseur enregistre ce gain avec les bandes.</value></data>
+  <data name="EqDeviceGlobalGainLimit" xml:space="preserve"><value>Un gain d'égaliseur différent de zéro nécessite un traitement logiciel. Réglez le gain sur 0 dB pour permettre le traitement sur l'interface.</value></data>
   <data name="EqDeviceGainLimit" xml:space="preserve">
     <value>Le {0} accepte des gains de bande de -{1} à +{1} dB. Cet égaliseur s'exécute en logiciel jusqu'à ce que le gain de chaque bande rentre de nouveau dans cette plage.</value>
   </data>
