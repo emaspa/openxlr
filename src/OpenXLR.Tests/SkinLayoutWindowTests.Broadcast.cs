@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.VisualTree;
 using OpenXLR.UI;
 using OpenXLR.UI.Layout;
@@ -107,7 +108,16 @@ internal static partial class SkinLayoutWindowTests
                 LayoutIconBlock icon = RowHead(window, id).GetVisualDescendants().OfType<LayoutIconBlock>().Single();
                 Assert.True(icon.IsEffectivelyVisible, id);
                 Assert.Equal(id != "music", icon.DrawsPath);
-                Assert.True(icon.Bounds.Width > 8 && icon.Bounds.Height > 8, id);
+                Assert.True(icon.Bounds.Height > 8, id);
+                if (icon.DrawsPath)
+                    Assert.True(icon.Bounds.Width > 8, id);
+                else
+                {
+                    // A text icon can be narrower than a vector. Require a real glyph and room for it.
+                    var run = Assert.Single(Assert.Single(icon.TextLayout.TextLines).TextRuns.OfType<ShapedTextRun>());
+                    Assert.NotEqual(0, (int)Assert.Single(run.GlyphRun.GlyphInfos).GlyphIndex);
+                    Assert.True(icon.TextLayout.Width > 0 && icon.Bounds.Width >= icon.TextLayout.Width, id);
+                }
             }
             Assert.Equal("♫", RowHead(window, "music").GetVisualDescendants().OfType<LayoutIconBlock>().Single().Text);
             Assert.Equal("camera", RowHead(window, "cam").GetVisualDescendants().OfType<LayoutIconBlock>().Single().Shown);
