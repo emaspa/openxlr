@@ -1033,6 +1033,14 @@ public sealed class EqEditorWindowTests
                             $"{number.Name} leaves {box.Bounds.Width:0.#} for its value, {where}");
                     }
                 }
+                // The whole EQ's gain is drawn whole too: "+20.00" at the most.
+                NumericUpDown overall = editor.FindControl<NumericUpDown>("EqGlobalGain")!;
+                AssertInside(overall, editor);
+                TextBox overallBox = overall.GetVisualDescendants().OfType<TextBox>().Single();
+                var overallWidest = new TextBlock { Text = "+20.00", FontSize = overallBox.FontSize, FontFamily = overallBox.FontFamily };
+                overallWidest.Measure(Size.Infinity);
+                Assert.True(overallBox.Bounds.Width - overallBox.Padding.Left - overallBox.Padding.Right >= overallWidest.DesiredSize.Width,
+                    $"EqGlobalGain leaves {overallBox.Bounds.Width:0.#} for its value, {where}");
                 AssertInside(editor.FindControl<TextBlock>("EqStatus")!, editor);
                 Capture(editor, $"eq-editor-{Sizing(touch)}-{width}");
             }

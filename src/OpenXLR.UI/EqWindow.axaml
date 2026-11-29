@@ -93,7 +93,7 @@
         <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding SupportsGainDb}" ToolTip.Tip="{loc:Text Key=EqGlobalGainTip}">
           <TextBlock Text="{loc:Text Key=EqGlobalGain}" VerticalAlignment="Center"/>
           <NumericUpDown Name="EqGlobalGain" Value="{Binding GainDbValue, Mode=TwoWay}" Increment="0.25" Minimum="-20" Maximum="20"
-                         FormatString="+0.00;-0.00;0.00" Width="116" AutomationProperties.Name="{loc:Text Key=EqGlobalGain}"/>
+                         FormatString="+0.00;-0.00;0.00" MinWidth="150" AutomationProperties.Name="{loc:Text Key=EqGlobalGain}"/>
         </StackPanel>
         <Button Name="EqAddBand" Content="{loc:Text Key=EqAddBand}" Click="OnAddBand" IsVisible="{Binding VariableBands}"
                 IsEnabled="{Binding CanAddBand}" HorizontalAlignment="Left"/>
