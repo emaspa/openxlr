@@ -12,7 +12,7 @@
 %global deepfilter_version 0.5.6
 
 Name:           openxlr
-Version: 0.9.5
+Version: 0.9.6
 Release:        1%{?dist}
 Summary:        Linux Wave Link replacement for Elgato XLR interfaces and Wave microphones
 # OpenXLR is GPL-3.0-only. The native helper links RNNoise (BSD-3-Clause),
@@ -280,6 +280,10 @@ MSG
 %{_datadir}/gnome-shell/extensions/openxlr-focus@emaspa.github.com/
 
 %changelog
+* Sun Nov 29 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.6-1
+- Every EQ has an overall gain from -20 to +20 dB, saved with each EQ profile; a Wave FX unit's EQ runs in software while it is not 0 dB.
+- Avalonia 12.2.
+
 * Sat Nov 28 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.5-1
 - Windows VST3 and CLAP plugins run on a Windows plugin host built into the package, editors included, with Wine as the only addition.
 - Inserts and plugin folders move from yabridge on update, with a host choice per plugin and for all of them; the companion is frozen.

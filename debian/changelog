@@ -1,3 +1,10 @@
+openxlr (0.9.6) resolute; urgency=medium
+
+  * Every EQ has an overall gain from -20 to +20 dB, saved with each EQ profile; a Wave FX unit's EQ runs in software while it is not 0 dB.
+  * Avalonia 12.2.
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Sun, 29 Nov 2026 18:10:04 +0000
+
 openxlr (0.9.5) resolute; urgency=medium
 
   * Windows VST3 and CLAP plugins run on a Windows plugin host built into the package, editors included, with Wine as the only addition.
