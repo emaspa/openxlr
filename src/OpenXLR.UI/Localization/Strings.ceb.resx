@@ -2753,7 +2753,7 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
     <value>Kopyaha</value>
   </data>
   <data name="EqCopyTip" xml:space="preserve">
-    <value>Kopyaha kining EQ, ang switch ug mga band niini, aron i-paste sa laing mikropono.</value>
+    <value>Kopyaha ang switch, gain ug mga band aron i-paste sa laing EQ.</value>
   </data>
   <data name="EqPaste" xml:space="preserve">
     <value>I-paste</value>
@@ -2765,10 +2765,10 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
     <value>I-reset</value>
   </data>
   <data name="EqResetTip" xml:space="preserve">
-    <value>Ibalik ang upat ka band sa sinugdanang value. Dili mausab ang on/off sa EQ.</value>
+    <value>Ibalik ang upat ka default nga band ug itakda ang gain sa EQ sa 0 dB. Dili mausab ang on/off sa EQ.</value>
   </data>
   <data name="EqResetConfirm" xml:space="preserve">
-    <value>Ibalik ang upat ka band sa EQ sa {0} sa sinugdanang value? Dili mausab ang on/off sa EQ.</value>
+    <value>Ibalik ang upat ka default nga band ug itakda ang gain sa EQ sa {0} sa 0 dB? Dili mausab ang on/off sa EQ.</value>
   </data>
   <data name="EqProfileLabel" xml:space="preserve">
     <value>Profile</value>
@@ -2780,10 +2780,10 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
     <value>Mga na-save nga EQ profile</value>
   </data>
   <data name="EqProfileListTip" xml:space="preserve">
-    <value>Pagpili og profile aron ibutang ang mga band niini niining mikropono ug i-on ang EQ niini.</value>
+    <value>I-load ang gain ug mga band sa profile ug i-on ang EQ.</value>
   </data>
   <data name="EqProfileSaveTip" xml:space="preserve">
-    <value>I-save ang mga band niining EQ ubos sa usa ka ngalan, aron i-load sa bisan unsang mikropono.</value>
+    <value>I-save ang gain ug mga band isip EQ profile.</value>
   </data>
   <data name="EqProfileRenameTip" xml:space="preserve">
     <value>Hatagi og laing ngalan ang napiling profile.</value>
@@ -2804,7 +2804,7 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
     <value>Ilisan ang EQ profile</value>
   </data>
   <data name="EqProfileReplaceConfirm" xml:space="preserve">
-    <value>Aduna nay EQ profile nga ginganlan og {0}. Ilisan ang mga band niini sa mga band niining EQ?</value>
+    <value>Aduna nay EQ profile nga ginganlan og {0}. Ilisan ang gain ug mga band niini sa mga value niining EQ?</value>
   </data>
   <data name="EqProfileReplace" xml:space="preserve">
     <value>Ilisan</value>
@@ -3298,6 +3298,9 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
   <data name="EqAddBand" xml:space="preserve"><value>Idugang ang band</value></data>
   <data name="EqRemoveBandName" xml:space="preserve"><value>Tangtanga ang EQ band {0}</value></data>
   <data name="EqDeviceBandLimit" xml:space="preserve"><value>Hangtod {1} ka EQ band ang masuportahan sa {0}. Nagdagan kining EQ sa software hangtod mohaum na usab sa unit ang gidaghanon sa mga band.</value></data>
+  <data name="EqGlobalGain" xml:space="preserve"><value>Gain sa EQ (dB)</value></data>
+  <data name="EqGlobalGainTip" xml:space="preserve"><value>Usba ang lebel human sa tanang band. Ang EQ profile magtipig niining gain uban sa mga band.</value></data>
+  <data name="EqDeviceGlobalGainLimit" xml:space="preserve"><value>Kon dili 0 dB ang gain sa EQ, kinahanglan ang software. Ibalik ang gain sa 0 dB aron magamit pag-usab ang EQ sa unit.</value></data>
   <data name="EqDeviceGainLimit" xml:space="preserve"><value>Modawat ang {0} og band gain gikan -{1} hangtod +{1} dB. Nagdagan kining EQ sa software hangtod mohaum na usab sa maong range ang gain sa matag band.</value></data>
   <data name="EqRemoveBand" xml:space="preserve"><value>Tangtanga</value></data>
   <data name="OlderDaemonCannotConnectNote" xml:space="preserve">

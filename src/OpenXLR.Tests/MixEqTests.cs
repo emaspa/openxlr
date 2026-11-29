@@ -155,10 +155,15 @@ public sealed class MixEqTests
     public void AProfileRoundTripsTheEqsAndAnOlderOneLeavesThemOut()
     {
         var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-        var scene = new MixerScene { MixEq = new() { ["stream"] = EqPresets.VoicesForward.Eq, ["monitor"] = MicEq.Default } };
+        var scene = new MixerScene
+        {
+            Eq = new() { ["xlr1"] = EqPresets.Warm.Eq with { GainDb = 1.5 }, ["guest"] = MicEq.Default with { GainDb = -5 } },
+            MixEq = new() { ["stream"] = EqPresets.VoicesForward.Eq with { GainDb = -2.25 }, ["monitor"] = MicEq.Default },
+        };
         string text = JsonSerializer.Serialize(scene, json);
         Assert.Contains("\"mixEq\"", text);
         MixerScene back = JsonSerializer.Deserialize<MixerScene>(text, json)!;
+        Assert.Equal(scene.Eq, back.Eq);
         Assert.Equal(scene.MixEq, back.MixEq);
         SavedMixerValidation.Validate(back);
         Assert.Null(JsonSerializer.Deserialize<MixerScene>("{}", json)!.MixEq);

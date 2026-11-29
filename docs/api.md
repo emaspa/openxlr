@@ -394,12 +394,12 @@ failure in that final acknowledgement (or an `error` without a request id):
 | `stopAudition` | none | fade the audition out; the clips playing in SFX play on. No error while the board is off or nothing is auditioned |
 | `restoreStarterSounds` | none | add back each [starter sound](#starter-sounds) the library no longer has, after the clips there, which are kept. Answered with `starterSounds`, whose `message` says when none is missing. A starter clip counts as present by its `starter` id, whatever its name and page are now. Each clip is checked by the helper as `importClip` checks a file, and one that fails is left out and named. Refused, with nothing changed, when the starter sounds are not installed, when no missing clip can be added, while a library export or import runs, and without the native plugin host. Runs beside the connection's later commands, as `importClip` does |
 | `getSoundboard` | none | answered with `soundboard`, for a client that wants the board without the whole state |
-| `setEq` | `channel` or `mix`, `eq` | replace a microphone's or a mix's whole EQ: `eq` is `{enabled, bands}` with 1 to 16 bands, each `{enabled, type, frequency, gain, q}` with every field. `channel` is `xlr1`, `xlr2` or any capture input, on one mono port or a stereo pair; any other channel is refused with `'<id>' is not a microphone or capture input`. `mix` is any mix's id, for its [output EQ](#output-eq), and takes the place of `channel`: a command with both, or with neither, is refused. See [microphone EQ](#microphone-eq) |
+| `setEq` | `channel` or `mix`, `eq` | replace a microphone's or a mix's whole EQ: `eq` is `{enabled, bands, gainDb?}` with 1 to 16 bands, each `{enabled, type, frequency, gain, q}` with every field. `channel` is `xlr1`, `xlr2` or any capture input, on one mono port or a stereo pair; any other channel is refused with `'<id>' is not a microphone or capture input`. `mix` is any mix's id, for its [output EQ](#output-eq), and takes the place of `channel`: a command with both, or with neither, is refused. See [microphone EQ](#microphone-eq) |
 | `setEqEnabled` | `channel` or `mix`, `value` | the EQ's own switch, a boolean. Off bypasses inside the running stage, so on and off compare at once |
 | `setEqBand` | `channel` or `mix`, `band`, at least one of `enabled`, `type`, `frequency`, `gain`, `q` | change part of one existing band, numbered from 1 to 16; an absent field keeps its value. Values outside the ranges are refused, not clamped, and what is taken is snapped onto the EQ's steps. Switching the EQ on, here or through `setEq`, is refused at once when the native plugin host is not installed and no unit runs the channel's EQ (a mix's EQ always needs the host). While [hardware mixing](#hardware-mixing) runs, the three are refused on a mix the unit builds |
 | `setEqProcessing` | `channel`, `value` | where a microphone's EQ runs when the unit it carries can run it: `device` (the default) on the unit's own DSP, or `software` on this computer. Any other value is refused. Saved in `mixer.json` under `eqProcessing`, never in a profile. Moving between the two switches the leaving one off first. Refused on a capture input, whose EQ always runs on this computer, and with `mix`, since a mix's EQ always runs on this computer too. See [where the EQ runs](#where-the-eq-runs) |
-| `loadEqProfile` | `channel` or `mix`, `profile` | put an [EQ profile](#eq-profiles)'s bands on a microphone or a mix and switch its EQ on, as one `setEq` with the profile's bands and `enabled` true, checked and refused as that `setEq` is. `profile` is an id from `eqProfiles`: `builtin:` and a key, or `saved:` and a saved profile's name, matched whatever its case. The channel and mix rules are those of `setEq`. Refused for a profile the daemon does not list, and for one with a band count the EQ does not take |
-| `saveEqProfile` | `name`, `bands`, optional `replace` | save bands under a name as a saved EQ profile: `bands` is 1 to 16 bands as `setEq` takes them, refused, not clamped, outside the ranges and snapped onto the EQ's steps. A name already saved, compared without case, is refused unless `replace` is true, which puts the new bands in its place. Names have 1 to 80 characters and no control characters; spaces around one are dropped. At most 64 saved profiles. Refused, with the file unchanged, while the file holds an entry that does not read |
+| `loadEqProfile` | `channel` or `mix`, `profile` | apply an [EQ profile](#eq-profiles) to a microphone or mix as one `setEq` with its bands, `gainDb` and `enabled` true, checked and refused as that `setEq` is. `profile` is an id from `eqProfiles`: `builtin:` and a key, or `saved:` and a saved profile's name, matched whatever its case. The channel and mix rules are those of `setEq`. Refused for a profile the daemon does not list, and for one with a band count the EQ does not take |
+| `saveEqProfile` | `name`, `bands`, optional `gainDb`, `replace` | save the bands and overall EQ gain (0 dB if omitted) under a name: `bands` is 1 to 16 bands as `setEq` takes them, refused, not clamped, outside the ranges and snapped onto the EQ's steps. A name already saved, compared without case, is refused unless `replace` is true, which replaces its bands and gain. Names have 1 to 80 characters and no control characters; spaces around one are dropped. At most 64 saved profiles. Refused, with the file unchanged, while the file holds an entry that does not read |
 | `renameEqProfile` | `name`, `newName` | give a saved EQ profile another name; a change of case alone is a rename too. Refused for a name that is not saved, onto another saved profile's name, and while the file holds an entry that does not read. A built-in profile has no name to rename |
 | `deleteEqProfile` | `name` | delete a saved EQ profile. Refused for a name that is not saved and while the file holds an entry that does not read |
 | `listEqProfiles` | none | read `eq-profiles.json` again, for an edit by hand, and send the state: to every client when the list changed, else to the one that asked |
@@ -1840,7 +1840,7 @@ microphone, a capture input or a mix, `setNoiseRemoval`, `setVoiceChanger`,
 changed, before and after, including the sends an exclusive group closed
 when a member opened, and the other monitor mixes a `setMixMuted` muted
 when it opened a monitor during a monitoring pause. A processing value is
-the whole setting: one channel's EQ with its switch and every band, one
+the whole setting: one channel's EQ with its switch, overall gain and every band, one
 channel's noise removal, voice changer, compressor or expander, one mix's
 EQ or dry monitor switch, the low cut, ClipGuard, or the ducking setup
 without where it runs. The third is insert chains: `setInsertParam`,
@@ -2289,7 +2289,7 @@ All under `~/.config/openxlr/` (or `$XDG_CONFIG_HOME/openxlr/`):
   [effect-presets.md](effect-presets.md).
 - `eq-profiles.json`: the saved EQ profiles, 0600. Written whole by the
   daemon, through `saveEqProfile`, `renameEqProfile` and `deleteEqProfile`.
-  Format `{"version":1,"profiles":[{"name":"Podcast","bands":[...]}]}`,
+  Format `{"version":1,"profiles":[{"name":"Podcast","gainDb":-3,"bands":[...]}]}`,
   each band as `setEq` takes it; the file the UI wrote before the daemon
   kept it has the same format. See [EQ profiles](#eq-profiles).
 
@@ -2911,7 +2911,10 @@ removal, which runs first in the same stage, does (see
 switched on.
 
 A channel's `eq` in the mixer state is
-`{enabled, bands, backend, available, error, processing, device}`. `bands`
+`{enabled, bands, gainDb, backend, available, error, processing, device}`.
+`gainDb` sets the gain of the whole curve, from -20 to +20 dB in 0.25 dB
+steps. An omitted `gainDb` in a whole `setEq` means 0 dB. `setEqBand` and
+`setEqEnabled` preserve it. Bypass skips the gain as well as the bands. `bands`
 holds 1 to 16 `{enabled, type, frequency, gain, q}` objects:
 
 - `type`: `lowCut` (high pass), `lowShelf`, `peak` (a bell, which Wave Link
@@ -2937,7 +2940,8 @@ software it is false when the native plugin host is not installed, or after
 the stage failed three times in five minutes, and `error` then says why;
 switching the EQ off and on again tries once more. The mixer state's `eqLimits` gives the same ranges
 for clients to draw from: `{bands, minBands, maxBands, types, frequency {min, max, step}, gain
-{min, max, step}, q {min, max, log10Step}}`.
+{min, max, step}, gainDb {min, max, step}, q {min, max, log10Step}}`.
+Older daemons do not advertise `gainDb`.
 
 `bands` remains 4 as the default for older clients; `minBands` and `maxBands`
 are 1 and 16. Each channel's `eq.bands` is its current table. A client that
@@ -2948,9 +2952,10 @@ Profiles and `mixer.json` keep the entire table and its count. The original
 four defaults and profiles remain unchanged.
 
 Up to four bands can run on supported hardware: unused hardware slots are
-disabled. More than four run wholly in software, leaving the preferred
-`processing` choice unchanged; shrinking back restores hardware when it is
-available. An enabled extended EQ is refused without the native helper.
+disabled. More than four bands or a nonzero `gainDb` moves the whole EQ to
+software without changing the preferred `processing` choice. Hardware takes
+over again when the unit can run the curve. If the native helper is absent,
+the daemon refuses to enable an EQ the unit cannot run.
 Changing the software table's length replaces only the EQ stage. A value
 change keeps it and the plugin chain behind it running.
 
@@ -3130,15 +3135,15 @@ hears the unit's EQ, as it hears the unit's low cut.
 
 #### EQ profiles
 
-An EQ profile is a set of bands to load on any microphone or mix. It holds
-no channel, no mix, no EQ switch and no choice of where the EQ runs. The
+An EQ profile saves the overall gain and bands for use on any microphone
+or mix. It does not save the target, on/off switch or processing backend. The
 state lists the profiles in `eqProfiles`, the same list for every client
 and every EQ, built-in profiles first:
 
 ```json
 "eqProfiles": [
-  {"id": "builtin:clear", "name": "Clear", "builtin": true, "bands": [{"enabled": true, "type": "lowCut", "frequency": 80, "gain": 0, "q": 0.7047}, ...]},
-  {"id": "saved:Podcast", "name": "Podcast", "builtin": false, "bands": [...]}
+  {"id": "builtin:clear", "name": "Clear", "builtin": true, "gainDb": 0, "bands": [{"enabled": true, "type": "lowCut", "frequency": 80, "gain": 0, "q": 0.7047}, ...]},
+  {"id": "saved:Podcast", "name": "Podcast", "builtin": false, "gainDb": -3, "bands": [...]}
 ]
 ```
 

@@ -2782,7 +2782,7 @@ Selecciona la interfaz que controla OpenXLR</value>
     <value>Copiar</value>
   </data>
   <data name="EqCopyTip" xml:space="preserve">
-    <value>Copia este EQ, su interruptor y todas sus bandas, para pegarlo en otro micrófono.</value>
+    <value>Copia el estado del EQ, la ganancia y las bandas para pegarlos en otro EQ.</value>
   </data>
   <data name="EqPaste" xml:space="preserve">
     <value>Pegar</value>
@@ -2794,10 +2794,10 @@ Selecciona la interfaz que controla OpenXLR</value>
     <value>Restablecer</value>
   </data>
   <data name="EqResetTip" xml:space="preserve">
-    <value>Devuelve las cuatro bandas a sus valores iniciales. El EQ sigue activado o desactivado.</value>
+    <value>Restaura las cuatro bandas predeterminadas y ajusta la ganancia del EQ a 0 dB. El EQ sigue activado o desactivado.</value>
   </data>
   <data name="EqResetConfirm" xml:space="preserve">
-    <value>¿Devolver las cuatro bandas del EQ de {0} a sus valores iniciales? El EQ sigue activado o desactivado como está.</value>
+    <value>¿Restaurar las cuatro bandas predeterminadas y ajustar la ganancia del EQ de {0} a 0 dB? El EQ sigue activado o desactivado.</value>
   </data>
   <data name="EqProfileLabel" xml:space="preserve">
     <value>Perfil</value>
@@ -2809,10 +2809,10 @@ Selecciona la interfaz que controla OpenXLR</value>
     <value>Perfiles de EQ guardados</value>
   </data>
   <data name="EqProfileListTip" xml:space="preserve">
-    <value>Elige un perfil para poner sus bandas en este micrófono y activar su EQ.</value>
+    <value>Carga la ganancia y las bandas del perfil y activa el EQ.</value>
   </data>
   <data name="EqProfileSaveTip" xml:space="preserve">
-    <value>Guarda las bandas de este EQ con un nombre, para cargarlas en cualquier micrófono.</value>
+    <value>Guarda la ganancia y las bandas en un perfil de EQ.</value>
   </data>
   <data name="EqProfileRenameTip" xml:space="preserve">
     <value>Da otro nombre al perfil elegido.</value>
@@ -2833,7 +2833,7 @@ Selecciona la interfaz que controla OpenXLR</value>
     <value>Reemplazar perfil de EQ</value>
   </data>
   <data name="EqProfileReplaceConfirm" xml:space="preserve">
-    <value>Ya existe un perfil de EQ llamado {0}. ¿Reemplazar sus bandas por las de este EQ?</value>
+    <value>Ya existe un perfil de EQ llamado {0}. ¿Sustituir la ganancia y las bandas por las de este EQ?</value>
   </data>
   <data name="EqProfileReplace" xml:space="preserve">
     <value>Reemplazar</value>
@@ -3327,6 +3327,9 @@ Selecciona la interfaz que controla OpenXLR</value>
   <data name="EqAddBand" xml:space="preserve"><value>Añadir banda</value></data>
   <data name="EqRemoveBandName" xml:space="preserve"><value>Eliminar la banda {0} del EQ</value></data>
   <data name="EqDeviceBandLimit" xml:space="preserve"><value>{0} admite hasta {1} bandas de EQ. Este EQ se procesa por software hasta que el número de bandas vuelva a ser compatible con el dispositivo.</value></data>
+  <data name="EqGlobalGain" xml:space="preserve"><value>Ganancia del EQ (dB)</value></data>
+  <data name="EqGlobalGainTip" xml:space="preserve"><value>Ajusta el nivel después de todas las bandas. Los perfiles de EQ guardan esta ganancia junto con las bandas.</value></data>
+  <data name="EqDeviceGlobalGainLimit" xml:space="preserve"><value>Una ganancia del EQ distinta de cero requiere procesamiento por software. Ajusta la ganancia a 0 dB para permitir el procesamiento en la interfaz.</value></data>
   <data name="EqDeviceGainLimit" xml:space="preserve"><value>{0} admite ganancias de banda de -{1} a +{1} dB. Este EQ se procesa por software hasta que la ganancia de cada banda vuelva a estar en ese rango.</value></data>
   <data name="EqRemoveBand" xml:space="preserve"><value>Eliminar</value></data>
   <data name="NoiseRemoval" xml:space="preserve">

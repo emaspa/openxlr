@@ -52,6 +52,7 @@
 #include "host.h"
 #include "voice.h"
 #include <errno.h>
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -85,7 +86,9 @@ typedef struct {
 } EqBand;
 
 typedef struct {
-  Control *enabled;
+  Control *enabled, *gain_db;
+  float gain_db_now;
+  double gain, gain_target, gain_step;  // linear gain on the wet cascade, shared by both channels
   unsigned channels;       // 1: a microphone's stage; 2: the EQ alone, on a stereo pair
   // The microphone stage's parts, all NULL on a stereo stage.
   Denoise *denoise;
@@ -241,7 +244,8 @@ static bool eq_load_count(Host *h, unsigned bands) {
   }
   e->nonfinite_meter = host_add_control(h, "stage_nonfinite", 0, 1e9f, 0, true, NULL);
   e->resets_meter = host_add_control(h, "stage_resets", 0, 1e9f, 0, true, NULL);
-  return e->nonfinite_meter && e->resets_meter;
+  e->gain_db = host_add_control(h, "eq_gain_db", -20, 20, 0, false, NULL);
+  return e->nonfinite_meter && e->resets_meter && e->gain_db;
 }
 
 // Keep the original four-band invocation compatible with older daemons.
@@ -265,6 +269,8 @@ static bool eq_activate(Host *h) {
                            || !dynamics_activate(e->expander) || !dynamics_activate(e->compressor)))
     return false;
   e->mix = e->mix_target = eq_on(e->enabled);
+  e->gain_db_now = atomic_load(&e->gain_db->desired);
+  e->gain = e->gain_target = pow(10, e->gain_db_now / 20.0);
   for (unsigned i = 0; i < e->band_count; i++) {
     EqBand *b = &e->bands[i];
     eq_build(b, h->rate, b->live, e->channels);
@@ -297,6 +303,12 @@ static void eq_unload(Host *h) {
 // Take what the daemon asked for since the last block.
 static void eq_follow(Eq *e, uint32_t rate) {
   e->mix_target = eq_on(e->enabled);
+  float gain_db = atomic_load(&e->gain_db->desired);
+  if (gain_db != e->gain_db_now) {
+    e->gain_db_now = gain_db;
+    e->gain_target = pow(10, gain_db / 20.0);
+    e->gain_step = fabs(e->gain_target - e->gain) / e->fade;
+  }
   for (unsigned i = 0; i < e->band_count; i++) {
     EqBand *b = &e->bands[i];
     b->mix_target = eq_on(b->enabled);
@@ -380,18 +392,19 @@ static void eq_shape(Eq *e, const float *const *in, float *const *out, uint32_t 
       b->mix = eq_ramp(b->mix, b->mix_target, e->step);
       for (unsigned c = 0; c < channels; c++) u[c] += (y[c] - u[c]) * b->mix;
     }
-    bool finite = true;
-    for (unsigned c = 0; c < channels; c++) finite = finite && isfinite(u[c]);
-    if (!finite) {
+    e->gain = eq_ramp(e->gain, e->gain_target, e->gain_step);
+    e->mix = eq_ramp(e->mix, e->mix_target, e->step);
+    bool fits = true;
+    for (unsigned c = 0; c < channels; c++) {
+      u[c] = x[c] + (u[c] * e->gain - x[c]) * e->mix;
+      fits = fits && fabs(u[c]) <= FLT_MAX;
+    }
+    if (!fits) {
       // This sample plays dry on every channel; the next one runs through clean filters.
       eq_reset(e);
-      for (unsigned c = 0; c < channels; c++) {
-        if (!isfinite(x[c])) x[c] = 0;
-        u[c] = x[c];
-      }
+      for (unsigned c = 0; c < channels; c++) u[c] = isfinite(x[c]) ? x[c] : 0;
     }
-    e->mix = eq_ramp(e->mix, e->mix_target, e->step);
-    for (unsigned c = 0; c < channels; c++) out[c][n] = (float)(x[c] + (u[c] - x[c]) * e->mix);
+    for (unsigned c = 0; c < channels; c++) out[c][n] = (float)u[c];
   }
 }
 

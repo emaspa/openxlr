@@ -2177,6 +2177,7 @@ public sealed partial class MixerService : IHostedService, IDisposable
             Eq = System.Text.Json.JsonSerializer.SerializeToElement(new
             {
                 enabled = true,
+                gainDb = profile.GainDb,
                 bands = profile.Bands.Select(b => new { enabled = b.Enabled, type = b.Type, frequency = b.Frequency, gain = b.Gain, q = b.Q }),
             }),
         };

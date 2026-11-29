@@ -82,5 +82,5 @@ public static class EqResponse
 
     /// <summary>What the EQ does to <paramref name="frequency"/>: 0 dB while it is off.</summary>
     public static double MagnitudeDb(MicEq eq, double rate, double frequency)
-        => eq.Enabled ? CascadeDb(eq.Bands, rate, frequency) : 0;
+        => eq.Enabled ? eq.GainDb + CascadeDb(eq.Bands, rate, frequency) : 0;
 }

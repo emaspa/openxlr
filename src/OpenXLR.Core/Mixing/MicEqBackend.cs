@@ -95,10 +95,15 @@ internal sealed class SoftwareEqBackend(PipeWireAdapter pw, FilterHandle stage, 
     /// </summary>
     public int Channels { get; init; } = 1;
 
+    private const string GainControl = "eq_gain_db";
+
     /// <summary>The helper's controls for an EQ, by the symbols native/eq.c declares.</summary>
-    public static Dictionary<string, double> Controls(MicEq eq)
+    public static Dictionary<string, double> Controls(MicEq eq, bool includeUnityGain = false)
     {
         var controls = new Dictionary<string, double>(StringComparer.Ordinal) { ["enabled"] = eq.Enabled ? 1 : 0 };
+        // An older helper rejects unknown controls at startup. Unity needs no
+        // write unless this stage previously received a nonzero gain.
+        if (eq.GainDb != 0 || includeUnityGain) controls[GainControl] = eq.GainDb;
         for (int i = 0; i < eq.Bands.Count; i++)
         {
             EqBand band = eq.Bands[i];
@@ -191,7 +196,7 @@ internal sealed class SoftwareEqBackend(PipeWireAdapter pw, FilterHandle stage, 
     /// <exception cref="InvalidOperationException">The helper did not take a value.</exception>
     public void Apply(MicEq eq)
     {
-        Write(Controls(eq));
+        Write(Controls(eq, includeUnityGain: _written.ContainsKey(GainControl)));
         _applied = eq;
     }
 

@@ -12,7 +12,7 @@ namespace OpenXLR.UI;
 /// from its key in the UI's language, or a saved one, named as saved. It
 /// holds no channel and no switch, so it loads on any microphone.
 /// </summary>
-public sealed record EqProfile(string Id, string Name, bool Builtin, IReadOnlyList<EqBand> Bands)
+public sealed record EqProfile(string Id, string Name, bool Builtin, IReadOnlyList<EqBand> Bands, double GainDb = 0)
 {
     /// <summary>The name the list shows: a built-in profile's in the UI's language and marked as built in.</summary>
     public string DisplayName => Builtin
@@ -20,7 +20,7 @@ public sealed record EqProfile(string Id, string Name, bool Builtin, IReadOnlyLi
         : Name;
 
     /// <summary>What loading the profile puts on a microphone: its bands with the EQ on.</summary>
-    public MicEq Eq => new() { Enabled = true, Bands = Bands };
+    public MicEq Eq => new() { Enabled = true, Bands = Bands, GainDb = GainDb };
 
     /// <summary>The EQ holds this profile, by <see cref="MicEq.Holds"/>: an EQ that is off holds none.</summary>
     public bool HeldBy(MicEq eq) => eq.Holds(Eq);
@@ -49,7 +49,7 @@ public sealed record EqProfileProblem(string Reason, int Count, string Path, str
 public interface IEqProfileCommands
 {
     /// <summary>Save bands under a name, in place of a saved profile of that name when <paramref name="replace"/>; null or the daemon's refusal.</summary>
-    Task<string?> SaveEqProfileAsync(string name, IReadOnlyList<EqBand> bands, bool replace);
+    Task<string?> SaveEqProfileAsync(string name, IReadOnlyList<EqBand> bands, bool replace, double gainDb);
     Task<string?> RenameEqProfileAsync(string name, string newName);
     Task<string?> DeleteEqProfileAsync(string name);
     /// <summary>Put a profile's bands on a microphone with its EQ on.</summary>
@@ -137,7 +137,8 @@ public sealed class EqProfileLibrary(IEqProfileCommands commands)
                 if (MicEq.Check(value) is not null) return null;
                 read.Add(value);
             }
-            return new(id, name, builtin, read);
+            double gainDb = node["gainDb"]?.GetValue<double>() ?? 0;
+            return MicEq.CheckGainDb(gainDb) is null ? new(id, name, builtin, read, gainDb) : null;
         }
         catch (Exception ex) when (ex is InvalidOperationException or FormatException or NullReferenceException) { return null; }
     }
@@ -343,16 +344,16 @@ public sealed class EqProfilesViewModel : ViewModelBase, IDisposable
     {
         if (_disposed) return false;
         name = name.Trim();
-        IReadOnlyList<EqBand> bands = _eq.Current.Bands;
+        MicEq eq = _eq.Current;
         string? refused = !EqProfileLibrary.ValidName(name) ? Localizer.Format("EqProfileNameRule", EqProfileLibrary.MaximumNameLength)
-            : bands.Count is < MicEq.MinimumBands or > MicEq.MaximumBands || bands.Any(b => MicEq.Check(b) is not null) ? Localizer.Text("EqProfileBandsInvalid")
+            : MicEq.Check(eq) is not null ? Localizer.Text("EqProfileBandsInvalid")
             : Unwritable
             ?? (Find(name) is { } existing ? replace ? null : Localizer.Format("EqProfileNameExists", existing.Name)
                 : _library.Saved.Count() >= EqProfileLibrary.MaximumProfiles ? Localizer.Format("EqProfileLimit", EqProfileLibrary.MaximumProfiles) : null);
         if (refused is not null) { Fail(refused); return false; }
         // Kept until a list shows the profile saved, which may come before or after the answer.
         _choose = name;
-        string? error = await _library.Commands.SaveEqProfileAsync(name, bands, replace);
+        string? error = await _library.Commands.SaveEqProfileAsync(name, eq.Bands, replace, eq.GainDb);
         if (error is not null) { _choose = null; Fail(error); return false; }
         if (Find(name) is { } saved)
         {

@@ -77,13 +77,13 @@ public static class EqCurve
     public static double FrequencyOf(int i, int count) => Math.Pow(10, LogMin + (LogMax - LogMin) * i / (count - 1));
 
     /// <summary>The cascade of the bands that are on, as points across the plot.</summary>
-    public static Point[] Sum(IReadOnlyList<EqBand> bands, Rect plot, int count)
+    public static Point[] Sum(IReadOnlyList<EqBand> bands, double gainDb, Rect plot, int count)
     {
         EqCoefficients[] coefficients = [.. bands.Where(b => b.Enabled).Select(b => EqResponse.Coefficients(b, SampleRate))];
         return [.. Enumerable.Range(0, count).Select(i =>
         {
             double hz = FrequencyOf(i, count);
-            return new Point(X(hz, plot), Y(coefficients.Sum(c => EqResponse.MagnitudeDb(c, SampleRate, hz)), plot));
+            return new Point(X(hz, plot), Y(gainDb + coefficients.Sum(c => EqResponse.MagnitudeDb(c, SampleRate, hz)), plot));
         })];
     }
 
@@ -364,7 +364,7 @@ public sealed class EqGraph : Panel
             }
 
             // The sum, over a light fill to 0 dB. While the EQ is off or compared, it is drawn in the off colour.
-            Point[] sum = EqCurve.Sum(bands, plot, count);
+            Point[] sum = EqCurve.Sum(bands, _model.GainDb, plot, count);
             double zeroY = EqCurve.Y(0, plot);
             var fill = new StreamGeometry();
             using (StreamGeometryContext g = fill.Open())

@@ -86,7 +86,7 @@ public sealed class EqEditorWindowTests
                 string limits = """
                     ,"eqLimits":{"bands":4,"types":["lowCut","lowShelf","peak","notch","highShelf","highCut"],
                       "frequency":{"min":20,"max":20000,"step":1},"gain":{"min":-20,"max":20,"step":0.25},
-                      "q":{"min":0.1,"max":10,"log10Step":0.016}}
+                      "gainDb":{"min":-20,"max":20,"step":0.25},"q":{"min":0.1,"max":10,"log10Step":0.016}}
                     """;
                 JsonNode state = JsonNode.Parse(ProState(channels, mixerExtra: WithEq ? limits : "", withMix: true))!;
                 if (Xlr2Source is not null)
@@ -127,12 +127,12 @@ public sealed class EqEditorWindowTests
 
         private static JsonNode Json(DaemonEq eq, string? device, string processing, string reason) => new JsonObject
         {
-            ["enabled"] = eq.Enabled,
+            ["enabled"] = eq.Enabled, ["gainDb"] = eq.GainDb,
             ["bands"] = new JsonArray([.. eq.Bands.Select(b => (JsonNode)new JsonObject
             {
                 ["enabled"] = b.Enabled, ["type"] = b.Type, ["frequency"] = b.Frequency, ["gain"] = b.Gain, ["q"] = b.Q,
             })]),
-            ["backend"] = device is "unit" or "pro" && processing == "device" && eq.Bands.Count <= 4 ? "device" : eq.Enabled ? "software" : null,
+            ["backend"] = device is "unit" or "pro" && processing == "device" && eq.Bands.Count <= 4 && eq.GainDb == 0 ? "device" : eq.Enabled ? "software" : null,
             ["available"] = true,
             ["error"] = null,
             ["processing"] = processing,
@@ -207,7 +207,7 @@ public sealed class EqEditorWindowTests
                         var bands = DaemonEq.Read(System.Text.Json.JsonDocument.Parse(
                             new JsonObject { ["enabled"] = true, ["bands"] = cmd["bands"]!.DeepClone() }.ToJsonString()).RootElement, out string? error)
                             ?? throw new InvalidOperationException(error);
-                        OpenXLR.Core.Mixing.EqProfileStore.Save(cmd["name"]!.GetValue<string>(), bands.Bands, cmd["replace"]?.GetValue<bool>() == true);
+                        OpenXLR.Core.Mixing.EqProfileStore.Save(cmd["name"]!.GetValue<string>(), bands.Bands, cmd["replace"]?.GetValue<bool>() == true, cmd["gainDb"]!.GetValue<double>());
                         return null;
                     case "renameEqProfile":
                         OpenXLR.Core.Mixing.EqProfileStore.Rename(cmd["name"]!.GetValue<string>(), cmd["newName"]!.GetValue<string>());
@@ -403,6 +403,9 @@ public sealed class EqEditorWindowTests
             await Profiles(editor, second, daemon, eq1, eq2);
             await Tooltips(editor);
             await Skins(window, editor, main);
+            // Both EQs can now move to the unit for the hardware picker checks.
+            foreach (MicEqViewModel eq in new[] { eq1, eq2 })
+                if (eq.GainDb != 0) { eq.GainDbValue = 0; await Sent(daemon, 1); }
             await Hardware(window, editor, daemon, eq1);
             await ProHardware(window, second, daemon, eq2);
             await LongSource(window, daemon, main);
@@ -1280,6 +1283,12 @@ public sealed class EqEditorWindowTests
     /// </summary>
     private static async Task<EqWindow> CopyAndReset(EqWindow editor, EqDaemon daemon, MicEqViewModel eq1, MicEqViewModel eq2, MainWindow window)
     {
+        var gain = editor.FindControl<NumericUpDown>("EqGlobalGain")!;
+        Assert.True(gain.IsEffectivelyVisible);
+        gain.Value = -4.25m;
+        JsonNode edit = (await Sent(daemon, 1))[0];
+        Assert.Equal("setEq", edit["cmd"]!.GetValue<string>());
+        Assert.Equal(-4.25, edit["eq"]!["gainDb"]!.GetValue<double>());
         Button paste = editor.FindControl<Button>("EqPaste")!;
         Assert.False(paste.IsEnabled);
         Click(editor.FindControl<Button>("EqCopy")!);
@@ -1294,6 +1303,7 @@ public sealed class EqEditorWindowTests
         Assert.Equal("xlr2", sent["channel"]!.GetValue<string>());
         await Until(() => daemon.Eqs["xlr2"] == daemon.Eqs["xlr1"]);
         Assert.Equal(eq1.Current, eq2.Current);
+        Assert.Equal(-4.25m, second.FindControl<NumericUpDown>("EqGlobalGain")!.Value);
         Capture(second, "eq-editor-pasted");
 
         Click(second.FindControl<Button>("EqReset")!);
@@ -1400,6 +1410,7 @@ public sealed class EqEditorWindowTests
         Assert.Equal("Podcast", saved.Name);
         Assert.Equal("saved:Podcast", saved.Id);
         Assert.Equal(eq1.Current.Bands, saved.Bands);
+        Assert.Equal(-4.25, saved.GainDb);
         Assert.Same(saved, list1.SelectedItem);
         Assert.True(first.FindControl<Button>("EqProfileRename")!.IsEnabled);
         // XLR 2's editor lists it and keeps the profile its EQ holds.
@@ -1421,6 +1432,8 @@ public sealed class EqEditorWindowTests
         Assert.Empty(daemon.Commands);
         Assert.Equal("saved:Podcast", ((EqProfile)list2.SelectedItem!).Id);
         Assert.True(second.FindControl<Button>("EqProfileRename")!.IsEnabled);
+        Assert.Equal(saved.GainDb, eq2.GainDb);
+        Assert.Equal(saved.GainDb, daemon.Eqs["xlr2"].GainDb);
         Capture(second, "eq-editor-profile-loaded");
 
         // An edit on XLR 2 clears its choice; Save offers the picked name, and picking it again loads it again.

@@ -125,6 +125,30 @@ public sealed class TuiEqBandTests
         Assert.Equal(4, command.Count);
     }
 
+    [Fact]
+    public void GlobalGainNeedsDaemonSupportAndSendsTheSnappedValueWithTheCurrentBands()
+    {
+        var (app, sent) = Ready(); Open(app);
+        Assert.DoesNotContain(Frame(app), line => line.Contains("EQ gain", StringComparison.Ordinal));
+        app.Link.Receive(State(root =>
+        {
+            root["mixer"]!["eqLimits"] = JsonNode.Parse("""{"gainDb":{"min":-20,"max":20,"step":0.25}}""");
+            Input(root)["eq"]!["gainDb"] = 3.5;
+        }));
+        Select(app, "EQ gain");
+        app.Handle(new KeyPress(Key.Right));
+        Assert.Equal(3.75, sent[^1]["eq"]!["gainDb"]!.GetValue<double>());
+        app.Handle(new KeyPress(Key.Enter));
+        foreach (char c in "-1.13") app.Handle(new KeyPress(Key.Char, c));
+        app.Handle(new KeyPress(Key.Enter));
+        JsonNode command = sent[^1];
+        Assert.Equal("setEq", command["cmd"]!.GetValue<string>());
+        Assert.Equal("xlr1", command["channel"]!.GetValue<string>());
+        Assert.Equal(-1.25, command["eq"]!["gainDb"]!.GetValue<double>());
+        Assert.False(command["eq"]!["enabled"]!.GetValue<bool>());
+        Assert.Equal(MicEq.Default.Bands, command["eq"]!["bands"]!.Deserialize<EqBand[]>(Web));
+    }
+
     [Theory]
     [InlineData("NaN")]
     [InlineData("Infinity")]
@@ -226,12 +250,13 @@ public sealed class TuiEqBandTests
     public void ResetIsOneWholeEqAndKeepsItsSwitchWithoutTouchingOtherMicrophones()
     {
         var (app, sent) = Ready(State(root => Input(root)["eq"]!["enabled"] = true)); Open(app);
-        Select(app, "Reset bands"); app.Handle(new KeyPress(Key.Enter));
+        Select(app, "Reset EQ"); app.Handle(new KeyPress(Key.Enter));
         JsonObject command = Assert.Single(sent);
         Assert.Equal("setEq", command["cmd"]!.GetValue<string>());
         Assert.Equal("xlr1", command["channel"]!.GetValue<string>());
         Assert.True(command["eq"]!["enabled"]!.GetValue<bool>());
         Assert.Equal(4, command["eq"]!["bands"]!.AsArray().Count);
+        Assert.Equal(0, command["eq"]!["gainDb"]!.GetValue<double>());
     }
 
     [Theory]

@@ -14,7 +14,7 @@ internal sealed class EqEditor(string channel, long session, TimeProvider? time 
     private readonly RowList _rows = new();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     // Only fields this editor changed are held briefly over older reports.
-    // There are at most 81 entries; every edit is already sent, not queued.
+    // Every edit is already sent, not queued.
     private readonly Dictionary<(int Band, string Field), (object Value, long Since)> _edits = [];
     private long _session = session;
     private long _channelRevision;
@@ -37,7 +37,7 @@ internal sealed class EqEditor(string channel, long session, TimeProvider? time 
     private static MicEq? Settings(EqEntry? entry)
     {
         if (entry is not { Bands: { } bands }) return null;
-        var eq = new MicEq { Enabled = entry.Enabled, Bands = bands };
+        var eq = new MicEq { Enabled = entry.Enabled, GainDb = entry.GainDb, Bands = bands };
         return MicEq.Check(eq) is null ? eq : null;
     }
 
@@ -86,7 +86,7 @@ internal sealed class EqEditor(string channel, long session, TimeProvider? time 
         {
             // Equality can be an older echo, especially after on/off/on.
             // Keep the last local intent for the whole short hold window.
-            if (_time.GetElapsedTime(edit.Since) >= TimeSpan.FromSeconds(1))
+            if (_time.GetElapsedTime(edit.Since) >= TimeSpan.FromSeconds(1) || key.Band > current.Bands.Count)
                 _edits.Remove(key);
             else current = Apply(current, key.Band, key.Field, edit.Value);
         }
@@ -112,8 +112,16 @@ internal sealed class EqEditor(string channel, long session, TimeProvider? time 
 
     private List<Row> Build(App app, string name, EqEntry entry, MicEq eq)
     {
+        entry = entry with { Enabled = eq.Enabled, GainDb = eq.GainDb };
         List<Row> rows = [new HeadingRow($"{name} / {(mix ? "output" : "microphone")} EQ"), new TextRow("Status", entry.Status),
             new ToggleRow("EQ enabled", eq.Enabled, value => Set(app, 0, "enabled", value))];
+        if (app.Link.State?.Mixer.SupportsEqGainDb == true)
+        {
+            rows.Add(new NumberRow("EQ gain", eq.GainDb, MicEq.MinGain, MicEq.MaxGain, MicEq.GainStep,
+                value => $"{value:+0.##;-0.##;0} dB", value => Set(app, 0, "gainDb", MicEq.SnapGain(value)))
+            { FineStep = MicEq.GainStep, Edit = () => Ask(app, 0, "gainDb", eq.GainDb, MicEq.MinGain, MicEq.MaxGain) });
+            if (entry.GainDb != 0 && entry.Why is { } why) rows.Add(new TextRow("Unit EQ", why));
+        }
         for (int index = 0; index < eq.Bands.Count; index++)
         {
             int number = index + 1;
@@ -137,17 +145,13 @@ internal sealed class EqEditor(string channel, long session, TimeProvider? time 
                 value => Set(app, number, "q", MicEq.SnapQ(Math.Pow(10, value))))
             { FineStep = MicEq.QLog10Step, Edit = () => Ask(app, number, "q", band.Q, MicEq.MinQ, MicEq.MaxQ) });
         }
-        rows.Add(new ActionRow("Reset bands", "defaults", () =>
+        rows.Add(new ActionRow("Reset EQ", "defaults", () =>
         {
             if (Read(app) is not { } current) return;
             _edits.Clear();
             MicEq defaults = MicEq.Default with { Enabled = current.Eq.Enabled };
-            long now = _time.GetTimestamp();
-            _edits[(0, "enabled")] = (defaults.Enabled, now);
-            for (int number = 1; number <= MicEq.BandCount; number++)
-                foreach (string field in new[] { "enabled", "type", "frequency", "gain", "q" })
-                    _edits[(number, field)] = (BandValue(defaults.Bands[number - 1], field), now);
-            app.Link.Send("setEq", body => { Target(body); body["eq"] = JsonSerializer.SerializeToNode(defaults, WriteOptions); });
+            _edits[(0, "reset")] = (defaults, _time.GetTimestamp());
+            SendEq(app, defaults);
         }));
         return rows;
     }
@@ -157,22 +161,29 @@ internal sealed class EqEditor(string channel, long session, TimeProvider? time 
         long revision = app.Link.SessionRevision;
         long channelRevision = app.Link.ChannelRevision(Key);
         int bands = Read(app)?.Eq.Bands.Count ?? 0;
-        app.Ask($"Band {band} {field}: {value:0.####} now, {minimum} to {maximum} (decimal point)", "", text =>
+        string label = band == 0 ? "EQ gain" : $"Band {band} {field}";
+        app.Ask($"{label}: {value:0.####} now, {minimum} to {maximum} (decimal point)", "", text =>
         {
             if (app.Link.SessionRevision != revision || app.Link.ChannelRevision(Key) != channelRevision || Read(app) is not { } current || current.Eq.Bands.Count != bands)
             { app.Say($"The {(mix ? "mix" : "microphone")} changed or disconnected. Enter the value again."); return; }
             if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double number)
                 || !double.IsFinite(number) || number < minimum || number > maximum)
             { app.Say($"Use a finite number from {minimum} to {maximum}, with a decimal point"); return; }
-            double snapped = field switch { "frequency" => MicEq.SnapFrequency(number), "gain" => MicEq.SnapGain(number), _ => MicEq.SnapQ(number) };
+            double snapped = field switch { "frequency" => MicEq.SnapFrequency(number), "gain" or "gainDb" => MicEq.SnapGain(number), _ => MicEq.SnapQ(number) };
             Set(app, band, field, snapped);
         });
     }
 
     private void Set(App app, int band, string field, object value)
     {
-        if (Read(app) is not { } current || band > current.Eq.Bands.Count) return;
+        if (Read(app) is not { } current || band > current.Eq.Bands.Count
+            || (field == "gainDb" && app.Link.State?.Mixer.SupportsEqGainDb != true)) return;
         _edits[(band, field)] = (value, _time.GetTimestamp());
+        if (band == 0 && field == "gainDb")
+        {
+            SendEq(app, current.Eq with { GainDb = (double)value });
+            return;
+        }
         app.Link.Send(band == 0 ? "setEqEnabled" : "setEqBand", body =>
         {
             Target(body);
@@ -181,13 +192,18 @@ internal sealed class EqEditor(string channel, long session, TimeProvider? time 
         });
     }
 
-    private static object BandValue(EqBand band, string field) => field switch
+    private void SendEq(App app, MicEq eq) => app.Link.Send("setEq", body =>
     {
-        "enabled" => band.Enabled, "type" => band.Type,
-        "frequency" => band.Frequency, "gain" => band.Gain, _ => band.Q,
-    };
+        Target(body);
+        body["eq"] = JsonSerializer.SerializeToNode(eq, WriteOptions);
+    });
 
-    private static MicEq Apply(MicEq eq, int band, string field, object value) => band == 0 ? eq with { Enabled = (bool)value }
+    private static MicEq Apply(MicEq eq, int band, string field, object value) => band == 0 ? field switch
+        {
+            "gainDb" => eq with { GainDb = (double)value },
+            "reset" => (MicEq)value,
+            _ => eq with { Enabled = (bool)value },
+        }
         : eq.WithBand(band, new EqBandChange(Enabled: field == "enabled" ? (bool)value : null,
             Type: field == "type" ? (string)value : null, Frequency: field == "frequency" ? (double)value : null,
             Gain: field == "gain" ? (double)value : null, Q: field == "q" ? (double)value : null).ApplyTo(eq.Bands[band - 1]));

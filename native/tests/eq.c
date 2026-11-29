@@ -8,6 +8,7 @@
 #undef main
 #include "../eq.c"
 #include <assert.h>
+#include <float.h>
 #include <time.h>
 
 // Noise removal's three controls and four meters, the voice changer's four
@@ -401,6 +402,60 @@ static float stage_meter(Host *h, const char *symbol) {
   return NAN;
 }
 
+// A constant signal makes the gain of each sample measurable, including at
+// startup and across block boundaries inside the ramp.
+static void check_eq_gain(void) {
+  enum { FADE = RATE / 200 };
+  float input[BLOCK], output[BLOCK];
+  for (int n = 0; n < BLOCK; n++) input[n] = 0.125f;
+  Host *h = fresh(RATE);
+  for (int i = 0; i < EQ_BANDS; i++) set_band(h, i + 1, OFF);
+  set(h, "enabled", 1);
+  set(h, "eq_gain_db", 6.25);
+  set(h, "exp_meters", 1), set(h, "comp_meters", 1);
+  assert(eq_activate(h));
+  run(h, input, output, BLOCK, BLOCK);
+  double from = pow(10, 6.25 / 20), to = pow(10, -12.5 / 20);
+  for (int n = 0; n < BLOCK; n++) assert(fabs(output[n] / input[n] - from) < 1e-6);
+  eq_main_thread(h);
+  assert(fabs(stage_meter(h, "exp_input") - db(input[0])) < 0.06);
+  assert(fabs(stage_meter(h, "comp_input") - (db(input[0]) + 6.25)) < 0.06);
+
+  set(h, "eq_gain_db", -12.5);
+  run(h, input, output, BLOCK, 37);
+  for (int n = 0; n < BLOCK; n++) {
+    double expected = from + (to - from) * switch_t(n, FADE);
+    assert(fabs(output[n] / input[n] - expected) < 1e-6);
+  }
+  set(h, "enabled", 0);
+  run(h, input, output, BLOCK, 37);
+  for (int n = 0; n < BLOCK; n++) {
+    double expected = to + (1 - to) * switch_t(n, FADE);
+    assert(fabs(output[n] / input[n] - expected) < 1e-6);
+  }
+  set(h, "eq_gain_db", 20);
+  run(h, input, output, BLOCK, 37);
+  assert(!memcmp(input, output, sizeof(input)));
+  release(h);
+  puts("EQ gain: starts at the recalled level, ramps over 5 ms between dynamics, and leaves bypass dry");
+}
+
+static void check_gain_overflow(void) {
+  Host *h = fresh_with(RATE, 2);
+  for (int i = 0; i < EQ_BANDS; i++) set_band(h, i + 1, OFF);
+  set(h, "enabled", 1);
+  set(h, "eq_gain_db", 20);
+  assert(eq_activate(h));
+  float left[] = {FLT_MAX, 0.25f, 0.125f}, right[] = {0.5f, -FLT_MAX, -0.125f};
+  float out_l[3], out_r[3];
+  run2(h, left, right, out_l, out_r, 3, 3);
+  // Either side overflowing plays that frame dry on both sides. The next
+  // representable frame still gets the full gain, even above 0 dBFS.
+  for (int n = 0; n < 2; n++) assert(out_l[n] == left[n] && out_r[n] == right[n]);
+  assert(out_l[2] == 1.25f && out_r[2] == -1.25f);
+  release(h);
+}
+
 static void all_finite(const float *x, size_t count) {
   for (size_t n = 0; n < count; n++) assert(isfinite(x[n]));
 }
@@ -447,6 +502,7 @@ static void check_nonfinite_state(void) {
     Host *h = fresh(RATE), *reference = fresh(RATE);
     for (int i = 0; i < EQ_BANDS; i++) set_band(h, i + 1, bands[i]), set_band(reference, i + 1, bands[i]);
     set(h, "enabled", on), set(reference, "enabled", on);
+    set(h, "eq_gain_db", 9), set(reference, "eq_gain_db", 9);
     assert(eq_activate(h) && eq_activate(reference));
     run(h, input, output, SPLIT, BLOCK);
     ((Eq *)h->impl)->bands[1].live[0].s1 = NAN;
@@ -475,14 +531,14 @@ static void check_controls(void) {
   // The stereo stage has the EQ's controls and the two meters, and nothing
   // of noise removal, the dynamics or the voice changer.
   Host *two = fresh_with(RATE, 2);
-  assert(two->control_count == 1 + 5 * EQ_BANDS + STAGE_METERS);
+  assert(two->control_count == 2 + 5 * EQ_BANDS + STAGE_METERS);
   assert(set_control(two, "band4_qlog10", 0) && set_control(two, "enabled", 1));
   assert(!set_control(two, "denoise_enabled", 1) && !set_control(two, "voice_enabled", 1)
          && !set_control(two, "comp_enabled", 1) && !set_control(two, "exp_enabled", 1));
   assert(eq_activate(two) && eq_latency(two) == 0);
   release(two);
   Host *h = fresh(RATE);
-  assert(h->control_count == 1 + 5 * EQ_BANDS + DENOISE_CONTROLS + VOICE_CONTROLS + DYNAMICS_CONTROLS + STAGE_METERS);
+  assert(h->control_count == 2 + 5 * EQ_BANDS + DENOISE_CONTROLS + VOICE_CONTROLS + DYNAMICS_CONTROLS + STAGE_METERS);
   const char *names[] = {"enabled", "type", "frequency", "gain", "qlog10"};
   for (int band = 1; band <= EQ_BANDS; band++)
     for (int k = 0; k < 5; k++) {
@@ -495,8 +551,13 @@ static void check_controls(void) {
   assert(atomic_load(&((Eq *)h->impl)->bands[0].gain->desired) == 20);
   assert(set_control(h, "band1_type", 9));
   assert(atomic_load(&((Eq *)h->impl)->bands[0].type->desired) == HIGH_CUT);
+  assert(!set_control(h, "eq_gain_db", NAN));
+  set(h, "eq_gain_db", -99);
+  assert(atomic_load(&((Eq *)h->impl)->gain_db->desired) == -20);
+  set(h, "eq_gain_db", 99);
+  assert(atomic_load(&((Eq *)h->impl)->gain_db->desired) == 20);
   release(h);
-  puts("controls: the 21 EQ symbols the daemon writes, clamped to their ranges, beside noise removal's six");
+  puts("controls: EQ and band controls clamped to their ranges on the native stage");
 }
 
 static void check_variable_bands(void) {
@@ -516,7 +577,7 @@ static void check_variable_bands(void) {
     char *args[] = {number, NULL};
     assert(eq_load_bands(h, args));
     assert(((Eq *)h->impl)->band_count == (unsigned)count);
-    assert(h->control_count == (unsigned)(1 + 5 * count + DENOISE_CONTROLS + VOICE_CONTROLS + DYNAMICS_CONTROLS + STAGE_METERS));
+    assert(h->control_count == (unsigned)(2 + 5 * count + DENOISE_CONTROLS + VOICE_CONTROLS + DYNAMICS_CONTROLS + STAGE_METERS));
     for (int band = 1; band <= count; band++) set_band(h, band, (Setting)OFF);
     set_band(h, count, (Setting){1, PEAK, 1000, 6, 1});
     set(h, "enabled", 1);
@@ -561,7 +622,7 @@ static void measure_cost(void) {
 // band switched off and the EQ switched off and on.
 static void stereo_edits(Host *h, int step) {
   switch (step) {
-  case 1: set(h, "band2_gain", 9.25); break;
+  case 1: set(h, "band2_gain", 9.25); set(h, "eq_gain_db", -3.75); break;
   case 2: set(h, "band3_type", LOW_SHELF); break;
   case 3: set(h, "band1_enabled", 0); break;
   case 4: set(h, "enabled", 0); break;
@@ -648,6 +709,8 @@ int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   const char *reference = argc > 1 ? argv[1] : "tests/eq-reference.txt";
   check_controls();
+  check_eq_gain();
+  check_gain_overflow();
   check_variable_bands();
   check_reference(reference);
   check_steps();

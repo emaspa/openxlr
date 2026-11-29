@@ -37,6 +37,28 @@ public sealed class MicEqViewModel : ViewModelBase, IDisposable
     private readonly EqBandSender _sender;
     private readonly TimeProvider _time;
     private bool _enabled, _comparing, _disposed, _available = true;
+    private double _gainDb;
+    private long? _gainEditedAt;
+    public bool SupportsGainDb { get; private set; }
+    public double GainDb => _gainDb;
+
+    public decimal? GainDbValue
+    {
+        get => (decimal)_gainDb;
+        set
+        {
+            if (_disposed || !SupportsGainDb || value is not decimal db) { Raise(); return; }
+            double gain = MicEq.SnapGain(Math.Clamp((double)db, MicEq.MinGain, MicEq.MaxGain));
+            if (gain == _gainDb) { Raise(); return; }
+            _gainDb = gain;
+            _gainEditedAt = _time.GetTimestamp();
+            // This snapshot includes any band edits still waiting to go out. Keep A/B bypassed.
+            _sender.Clear();
+            _ = _commands.SetEqAsync(Channel, Current with { Enabled = _enabled && !_comparing });
+            RaiseState();
+        }
+    }
+
     private bool? _awaitingEnabled;
     private long _awaitingEnabledSince;
     private string? _backend, _error;
@@ -214,7 +236,7 @@ public sealed class MicEqViewModel : ViewModelBase, IDisposable
     public string? Backend => _backend;
 
     /// <summary>The unit's own DSP runs the EQ, on or off. Never on a capture input.</summary>
-    public bool OnDevice => _backend == "device" && !IsCaptureInput;
+    public bool OnDevice => _backend == "device" && !IsCaptureInput && GainDb == 0;
 
     /// <summary>
     /// This computer runs the EQ: a microphone's while its software stage
@@ -244,7 +266,7 @@ public sealed class MicEqViewModel : ViewModelBase, IDisposable
     /// written), the EQ runs in software whatever the choice, and the choice
     /// is kept for when it can.
     /// </summary>
-    private bool UnitTakesEq => _deviceReady && Bands.Count <= MicEq.BandCount && !BeyondUnitGain;
+    private bool UnitTakesEq => _deviceReady && GainDb == 0 && Bands.Count <= MicEq.BandCount && !BeyondUnitGain;
 
     /// <summary>A band's gain is beyond the widest the unit is written.</summary>
     private bool BeyondUnitGain => Bands.Any(b => Math.Abs(b.Band.Gain) > _deviceMaxGain);
@@ -299,6 +321,7 @@ public sealed class MicEqViewModel : ViewModelBase, IDisposable
         {
             if (!_hasDevice || OnDevice) return null;
             string name = _deviceName ?? Localizer.Text("EqTheInterface");
+            if (GainDb != 0) return Localizer.Text("EqDeviceGlobalGainLimit");
             if (Bands.Count > MicEq.BandCount) return Localizer.Format("EqDeviceBandLimit", name, MicEq.BandCount);
             if (_deviceReady && BeyondUnitGain) return Localizer.Format("EqDeviceGainLimit", name, _deviceMaxGain);
             if (_deviceReady) return _processing == "software" ? Localizer.Format("EqDeviceBySoftware", name) : null;
@@ -356,13 +379,16 @@ public sealed class MicEqViewModel : ViewModelBase, IDisposable
         {
             "software" => IsMix ? Localizer.Text("EqStatusSoftwareMix")
                 : IsCaptureInput ? Localizer.Text("EqStatusSoftwareCapture") : Localizer.Text("EqStatusSoftware"),
-            "device" => _deviceName is { } name ? Localizer.Format("EqStatusDeviceNamed", name) : Localizer.Text("EqStatusDevice"),
+            "device" when OnDevice => _deviceName is { } name ? Localizer.Format("EqStatusDeviceNamed", name) : Localizer.Text("EqStatusDevice"),
             _ => Localizer.Text("EqStatusStarting"),
         };
 
     private void RaiseState()
     {
         Raise(nameof(Enabled));
+        Raise(nameof(GainDb));
+        Raise(nameof(GainDbValue));
+        Raise(nameof(SupportsGainDb));
         Raise(nameof(Comparing));
         Raise(nameof(IsLit));
         Raise(nameof(IsFaulty));
@@ -415,6 +441,12 @@ public sealed class MicEqViewModel : ViewModelBase, IDisposable
         {
             Limits = read;
             foreach (EqBandViewModel band in Bands) band.RaiseLimits();
+        }
+        SupportsGainDb = limits?["gainDb"] is JsonObject;
+        if (_gainEditedAt is not long since || !Waiting(since) || !SupportsGainDb)
+        {
+            _gainEditedAt = null;
+            _gainDb = eq["gainDb"] is JsonValue gain && gain.TryGetValue(out double db) && MicEq.CheckGainDb(db) is null ? db : 0;
         }
         bool enabled = eq["enabled"]?.GetValue<bool>() ?? false;
         _backend = eq["backend"]?.GetValue<string>();
@@ -507,7 +539,7 @@ public sealed class MicEqViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>The EQ as shown: the switch as the user set it and its bands.</summary>
-    public MicEq Current => new() { Enabled = _enabled, Bands = [.. Bands.Select(b => b.Band)] };
+    public MicEq Current => new() { Enabled = _enabled, GainDb = _gainDb, Bands = [.. Bands.Select(b => b.Band)] };
 
     /// <summary>Put an EQ on this microphone: one <c>setEq</c>, in place of any band change still waiting.</summary>
     public void Replace(MicEq eq)
@@ -531,6 +563,8 @@ public sealed class MicEqViewModel : ViewModelBase, IDisposable
         ResizeBands(eq.Bands);
         SetComparing(false, send: false);
         _enabled = eq.Enabled;
+        _gainDb = eq.GainDb;
+        _gainEditedAt = _time.GetTimestamp();
         Expect(eq.Enabled);
         for (int i = 0; i < Bands.Count; i++) Bands[i].ShowLocal(eq.Bands[i]);
         RaiseState();
@@ -559,7 +593,8 @@ public sealed class MicEqViewModel : ViewModelBase, IDisposable
 
     public void Copy() { if (!_disposed) EqClipboard.Value = Current; }
 
-    public bool CanPaste => !_disposed && EqClipboard.Value is { } eq && eq.Bands.Count >= Limits.MinBands && eq.Bands.Count <= Limits.MaxBands;
+    public bool CanPaste => !_disposed && EqClipboard.Value is { } eq && (eq.GainDb == 0 || SupportsGainDb)
+        && eq.Bands.Count >= Limits.MinBands && eq.Bands.Count <= Limits.MaxBands;
 
     public void Paste()
     {

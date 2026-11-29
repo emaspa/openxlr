@@ -342,8 +342,8 @@ physical gain dial.
   tab, and set by [`setMonitorDry`](api.md#dry-monitor).
 - Output EQ: the microphone EQ on every mix, Monitor A and B, user
   monitor mixes, Stream, Chat, the other virtual microphones and Aux, with
-  the same editor, one to sixteen bands, values and profiles. It is one
-  stereo stage in the native plugin host at the head of the mix, before
+  the same editor and one to sixteen bands. Each EQ profile saves its
+  overall gain as well as its bands. The output EQ runs in one stereo stage in the native plugin host at the head of the mix, before
   its inserts, so a limiter among them catches the EQ's boosts, and before
   its outputs, the post sink and the USB Aux port, running the EQ alone.
   Switching it on splices it in once without restarting the plugins;

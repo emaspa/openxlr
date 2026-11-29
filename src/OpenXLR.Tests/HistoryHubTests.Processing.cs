@@ -179,7 +179,11 @@ public sealed partial class HistoryHubTests
         f.Mixer.SetDeviceEqPort(port);
         f.Mixer.SetUnitEqSupport(new Dictionary<string, UnitEqSupport> { [Dock] = new("Wave XLR Dock MK.2", "1.0.15", true) });
 
+        // The preset has zero gain. Undo must recover the previous gain even though that EQ was off.
+        MicEq original = MicEq.Default with { GainDb = -4.75 };
+        f.Mixer.SetEq("xlr1", original);
         await f.Ok("""{"cmd":"loadEqProfile","channel":"xlr1","profile":"builtin:clear"}""");
+        Assert.Equal(0, Eq(f).GainDb);
         port.Sweep();
         Assert.True(f.Mixer.EqRunsOnDevice("xlr1"));
         Assert.Equal(DeviceEqMapping.ToDevice(EqPresets.Clear.Eq), port.Held[(Dock, 1)]);
@@ -195,9 +199,10 @@ public sealed partial class HistoryHubTests
         port.Sweep();
         Assert.False(port.Held[(Dock, 1)].Enabled);
         Assert.False(f.Mixer.EqWantsSoftwareStage("xlr1"));
-        Assert.Equal(MicEq.Default, Eq(f));
+        Assert.Equal(original, Eq(f));
 
         await f.Ok("""{"cmd":"redo"}""");
+        Assert.Equal(0, Eq(f).GainDb);
         port.Sweep();
         Assert.Equal(DeviceEqMapping.ToDevice(EqPresets.Clear.Eq), port.Held[(Dock, 1)]);
         await f.Ok("""{"cmd":"redo"}""");

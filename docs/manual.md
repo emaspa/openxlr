@@ -2258,11 +2258,17 @@ the response graph stays visible. Reset restores the four defaults. Copy, paste,
 restart retain the full table. The four skin colours repeat for additional
 bands, which retain their individual numbers.
 
+**EQ gain** raises or lowers the whole curve without moving any band or
+changing the mic gain or mix fader. Use a negative value to leave headroom
+for boosted bands. The range is -20 to +20 dB in quarter-decibel steps.
+Switching the EQ off bypasses both the curve and its gain.
+
 A supported interface runs up to four bands itself, with unused slots off.
-Above four, the complete EQ moves to software without changing your saved
-processing preference. It returns to the unit when its band count fits
-again and the unit is available. Meanwhile **Where the EQ runs** lights
-**In software** and **On the unit** cannot be pressed. Pressing **In
+With more than four bands or a nonzero EQ gain, the whole EQ runs in
+software. Your processing preference stays the same. The EQ returns to the
+unit when its bands fit, its gain is 0 dB and the unit is available. Until
+then, **Where the EQ runs** lights **In software** and disables **On the
+unit**. Pressing **In
 software** makes software your choice, so the EQ stays there after you
 remove bands.
 Only the EQ stage is replaced when its software band count changes; the
@@ -2283,7 +2289,7 @@ clicking **EQ** again brings it to the front.
 - The graph runs from 20 Hz to 20 kHz across and from -20 to +20 dB up the
   side, with a line every 5 dB. The six regions of a voice are shaded in turn and named along the
   top; point at a name to see what lives there. Each band draws its own
-  curve thin in its colour, and the sum of the active bands is the thick line.
+  curve thin in its colour. The thick line includes all active bands and EQ gain.
   While the EQ is off the sum is grey, and the bands still move, so you can
   set them up before switching it on.
 - Each band has a numbered handle, hollow while the band is off. Drag a
@@ -2305,19 +2311,18 @@ clicking **EQ** again brings it to the front.
   arrow buttons; type a value, or step it with the arrow keys or the wheel.
 - **EQ on** switches the whole EQ. **Compare** bypasses it while it is
   on, so you hear the microphone without it; the EQ comes back when you
-  turn **Compare** off or close the editor. **Copy** and **Paste** carry one
-  microphone's EQ, switch and bands, to another. **Reset** asks first,
-  then puts the four bands back where they start and leaves the EQ on or
-  off.
+  turn **Compare** off or close the editor. **Copy** and **Paste** carry the
+  switch, gain and bands to another EQ. **Reset** asks first, then sets EQ
+  gain to 0 dB and restores the four default bands without changing the switch.
 - The **Profile** row under them keeps EQs by name. The list starts with
   the built-in profiles, marked "(built in)": the voice curves from Mic
   setup, then the listening curves made for outputs. Your saved profiles
   follow. Every profile loads on every EQ, a microphone's or a mix's.
-  Picking a profile in the list loads it at once: its bands go on this
+  Picking a profile in the list loads it at once: its gain and bands go on this
   microphone and its EQ switches on. The list shows the profile the EQ
-  holds, so it goes back to "Choose a profile" when you change a band, and
+  holds, so it goes back to "Choose a profile" when you change the gain or a band, and
   picking the same profile again loads it again. **Save** asks for a name
-  and keeps this EQ's bands as an EQ profile. It offers the name of the
+  and keeps this EQ's gain and bands as an EQ profile. It offers the name of the
   saved profile you last picked, so you can pick one, adjust it and save
   over it. A name you already saved asks before it replaces that profile.
   A profile belongs to no microphone, so one saved on XLR 1 loads on XLR 2
@@ -2359,9 +2364,9 @@ and Q steps of 3.75 percent. The editor shows the values the daemon keeps.
   with `setEq`, `setEqEnabled` and `setEqBand`.
 
 <a name="eq-profiles"></a>
-**EQ profiles.** An EQ profile is a name and a list of bands, each with
+**EQ profiles.** An EQ profile saves a name, EQ gain and a list of bands, each with
 its switch, type, frequency, gain and Q. It does not keep the EQ switch
-or where the EQ runs. Loading a profile switches the EQ on and leaves
+or where the EQ runs. Older profiles load at 0 dB. Loading a profile switches the EQ on and leaves
 the microphone's choice of where it runs alone. A profile with more or
 fewer bands than the microphone's EQ takes does not load, and the line
 under the row says why. An older daemon takes exactly four bands. EQ
@@ -2373,7 +2378,7 @@ every microphone's EQ with the rest of the mixer.
   [control API](api.md#eq-profiles) load the same ones.
 - The editor's list shows the profile the microphone's EQ holds now,
   whoever loaded it: the list, a key or a script. When several profiles
-  have the same bands, it keeps the one you picked, or else shows the
+  have the same gain and bands, it keeps the one you picked, or else shows the
   first. A band change, **Paste**, **Reset** or switching the EQ off
   usually leaves the profile, and then the list goes back to "Choose a
   profile". **Compare** leaves the list as it is. Only a pick in the list
@@ -2535,8 +2540,8 @@ the input's route, and the plugin host is not needed.
   MK.2 were measured only up to 12 dB either way, so OpenXLR never writes
   them more. Set any band of the microphone's EQ past what its unit takes,
   cut or boost, and the whole EQ runs on this computer, as it does with
-  more than four bands. The note under the switch says so and your choice
-  stays **On the unit**. Bring every band back within range and the EQ
+  more than four bands or nonzero EQ gain. The note under the switch says so and your choice
+  stays **On the unit**. Set EQ gain to 0 dB and bring every band back within range, and the EQ
   returns to the unit. A high pass, low pass or notch band counts too,
   because the unit stores its gain for when the type changes back. A unit
   where Wave Link left a band past 12 dB still runs the EQ. OpenXLR reads
@@ -5122,11 +5127,11 @@ Each microphone with an EQ, and each mix, also has a **Load EQ profile**
 group in the Toggle action's settings, with a key per
 [EQ profile](#eq-profiles). The
 built-in ones come first, marked "(built in)", then the saved ones. A press
-puts the profile's bands on that microphone and switches its EQ on, after
+puts the profile's gain and bands on that microphone and switches its EQ on, after
 any EQ dial turn still waiting. The key shows an EQ curve and names the
 microphone and the profile, with the microphone's colour on its frame and
 label. It lights while the microphone's EQ is on and holds the profile's
-bands, and goes dark when a band moves, from the UI or a dial. A profile
+gain and bands. It goes dark when either changes. A profile
 with a band count the microphone's EQ does not take, or one deleted
 since, only flashes an alert. The saved target is
 `eqprofile:<channel>:<profile>`, or `eqprofile:mix:<mix>:<profile>` for a
@@ -6822,8 +6827,9 @@ use it. Enter on a number opens an exact-value prompt; use a decimal point.
 An empty prompt or Escape changes nothing. Values must be finite and in
 range, then snap to the same steps as the graphical editor.
 
-**Reset bands** restores the four defaults while keeping the EQ's on/off
-switch. Changing a frequency leaves another client's gain or Q alone,
+**EQ gain** sets the level of the whole curve in dB. **Reset EQ** restores
+the four default bands and 0 dB gain without changing the on/off switch.
+Changing a frequency leaves another client's gain or Q alone,
 and short bursts keep each step. A removed microphone
 closes the editor, and a value being typed before disconnection or removal
 cannot be applied afterwards, even if a new microphone reuses the same

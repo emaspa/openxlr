@@ -2753,7 +2753,7 @@ Mano-manong host setup pa rin ang Wave XLR Pro UCM profile. I-install ang mga LV
     <value>Kopyahin</value>
   </data>
   <data name="EqCopyTip" xml:space="preserve">
-    <value>Kopyahin ang EQ na ito, switch at mga band nito, upang i-paste sa ibang mikropono.</value>
+    <value>Kopyahin ang switch, gain at mga band para i-paste sa ibang EQ.</value>
   </data>
   <data name="EqPaste" xml:space="preserve">
     <value>I-paste</value>
@@ -2765,10 +2765,10 @@ Mano-manong host setup pa rin ang Wave XLR Pro UCM profile. I-install ang mga LV
     <value>I-reset</value>
   </data>
   <data name="EqResetTip" xml:space="preserve">
-    <value>Ibalik ang apat na band sa panimulang halaga. Hindi magbabago ang on/off ng EQ.</value>
+    <value>Ibalik ang apat na default na band at itakda ang gain ng EQ sa 0 dB. Hindi magbabago ang on/off ng EQ.</value>
   </data>
   <data name="EqResetConfirm" xml:space="preserve">
-    <value>Ibalik ang apat na band ng EQ ng {0} sa panimulang halaga? Hindi magbabago ang on/off ng EQ.</value>
+    <value>Ibalik ang apat na default na band at itakda sa 0 dB ang gain ng EQ ng {0}? Hindi magbabago ang on/off ng EQ.</value>
   </data>
   <data name="EqProfileLabel" xml:space="preserve">
     <value>Profile</value>
@@ -2780,10 +2780,10 @@ Mano-manong host setup pa rin ang Wave XLR Pro UCM profile. I-install ang mga LV
     <value>Mga naka-save na EQ profile</value>
   </data>
   <data name="EqProfileListTip" xml:space="preserve">
-    <value>Pumili ng profile para ilagay ang mga band nito sa mikroponong ito at buksan ang EQ nito.</value>
+    <value>I-load ang gain at mga band ng profile at i-on ang EQ.</value>
   </data>
   <data name="EqProfileSaveTip" xml:space="preserve">
-    <value>I-save ang mga band ng EQ na ito sa isang pangalan, upang i-load sa kahit anong mikropono.</value>
+    <value>I-save ang gain at mga band bilang EQ profile.</value>
   </data>
   <data name="EqProfileRenameTip" xml:space="preserve">
     <value>Bigyan ng ibang pangalan ang napiling profile.</value>
@@ -2804,7 +2804,7 @@ Mano-manong host setup pa rin ang Wave XLR Pro UCM profile. I-install ang mga LV
     <value>Palitan ang EQ profile</value>
   </data>
   <data name="EqProfileReplaceConfirm" xml:space="preserve">
-    <value>May EQ profile nang may pangalang {0}. Palitan ang mga band nito ng sa EQ na ito?</value>
+    <value>May EQ profile nang may pangalang {0}. Palitan ang gain at mga band nito ng mga value ng EQ na ito?</value>
   </data>
   <data name="EqProfileReplace" xml:space="preserve">
     <value>Palitan</value>
@@ -3298,6 +3298,9 @@ Mano-manong host setup pa rin ang Wave XLR Pro UCM profile. I-install ang mga LV
   <data name="EqAddBand" xml:space="preserve"><value>Magdagdag ng band</value></data>
   <data name="EqRemoveBandName" xml:space="preserve"><value>Alisin ang EQ band {0}</value></data>
   <data name="EqDeviceBandLimit" xml:space="preserve"><value>Hanggang {1} EQ band ang suportado ng {0}. Tumatakbo sa software ang EQ na ito hanggang magkasya muli sa unit ang bilang ng mga band.</value></data>
+  <data name="EqGlobalGain" xml:space="preserve"><value>Gain ng EQ (dB)</value></data>
+  <data name="EqGlobalGainTip" xml:space="preserve"><value>Itakda ang level pagkatapos ng lahat ng band. Sine-save ng EQ profile ang gain na ito kasama ng mga band.</value></data>
+  <data name="EqDeviceGlobalGainLimit" xml:space="preserve"><value>Kapag hindi 0 dB ang gain ng EQ, kailangan ng software processing. Ibalik ang gain sa 0 dB para puwedeng gamitin ang EQ ng unit.</value></data>
   <data name="EqDeviceGainLimit" xml:space="preserve"><value>Tumatanggap ang {0} ng band gain mula -{1} hanggang +{1} dB. Tumatakbo sa software ang EQ na ito hanggang magkasya muli sa saklaw na iyon ang gain ng bawat band.</value></data>
   <data name="EqRemoveBand" xml:space="preserve"><value>Alisin</value></data>
   <data name="OlderDaemonCannotConnectNote" xml:space="preserve">

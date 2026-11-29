@@ -2,9 +2,8 @@
 // or "eqprofile:mix:<mix>:<profile>" for a mix's output EQ, where the profile
 // is the daemon's id, "builtin:" and a key or "saved:" and a name, read from
 // the state with no I/O, so plugin.mjs stays small and this stays testable. A
-// press is one loadEqProfile: the profile's bands on that microphone or mix
-// with its EQ switched on. The key is lit while the EQ is on and holds the
-// profile's bands, as the daemon reports them. Every built-in profile, the
+// press loads the profile's bands and overall gain and switches the EQ on.
+// The key lights when the EQ is on and both match. Every built-in profile, the
 // voice curves and the listening curves, is offered on every EQ.
 
 import { carriesEq, eqHeldByUnit } from "./microphone-eq.mjs";
@@ -79,6 +78,8 @@ function bandLimits(mixer) {
 export function eqHolds(eq, profile, limits) {
   if (!eq || eq.enabled !== true || !Array.isArray(eq.bands) || eq.bands.length !== profile.bands.length) return false;
   const frequencyStep = limits?.frequency?.step ?? 1, gainStep = limits?.gain?.step ?? 0.25, qStep = limits?.q?.log10Step ?? 0.016;
+  const gainDb = eq.gainDb ?? 0, wantGainDb = profile.gainDb ?? 0;
+  if (!finite(gainDb) || !finite(wantGainDb) || Math.abs(gainDb - wantGainDb) >= (limits?.gainDb?.step ?? gainStep) / 2) return false;
   return profile.bands.every((want, i) => {
     const have = eq.bands[i];
     return have && have.enabled === want.enabled && have.type === want.type

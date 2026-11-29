@@ -95,6 +95,11 @@ test("the key is lit while the microphone's EQ is on and holds the profile's ban
   const lit = () => eqProfileTarget(s, "eqprofile:xlr1:builtin:clear").lit;
   s.mixer.channels[0].eq = {enabled: true, bands: clear.map(b => ({...b}))};
   assert.equal(lit(), true);
+  s.eqProfiles[0].gainDb = -6;
+  assert.equal(lit(), false);
+  s.mixer.channels[0].eq.gainDb = -6;
+  assert.equal(lit(), true);
+  s.eqProfiles[0].gainDb = s.mixer.channels[0].eq.gainDb = 0;
   // Values as they came back through the daemon, within half a step.
   s.mixer.channels[0].eq.bands[1] = {...clear[1], frequency: 300.4, gain: -2.1, q: clear[1].q * 1.01};
   assert.equal(lit(), true);

@@ -151,6 +151,34 @@ public sealed class DeviceEqMixerTests
         NeverDoubled(mixer, port);
     }
 
+    [Theory]
+    [InlineData(-6)]
+    [InlineData(0.25)]
+    public void OverallEqGainMovesTheWholeCurveToSoftwareUntilUnity(double gainDb)
+    {
+        var port = new Port();
+        using Mixer mixer = Dock1(port);
+        port.Sweep();
+        MicEq original = mixer.EqFor("xlr1");
+        MicEq trimmed = original with { GainDb = gainDb };
+        Assert.False(mixer.CanRunEqOnDevice("xlr1", trimmed));
+        mixer.SetEq("xlr1", trimmed);
+        NeverDoubled(mixer, port);
+        port.Sweep(); mixer.SyncDeviceEq();
+        Assert.True(mixer.EqWantsSoftwareStage("xlr1"));
+        Assert.False(port.UnitOn(Dock, 1));
+        Assert.Equal(gainDb, Eq(mixer).GainDb);
+        Assert.Equal("device", Eq(mixer).Processing);
+        mixer.SetEqEnabled("xlr1", false);
+        Assert.Equal(gainDb, Eq(mixer).GainDb);
+        Assert.False(mixer.EqWantsSoftwareStage("xlr1"));
+        mixer.SetEq("xlr1", original);
+        port.Sweep();
+        Assert.True(mixer.EqRunsOnDevice("xlr1"));
+        Assert.Equal(0, Eq(mixer).GainDb);
+        NeverDoubled(mixer, port);
+    }
+
     [Fact]
     public void ABandGainBeyondTheUnitsRangeRunsInSoftwareAndComesBackWhenItFits()
     {

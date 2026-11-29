@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia;
 using OpenXLR.UI;
@@ -110,7 +111,7 @@ public sealed class EqEditorModelTests
             new() { Enabled = false, Type = MicEq.Notch, Frequency = 3000, Q = MicEq.SnapQ(10) },
         ];
         DaemonBand[] daemon = [.. bands.Select(b => new DaemonBand { Enabled = b.Enabled, Type = b.Type, Frequency = b.Frequency, Gain = b.Gain, Q = b.Q })];
-        Point[] sum = EqCurve.Sum(bands, Plot, 256);
+        Point[] sum = EqCurve.Sum(bands, 2.25, Plot, 256);
         Assert.Equal(256, sum.Length);
         for (int i = 0; i < sum.Length; i++)
         {
@@ -118,7 +119,7 @@ public sealed class EqEditorModelTests
             Assert.Equal(EqCurve.FrequencyOf(i, 256), hz, 1e-6 * hz);
             // Evenly spaced on the axis: equal steps in log frequency.
             Assert.Equal(Plot.Left + Plot.Width * i / 255, sum[i].X, 1e-9);
-            double expected = DaemonResponse.CascadeDb(daemon, 48000, hz);
+            double expected = 2.25 + DaemonResponse.CascadeDb(daemon, 48000, hz);
             Assert.Equal(EqCurve.Y(expected, Plot), sum[i].Y, 1e-6);
             Assert.Equal(expected, EqCurve.GainAt(sum[i].Y, Plot), 1e-6);
         }
@@ -501,6 +502,10 @@ public sealed class EqEditorModelTests
         var (first, sentFirst) = Model("xlr1");
         var (second, sentSecond) = Model("xlr2");
         Assert.False(second.CanPaste);
+        JsonNode defaults = JsonSerializer.SerializeToNode(MicEq.Default, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        first.Apply(defaults, GlobalGainLimits);
+        second.Apply(defaults, GlobalGainLimits);
+        first.GainDbValue = -3.5m;
         first.Bands[1].DragTo(1000, 6);
         first.Bands[3].Enabled = true;
         first.Enabled = true;
@@ -512,6 +517,7 @@ public sealed class EqEditorModelTests
         Assert.Equal("xlr2", pasted.Channel);
         Assert.Equal(first.Current, (MicEq)pasted.Value);
         Assert.Equal(first.Current, second.Current);
+        Assert.Equal(-3.5, second.GainDb);
         Assert.Equal(1000, second.Bands[1].Frequency);
 
         second.Reset();
@@ -567,6 +573,42 @@ public sealed class EqEditorModelTests
         Assert.Null(xlr1.Eq);
         Assert.False(row.ShowsEq);
         Assert.DoesNotContain(FlowGraph.From(model).Nodes.Single(n => n.Key == "ch:xlr1").Processing.Split('\n'), l => l == Localizer.Format("FlowEq", 3, 4));
+    }
+
+    private static JsonNode GlobalGainLimits => JsonNode.Parse("""{"gainDb":{"min":-20,"max":20,"step":0.25}}""")!;
+
+    [Fact]
+    public void GainEditsKeepComparisonBypassedAndRequireSoftwareUntilGainReturnsToZero()
+    {
+        var time = new ManualTime();
+        var (eq, sent) = Model(time: time);
+        using var editor = eq;
+        JsonNode report = OnUnit(true, "device", "device", "1.0.15", ready: true);
+        eq.Apply(report, null);
+        Assert.False(eq.SupportsGainDb);
+        eq.GainDbValue = 3;
+        Assert.Empty(sent.Sent);
+        eq.Apply(report, GlobalGainLimits);
+        eq.Comparing = true;
+        sent.Sent.Clear();
+        eq.GainDbValue = 3.13m;
+        var command = Assert.Single(sent.Sent);
+        Assert.Equal("setEq", command.Command);
+        Assert.Equal(eq.Current with { Enabled = false }, command.Value);
+        Assert.Equal(3.25, eq.GainDb);
+        Assert.True(eq.Enabled && eq.Comparing);
+        Assert.False(eq.OnDevice);
+        Assert.False(eq.CanProcessOnDevice);
+        Assert.Equal(Localizer.Text("EqDeviceGlobalGainLimit"), eq.EditorNote);
+        eq.Apply(report, GlobalGainLimits);
+        Assert.Equal(3.25, eq.GainDb);
+        eq.EndComparison();
+        Assert.Equal("setEqEnabled", sent.Sent.Last().Command);
+        Assert.Equal(true, sent.Sent.Last().Value);
+        time.Advance(MicEqViewModel.EchoWait);
+        eq.Apply(report, GlobalGainLimits);
+        Assert.Equal(0, eq.GainDb);
+        Assert.True(eq.OnDevice && eq.CanProcessOnDevice);
     }
 
     private static JsonNode OnUnit(bool enabled, string backend, string processing, string firmware, bool ready, string? reason = null)

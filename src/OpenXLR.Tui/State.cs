@@ -557,6 +557,7 @@ internal sealed record VoiceEntry
 
 internal sealed record EqEntry
 {
+    public double GainDb { get; init; }
     public bool Enabled { get; init; }
     public IReadOnlyList<EqBand>? Bands { get; init; }
 
@@ -582,7 +583,7 @@ internal sealed record EqEntry
         : !Enabled ? "off"
         : Backend switch
         {
-            "device" => $"on, on the {Device?.Name ?? "interface"}",
+            "device" when GainDb == 0 => $"on, on the {Device?.Name ?? "interface"}",
             "software" => "on, in software",
             _ => "on, starting",
         };
@@ -592,7 +593,8 @@ internal sealed record EqEntry
     /// unit cannot; null otherwise.
     /// </summary>
     [JsonIgnore]
-    public string? Why => Device is not { Ready: false } device || Backend == "device" ? null : device.Reason switch
+    public string? Why => Device is not null && GainDb != 0 ? "nonzero EQ gain requires software"
+        : Device is not { Ready: false } device || Backend == "device" ? null : device.Reason switch
     {
         "firmwareOld" => $"firmware {device.Firmware ?? "?"}, needs {device.MinimumFirmware ?? "1.0.15"}",
         "firmwareUnknown" => $"firmware unknown, needs {device.MinimumFirmware ?? "1.0.15"}",
@@ -640,6 +642,11 @@ internal sealed record OutputVolumeLockEntry
 
 internal sealed record MixerSnapshot
 {
+    public JsonElement EqLimits { get; init; }
+    [JsonIgnore]
+    public bool SupportsEqGainDb => EqLimits.ValueKind == JsonValueKind.Object && EqLimits.TryGetProperty("gainDb", out var range)
+        && range.ValueKind == JsonValueKind.Object;
+
     public bool? RouteAppsByDefault { get; init; }
 
     /// <summary>True from a daemon that takes setAppVolume.</summary>
