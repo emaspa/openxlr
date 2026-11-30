@@ -62,8 +62,8 @@ public sealed class PluginInstallerTests : IDisposable
 
     private string WindowsImports => Path.Combine(_root, "home", "windows-plugins");
 
-    private PluginInstaller Installer(string? yabridgectl = null, string? wine = null, bool host = true)
-        => new(_lv2, _clap, _vst3, yabridgectl, wine, host, windowsImportDirectory: WindowsImports);
+    private PluginInstaller Installer(string? yabridgectl = null, string? wine = null, bool host = true, bool windowsHost = false)
+        => new(_lv2, _clap, _vst3, yabridgectl, wine, host, windowsImportDirectory: WindowsImports, windowsHost: windowsHost);
 
     [Fact]
     public void WhatAPathIsComesFromItsNameAndItsFirstBytes()
@@ -412,6 +412,12 @@ public sealed class PluginInstallerTests : IDisposable
         InstallOutcome noWine = Installer(yabridgectl: "/bin/true").Install(bundle);
         Assert.False(noWine.Ok);
         Assert.Contains("Wine is not installed", noWine.Message);
+
+        // With OpenXLR's Windows plugin host yabridge is not needed, but Wine still is.
+        InstallOutcome hostNoWine = Installer(windowsHost: true).Install(bundle);
+        Assert.False(hostNoWine.Ok);
+        Assert.Equal("Comp-win.vst3 is a Windows plugin, and Wine is not installed. Install it, then add it again.", hostNoWine.Message);
+        Assert.False(Directory.Exists(WindowsImports));
     }
 
     /// <summary>A yabridgectl that records its calls and answers like the real one.</summary>
@@ -644,15 +650,21 @@ public sealed class PluginInstallerTests : IDisposable
         Directory.CreateDirectory(thirtyTwo);
         File.WriteAllBytes(Path.Combine(thirtyTwo, "Nova.vst3"), Windows);
 
-        PluginInstaller withYabridge = new(_lv2, _clap, _vst3, FakeYabridgectl(), wine: "/bin/true", hostInstalled: true, winePrefix: prefix);
+        PluginInstaller withYabridge = new(_lv2, _clap, _vst3, FakeYabridgectl(), wine: "/bin/true", hostInstalled: true, winePrefix: prefix,
+            windowsHost: false);
         Assert.Equal([vst3, clap], withYabridge.WinePluginFolders());   // the 32-bit copy is not offered
         Assert.Equal([vst3, clap], withYabridge.Setup().WineFolders);
+
+        // The Windows plugin host searches Wine's folders by itself, so a build with it offers none, yabridge or not.
+        Assert.Empty(new PluginInstaller(_lv2, _clap, _vst3, FakeYabridgectl(), wine: "/bin/true", hostInstalled: true, winePrefix: prefix,
+            windowsHost: true).Setup().WineFolders);
 
         // Nothing to offer when the tools that would use it are missing.
         Assert.Empty(new PluginInstaller(_lv2, _clap, _vst3, null, null, true, prefix).Setup().WineFolders);
 
         // A folder already bridged is not offered again.
-        PluginInstaller bridged = new(_lv2, _clap, _vst3, FakeYabridgectl(vst3), wine: "/bin/true", hostInstalled: true, winePrefix: prefix);
+        PluginInstaller bridged = new(_lv2, _clap, _vst3, FakeYabridgectl(vst3), wine: "/bin/true", hostInstalled: true, winePrefix: prefix,
+            windowsHost: false);
         Assert.Equal([clap], bridged.Setup().WineFolders);
     }
 
@@ -748,15 +760,91 @@ public sealed class PluginInstallerTests : IDisposable
     }
 
     [Fact]
-    public void ARefreshableForgetsItsValueOnReset()
+    public void ARefreshableComputesItsValueAgainOnRefresh()
     {
         int computed = 0;
         var value = new Refreshable<int>(() => ++computed);
         Assert.Equal(1, value.Value);
         Assert.Equal(1, value.Value);
-        value.Reset();
+        value.Refresh();
         Assert.Equal(2, value.Value);
         Assert.Equal(2, computed);
+    }
+
+    /// <summary>
+    /// A plugin rescan can take minutes, and the mixer reads the catalogue
+    /// under its own lock for every state push. A read during a refresh that
+    /// waited for it would hold every command, broadcast and sweep for as
+    /// long as the scan runs.
+    /// </summary>
+    [Fact]
+    public async Task AReadDuringARefreshGetsTheOldValueWithoutWaiting()
+    {
+        int computed = 0;
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var value = new Refreshable<int>(() =>
+        {
+            int n = Interlocked.Increment(ref computed);
+            if (n > 1)
+            {
+                started.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+            }
+            return n;
+        });
+        Assert.Equal(1, value.Value);
+        Task refresh = Task.Run(value.Refresh);
+        try
+        {
+            Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+            Task<int> read = Task.Run(() => value.Value);
+            Assert.True(await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(2))) == read,
+                "a read during a refresh waited for it");
+            Assert.Equal(1, await read);
+        }
+        finally { release.Set(); }
+        await refresh.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(2, value.Value);
+    }
+
+    [Fact]
+    public void ARefreshThatFailsIsKeptLikeAFirstReadThatFails()
+    {
+        int computed = 0;
+        var value = new Refreshable<int>(() => ++computed == 2 ? throw new InvalidOperationException("scan died") : computed);
+        Assert.Equal(1, value.Value);
+        value.Refresh();
+        Assert.Throws<InvalidOperationException>(() => value.Value);
+        Assert.Throws<InvalidOperationException>(() => value.Value);
+        Assert.Equal(2, computed);
+        value.Refresh();
+        Assert.Equal(3, value.Value);
+    }
+
+    /// <summary>
+    /// A removal takes what it removed out of the catalogue without a scan.
+    /// Before the first value there is nothing to change, and a refresh
+    /// published meanwhile is not overwritten with the older value.
+    /// </summary>
+    [Fact]
+    public void AnAmendChangesTheValueWithoutComputingItAgain()
+    {
+        int computed = 0;
+        var value = new Refreshable<IReadOnlyList<int>>(() => [++computed, 10]);
+        value.Amend(list => [.. list.Where(n => n != 10)]);
+        Assert.Equal(0, computed);
+        Assert.Equal([1, 10], value.Value);
+        value.Amend(list => [.. list.Where(n => n != 10)]);
+        Assert.Equal([1], value.Value);
+        Assert.Equal(1, computed);
+
+        value.Amend(list =>
+        {
+            value.Refresh();   // published while the change was being made
+            return [.. list, 99];
+        });
+        Assert.Equal([2, 10], value.Value);
     }
 
     [Fact]
@@ -784,5 +872,30 @@ public sealed class PluginInstallerTests : IDisposable
         Assert.Contains("Wine is not", OptionsViewModel.WindowsLine("5.1.1", false, 0));
         Assert.Contains("no folder bridged yet", OptionsViewModel.WindowsLine("5.1.1", true, 0));
         Assert.Contains("2 folders bridged", OptionsViewModel.WindowsLine("5.1.1", true, 2));
+        Assert.DoesNotContain("insert", OptionsViewModel.WindowsLine("5.1.1", true, 2));
+
+        // A build with the Windows plugin host never sends the user to yabridge.
+        Assert.Equal("Windows plugins: Wine is not installed, and OpenXLR's Windows plugin host needs it. Install Wine from your distribution.",
+            OptionsViewModel.WindowsLine(null, false, 0, windowsHost: true));
+        Assert.StartsWith("Windows plugins: Wine is installed, and they run on OpenXLR's Windows plugin host.",
+            OptionsViewModel.WindowsLine(null, true, 0, windowsHost: true));
+        Assert.DoesNotContain("yabridge", OptionsViewModel.WindowsLine(null, true, 0, windowsHost: true));
+        // With yabridge there and the default on it, it says what yabridge
+        // bridged and how many inserts run on it.
+        Assert.Equal("Windows plugins: yabridge 5.1.1 and Wine are installed, 1 folder bridged. Run a plugin's installer with Wine, then install the folder it created. No insert runs on yabridge.",
+            OptionsViewModel.WindowsLine("5.1.1", true, 1, windowsHost: true, defaultHost: "yabridge"));
+        Assert.EndsWith("No insert runs on yabridge.", OptionsViewModel.WindowsLine("5.1.1", true, 1, windowsHost: true));
+        // An insert on yabridge counts as use whatever the default.
+        Assert.EndsWith("One insert runs on yabridge.", OptionsViewModel.WindowsLine("5.1.1", true, 1, windowsHost: true, onYabridge: 1, defaultHost: "openxlr"));
+        Assert.EndsWith(" 3 inserts run on yabridge.", OptionsViewModel.WindowsLine("5.1.1", true, 1, windowsHost: true, onYabridge: 3, defaultHost: "openxlr"));
+        // With the default on the built-in host and nothing on yabridge, the
+        // line is the host's, and yabridge gets one short sentence.
+        Assert.Equal("Windows plugins: Wine is installed, and they run on OpenXLR's Windows plugin host. Install a Windows VST3 or CLAP plugin here, or add the folder it is in under Windows in the plugin manager. "
+            + "yabridge 5.1.1.54-2 is installed. No insert uses it.",
+            OptionsViewModel.WindowsLine("5.1.1.54-2", true, 7, managed: true, windowsHost: true, defaultHost: "openxlr"));
+        Assert.Equal("Windows plugins: Wine is not installed, and OpenXLR's Windows plugin host needs it. Install Wine from your distribution. yabridge 5.1.1 is installed. No insert uses it.",
+            OptionsViewModel.WindowsLine("5.1.1", false, 0, windowsHost: true, defaultHost: "openxlr"));
+        // A build without the host runs every Windows plugin through yabridge.
+        Assert.Contains("1 folder bridged", OptionsViewModel.WindowsLine("5.1.1", true, 1, defaultHost: "openxlr"));
     }
 }

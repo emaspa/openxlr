@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
@@ -42,8 +41,14 @@ internal static class InstallationDoctor
     }
 
     internal static async Task<DoctorReport> Inspect(IEnumerable<string> paths, string? root, bool runtime,
-        Func<CancellationToken, Task<string>>? readState = null, bool removed = false, IEnumerable<string>? prefixes = null)
+        Func<CancellationToken, Task<string>>? readState = null, bool removed = false, IEnumerable<string>? prefixes = null,
+        Func<CancellationToken, Task<DaemonPresence>>? probe = null,
+        Func<CancellationToken, Task<string>>? readPluginDiagnostics = null)
     {
+        // A supplied state reader stands in for this user's daemon, so only
+        // the real one is probed by default.
+        probe ??= readState is null ? token => DaemonProbe.ProbeAsync(cancel: token) : null;
+        readPluginDiagnostics ??= readState is null ? ReadPluginDiagnostics : null;
         // A leftover gets a move command only under a prefix this build looks
         // in for packages. The content hash in an archive's name proves its
         // integrity, not who wrote it, so any other path is left to inspection.
@@ -128,12 +133,282 @@ internal static class InstallationDoctor
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HttpRequestException or OperationCanceledException or JsonException or BadImageFormatException or InvalidOperationException or FormatException)
                 {
-                    daemon = new("not verified: " + ex.Message);
-                    findings.Add(new("daemon", daemon.Status, "systemctl --user restart openxlr-daemon.service"));
+                    DaemonPresence presence = ex is HttpRequestException or IOException or OperationCanceledException && probe is not null
+                        ? await Probe(probe) : DaemonPresence.Reachable;
+                    daemon = new(presence switch
+                    {
+                        DaemonPresence.OlderDaemon => "a daemon from before the update is still running and does not serve the control socket",
+                        DaemonPresence.NotRunning => "not running",
+                        DaemonPresence.OtherUser => "the control socket belongs to another user",
+                        _ => "not verified: " + ex.Message,
+                    });
+                    findings.Add(new("daemon", daemon.Status, presence switch
+                    {
+                        DaemonPresence.NotRunning => "systemctl --user start openxlr-daemon.service",
+                        DaemonPresence.OtherUser => "namei -l -- " + Quote(OpenXlrPaths.ControlSocketPath),
+                        _ => "systemctl --user restart openxlr-daemon.service",
+                    }));
                 }
             }
         }
-        return new(receipts, findings, daemon, []);
+        // Windows plugins are a question for the running daemon, whatever
+        // installed it: a source build is the only one with the host today.
+        IReadOnlyList<DoctorNote> notes = [];
+        if (runtime && readPluginDiagnostics is not null)
+        {
+            try
+            {
+                // The daemon asks yabridgectl for its status while it answers,
+                // which it gives five seconds.
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                using var reply = JsonDocument.Parse(await readPluginDiagnostics(timeout.Token));
+                notes = WindowsPluginNotes(reply.RootElement);
+            }
+            // A daemon that is not there is already a finding above, or the
+            // receipts could not say which daemon to expect; either way there
+            // is no catalogue to explain.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException) { }
+        }
+        return new(receipts, findings, daemon, notes);
+    }
+
+    /// <summary>The most notes the Windows plugin checks add, so a folder of a thousand plugins stays readable.</summary>
+    internal const int WindowsPluginNoteLimit = 32;
+
+    /// <summary>
+    /// What helps a user whose Windows plugin is not in the picker, from the
+    /// daemon's own plugin diagnostics: where OpenXLR's Windows plugin host
+    /// looks, which of those folders the daemon cannot see, and each bundle
+    /// the last scan of them found and left out, with the reason. Before
+    /// those, what removing the yabridge companion would cost: the inserts
+    /// whose plugin only a yabridge wrapper lists, and the yabridge folders
+    /// the daemon could not copy into the Windows plugin folders. First of
+    /// all, the default host and each insert pinned to yabridge or held on
+    /// it by this release. A build
+    /// without the host, whose Windows plugins come through yabridge alone,
+    /// gets none of these. Either build is told when Wine is missing and an
+    /// insert has a Windows plugin. Information only: none of it is a fault
+    /// of the installation.
+    /// </summary>
+    internal static IReadOnlyList<DoctorNote> WindowsPluginNotes(JsonElement reply)
+    {
+        var notes = new List<DoctorNote>();
+        JsonElement discovery = default;
+        if (reply.TryGetProperty("messages", out JsonElement messages) && messages.ValueKind == JsonValueKind.Array)
+            foreach (JsonElement message in messages.EnumerateArray())
+                if (message.ValueKind == JsonValueKind.Object && message.TryGetProperty("discovery", out JsonElement found)
+                    && found.ValueKind == JsonValueKind.Object)
+                    discovery = found;
+        if (discovery.ValueKind != JsonValueKind.Object) return notes;
+        // Either host starts Wine, so a missing one is said with or without
+        // OpenXLR's Windows plugin host.
+        string[] needWine = [.. Items(discovery, "windowsInsertsNeedingWine").Select(InsertName)];
+        if (needWine.Length > 0)
+            notes.Add(new("wine", $"not installed, and {Count(needWine.Length, "insert uses", "inserts use")} a Windows plugin, which cannot start without it: "
+                + string.Join(", ", needWine) + ". Install Wine with your distribution's package manager; the package is called wine"));
+        if (!discovery.TryGetProperty("windowsHostInstalled", out JsonElement installed) || installed.ValueKind != JsonValueKind.True)
+            return notes;
+        // Which host the inserts that pin none run on, then each insert that
+        // runs through yabridge by its own choice or this release's.
+        JsonElement[] onYabridge = [.. Items(discovery, "yabridgeInserts")];
+        int following = onYabridge.Count(insert => Text(insert, "reason") == "default");
+        string? defaultHost = Text(discovery, "windowsHostDefault");
+        // yabridge is named only where something uses it, as in Options. A
+        // default the daemon did not name is taken as yabridge.
+        bool yabridgeUsed = defaultHost != "openxlr" || onYabridge.Length > 0;
+        switch (defaultHost)
+        {
+            case "openxlr":
+                notes.Add(new("windows plugin host", "the default host of Windows plugin inserts is OpenXLR's Windows plugin host"
+                    + (yabridgeUsed ? ". An insert's controls window can pin it to yabridge"
+                        : Text(discovery, "controller") is not null ? ". yabridge is installed, and no insert uses it" : "")));
+                break;
+            case "yabridge":
+                notes.Add(new("windows plugin host", "the default host of Windows plugin inserts is yabridge, chosen under Windows plugins run on in Options, so "
+                    + (following == 0 ? "an insert that follows it runs through yabridge" : $"{Count(following, "insert that follows it runs", "inserts that follow it run")} through yabridge")));
+                break;
+        }
+        foreach (JsonElement insert in onYabridge)
+            switch (Text(insert, "reason"))
+            {
+                case "pinned":
+                    notes.Add(new(InsertName(insert), "runs on yabridge, pinned in its controls window. Choose Default host there to have it follow the default host"));
+                    break;
+                case "held":
+                    notes.Add(new(InsertName(insert), "runs on yabridge while it follows the default, because this release holds its plugin there: "
+                        + (Text(insert, "note") ?? "no reason was given") + ". Its controls window can pin it to OpenXLR's Windows plugin host"));
+                    break;
+            }
+        // What would go with the yabridge companion: each insert whose plugin
+        // only a wrapper lists, and each yabridge folder the one-time copy
+        // could not add to the Windows plugin folders.
+        foreach (JsonElement insert in Items(discovery, "bridgeOnlyInserts"))
+        {
+            if (Text(insert, "wrapper") is not { } wrapper) continue;
+            string which = $"the plugin of the insert {InsertName(insert)} is in the plugin list only through this yabridge wrapper";
+            notes.Add(new(wrapper, Text(insert, "reason") switch
+            {
+                "not-64-bit" => which + ". It is a 32-bit Windows plugin, which OpenXLR does not run, so the insert loses its plugin when yabridge is removed; its 64-bit build runs on OpenXLR's Windows plugin host",
+                "module-missing" => which + ", and the Windows plugin behind the wrapper is missing. Install the plugin again",
+                _ => which + $". Its Windows module, {Text(insert, "module") ?? "unknown"}, is in no folder OpenXLR's Windows plugin host searches, so the insert loses its plugin when the openxlr-yabridge companion is removed. Add the module's folder under Windows in the plugin manager, or install the plugin again with Install file",
+            }));
+        }
+        if (discovery.TryGetProperty("yabridgeFolderCopy", out JsonElement copy))
+            foreach (JsonElement folder in Items(copy, "notAdded"))
+                if (Text(folder, "path") is { } path)
+                    notes.Add(new(path, "not added to the Windows plugin folders when OpenXLR copied the yabridge companion's folders: "
+                        + (Text(folder, "reason") ?? "no reason was recorded")
+                        + " Plugins there reach the plugin list only through their yabridge wrappers; add the folder under Windows in the plugin manager once that is dealt with"));
+        if (discovery.TryGetProperty("windowsHostDirectories", out JsonElement folders) && folders.ValueKind == JsonValueKind.Array)
+            foreach (JsonElement folder in folders.EnumerateArray())
+            {
+                if (Text(folder, "path") is not { } path) continue;
+                bool exists = folder.TryGetProperty("exists", out JsonElement there) && there.ValueKind == JsonValueKind.True;
+                notes.Add(new(path, exists
+                    ? "searched for Windows VST3 and CLAP plugins that run on OpenXLR's Windows plugin host"
+                    : "searched for Windows plugins, but the daemon cannot see this folder. It looks in the Wine prefix it was started with (WINEPREFIX, else ~/.wine); add the folder your plugins are in under Windows in the plugin manager"));
+            }
+        if (discovery.TryGetProperty("scans", out JsonElement scans) && scans.ValueKind == JsonValueKind.Array)
+            foreach (JsonElement scan in scans.EnumerateArray())
+            {
+                if (Text(scan, "kind") is not { } kind || !kind.StartsWith("windows-", StringComparison.Ordinal)
+                    || !scan.TryGetProperty("entries", out JsonElement entries) || entries.ValueKind != JsonValueKind.Array)
+                    continue;
+                foreach (JsonElement entry in entries.EnumerateArray())
+                    if (Text(entry, "path") is { } path && LeftOut(entry, yabridgeUsed) is { } reason)
+                        notes.Add(new(path, reason));
+            }
+        return notes.Count <= WindowsPluginNoteLimit ? notes
+            : [.. notes.Take(WindowsPluginNoteLimit - 1), new("windows plugins", $"{notes.Count - WindowsPluginNoteLimit + 1} more notes; openxlr doctor --json and the diagnostics archive have every scan entry")];
+    }
+
+    /// <summary>Where the packaged yabridge companion is installed; its receipt there says it is.</summary>
+    internal const string CompanionDirectory = "/usr/lib/openxlr/yabridge";
+
+    /// <summary>pacman's database of installed packages.</summary>
+    internal const string PacmanLocal = "/var/lib/pacman/local";
+
+    /// <summary>
+    /// A note for a user whose Wine would go with the packaged yabridge
+    /// companion. The companion depends on Wine, OpenXLR only suggests it,
+    /// and OpenXLR's Windows plugin host needs it. pacman's <c>-Rs</c> takes a
+    /// package's dependencies along when nothing else requires them, and an
+    /// optional dependency does not count, so on Arch the note comes when
+    /// pacman records Wine as installed only as a dependency. dnf removes such
+    /// dependencies by default, and its record is not a plain file, so on an
+    /// RPM system the note comes whenever the companion is there. apt keeps a
+    /// suggested package on autoremove, and Nix removes no dependency the user
+    /// installed, so neither gets one. Null when no note is due.
+    /// </summary>
+    /// <param name="manager">The package manager of the openxlr package's receipt.</param>
+    /// <param name="companionDirectory">The packaged companion's folder; none when <c>OPENXLR_YABRIDGE</c> sends the daemon to a system yabridge, as the daemon reads it.</param>
+    internal static DoctorNote? KeepWineNote(string? manager, string? companionDirectory = null, string pacmanLocal = PacmanLocal)
+    {
+        companionDirectory ??= string.Equals(Environment.GetEnvironmentVariable("OPENXLR_YABRIDGE"), "system", StringComparison.OrdinalIgnoreCase)
+            ? null : CompanionDirectory;
+        if (companionDirectory is null || !File.Exists(System.IO.Path.Combine(companionDirectory, "openxlr-yabridge.json"))) return null;
+        const string Needs = " OpenXLR's Windows plugin host needs Wine, and OpenXLR only suggests it.";
+        return manager switch
+        {
+            "arch" when WineDependencyPackage(pacmanLocal) is { } wine => new("wine",
+                $"{wine} is installed only as a dependency, and the openxlr-yabridge companion requires it, so pacman -Rs openxlr-yabridge removes it too when no other package requires it."
+                + Needs + " To keep Wine when the companion goes, run: sudo pacman -D --asexplicit " + Quote(wine)),
+            "rpm" => new("wine",
+                "dnf remove openxlr-yabridge also removes the packages only the companion required, Wine among them when it came with the companion."
+                + Needs + " To keep Wine when the companion goes, run: sudo dnf mark user -y wine"),
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// The installed package that is or provides <c>wine</c> when pacman
+    /// records it as installed as a dependency, or null: explicitly installed,
+    /// not installed, or a database that cannot be read.
+    /// </summary>
+    internal static string? WineDependencyPackage(string pacmanLocal)
+    {
+        try
+        {
+            foreach (string directory in Directory.EnumerateDirectories(pacmanLocal, "wine*"))
+            {
+                string desc = System.IO.Path.Combine(directory, "desc");
+                if (!File.Exists(desc)) continue;
+                Dictionary<string, List<string>> fields = PacmanFields(RegularFile.ReadText(desc, 1024 * 1024));
+                string? name = fields.GetValueOrDefault("NAME")?.FirstOrDefault();
+                if (name is null) continue;
+                bool wine = name == "wine" || (fields.GetValueOrDefault("PROVIDES") ?? []).Any(p => p.Split('=', '<', '>')[0] == "wine");
+                if (!wine) continue;
+                return fields.GetValueOrDefault("REASON")?.FirstOrDefault() == "1" ? name : null;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return null;
+    }
+
+    /// <summary>The fields of a pacman <c>desc</c> file: a <c>%NAME%</c> line, then its values, up to an empty line.</summary>
+    private static Dictionary<string, List<string>> PacmanFields(string text)
+    {
+        var fields = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        List<string>? values = null;
+        foreach (string line in text.Split('\n'))
+        {
+            if (line.Length > 2 && line[0] == '%' && line[^1] == '%') fields[line[1..^1]] = values = [];
+            else if (line.Length == 0) values = null;
+            else values?.Add(line);
+        }
+        return fields;
+    }
+
+    /// <summary>
+    /// Why a bundle the Windows plugin folders' scan found is not in the
+    /// catalogue as its own entry, or null when it is. One listed through its
+    /// yabridge wrapper is in the picker all the same, and runs on OpenXLR's
+    /// Windows plugin host while nothing uses yabridge, so it is explained only
+    /// while something does.
+    /// </summary>
+    private static string? LeftOut(JsonElement entry, bool yabridgeUsed)
+    {
+        string? outcome = Text(entry, "outcome");
+        int plugins = Whole(entry, "plugins"), duplicates = Whole(entry, "duplicates");
+        string detail = Text(entry, "detail") is { Length: > 0 } said ? " " + said.Split('\n')[0] : "";
+        return outcome switch
+        {
+            "ok" when plugins > 0 && duplicates == plugins && yabridgeUsed =>
+                "listed through its yabridge wrapper, which runs on either host: the one under Windows plugins run on in Options, or the one picked in the plugin's controls window",
+            "ok" or "directory" or "directory-missing" or "no-plugins" => null,
+            "windows-not-64-bit" => "not listed: OpenXLR's Windows plugin host runs only 64-bit Windows plugins." + detail,
+            "skipped-failed" => "not listed: an earlier scan failed and it is not read again until it changes; press Rescan all plugins in the plugin manager",
+            "timeout" => "not listed: the scan did not finish in time; press Rescan all plugins in the plugin manager",
+            _ => $"not listed: the scan ended with {outcome ?? "no outcome"}." + detail,
+        };
+    }
+
+    /// <summary>The items of an array property, none when it is absent or not an array.</summary>
+    private static IEnumerable<JsonElement> Items(JsonElement element, string name)
+        => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out JsonElement value)
+            && value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.Object) : [];
+
+    /// <summary>An insert as a note names it: its chain, then its plugin.</summary>
+    private static string InsertName(JsonElement insert)
+        => $"{Text(insert, "chainName") ?? Text(insert, "chain") ?? "?"} {Text(insert, "name") ?? Text(insert, "plugin") ?? Text(insert, "id") ?? "?"}";
+
+    private static string Count(int count, string one, string many) => count == 1 ? "1 " + one : $"{count} {many}";
+
+    private static string? Text(JsonElement element, string name)
+        => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out JsonElement value)
+            && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static int Whole(JsonElement element, string name)
+        => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out JsonElement value)
+            && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number) ? number : 0;
+
+    private static Task<string> ReadPluginDiagnostics(CancellationToken cancel) => Read("/api/v1/plugin-diagnostics", cancel);
+
+    private static async Task<DaemonPresence> Probe(Func<CancellationToken, Task<DaemonPresence>> probe)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        try { return await probe(timeout.Token); }
+        catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or OperationCanceledException) { return DaemonPresence.Reachable; }
     }
 
     internal static string ModuleId(string assembly)
@@ -146,13 +421,14 @@ internal static class InstallationDoctor
         return metadata.GetGuid(metadata.GetModuleDefinition().Mvid).ToString("D");
     }
 
-    private static async Task<string> ReadState(CancellationToken cancel)
+    private static Task<string> ReadState(CancellationToken cancel) => Read("/api/v1/state", cancel);
+
+    /// <summary>One read of the daemon's HTTP API over its control socket, at most 8 MiB.</summary>
+    private static async Task<string> Read(string path, CancellationToken cancel)
     {
-        string token = OpenXlrPaths.ReadToken() ?? throw new IOException("daemon token is absent; the daemon may not be running");
-        using var handler = new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false };
+        using var handler = ControlConnection.HttpHandler();
         using var http = new HttpClient(handler);
-        using var request = new HttpRequestMessage(HttpMethod.Get, "http://127.0.0.1:37890/api/v1/state");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "http://localhost" + path);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel);
         response.EnsureSuccessStatusCode();
         await using var body = await response.Content.ReadAsStreamAsync(cancel);
@@ -161,7 +437,7 @@ internal static class InstallationDoctor
         int count;
         while ((count = await body.ReadAsync(buffer, cancel)) != 0)
         {
-            if (bytes.Length + count > 8 * 1024 * 1024) throw new IOException("daemon state exceeds 8 MiB");
+            if (bytes.Length + count > 8 * 1024 * 1024) throw new IOException("the daemon's answer exceeds 8 MiB");
             bytes.Write(buffer, 0, count);
         }
         return System.Text.Encoding.UTF8.GetString(bytes.ToArray());
@@ -261,6 +537,8 @@ internal static class InstallationCommands
                     else findings.Add(new(p, "startup path is not owned by a receipt; it will not be removed",
                         "mv -T -i -- " + InstallationDoctor.Quote(p) + " " + InstallationDoctor.Quote(p + ".before-openxlr")));
                 }
+                if (InstallationDoctor.KeepWineNote(report.Receipts.FirstOrDefault(r => !r.Archived && r.Installation.Package == "openxlr")?.Installation.Manager) is { } wine)
+                    notes.Add(wine);
                 report = report with { Findings = [.. report.Findings, .. findings], Notes = [.. report.Notes, .. notes] };
             }
             if (json) output.WriteLine(JsonSerializer.Serialize(report, InstallationReceipt.Json));

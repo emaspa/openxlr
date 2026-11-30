@@ -10,9 +10,27 @@ command before running it, particularly if a file was edited on purpose.
 The daemon check compares the installed daemon assembly's build identity
 with the running daemon's authenticated state. It detects an old daemon
 left running after an upgrade even when both builds have the same version.
-A stopped, unreachable or older daemon is reported as unverified, with
-`systemctl --user restart openxlr-daemon.service` as the repair. An absent
+Doctor names a daemon from before the control socket, still running after
+an upgrade, and gives `systemctl --user restart openxlr-daemon.service` as
+the repair. A daemon that is not running gets
+`systemctl --user start openxlr-daemon.service`. Any other unreachable
+daemon is reported as unverified, with the restart as the repair. An absent
 receipt is reported as unknown ownership, not as a healthy installation.
+
+When the running daemon has
+[OpenXLR's Windows plugin host](manual.md#windows-plugin-host), doctor also
+asks it about Windows plugins, with or without a receipt. It adds notes for
+the folders the host looks in, each folder the daemon cannot see, and each
+Windows plugin its last scan left out, with the reason. Before those come
+the notes to read before removing the `openxlr-yabridge` companion: each
+insert whose plugin is listed only through a yabridge wrapper, with the
+wrapper and the reason, and each companion folder the daemon could not
+copy into the Windows plugin folders
+([Windows plugins without yabridge](manual.md#windows-plugin-folders)).
+With or without the host, a note names the inserts with a Windows plugin
+when the daemon finds no Wine. These are
+information, not findings, so they do not change the exit code. At most 32
+are printed; the last one counts the rest.
 
 ```sh
 openxlr doctor
@@ -31,7 +49,7 @@ or as a staged payload with `--root`; it does not require the main package.
 
 ## What is recorded
 
-New Debian, RPM and Nix packages include a receipt at
+New Debian, RPM, Arch (AUR) and Nix packages include a receipt at
 `<prefix>/share/openxlr/installations/openxlr.json`. The optional bridge
 can use its own `openxlr-yabridge.json` in that directory. This inventory is
 separate from the bridge's existing compatibility marker under
@@ -48,10 +66,11 @@ the receipt itself; this is an inventory, not a signed attestation.
 
 The inventory includes the packaged unit, udev rule, WirePlumber rules,
 pipewire-pulse drop-in, desktop entry, binaries, plugin host and other
-payload files. NixOS generates its user unit outside the package output;
+payload files under the prefix. Files outside it, such as the browser
+companion's native messaging manifests under `/etc`, are not recorded. NixOS generates its user unit outside the package output;
 that declarative configuration belongs to NixOS, not to the package's
 receipt. Profiles, mixer settings, plugins installed separately by the
-user, runtime tokens and caches are user data, not installation payload.
+user, runtime sockets and caches are user data, not installation payload.
 
 Nix receipts use the read-only permissions the store applies when a build
 finishes. Package discovery follows profile links to the actual receipt,
@@ -89,8 +108,8 @@ individually with `--receipt`.
 
 Ownership before receipts were introduced cannot be reconstructed safely.
 An external package recipe must include the inventory hook below to supply
-one. In particular, adding the hook here does not change an external AUR
-recipe. Package receipts do not take ownership of `/etc` overrides or
+one. The AUR recipe, maintained outside this repository, runs the hook
+from 0.3.3; another external recipe has to add it itself. Package receipts do not take ownership of `/etc` overrides or
 files supplied by another installer.
 
 ## Startup ownership

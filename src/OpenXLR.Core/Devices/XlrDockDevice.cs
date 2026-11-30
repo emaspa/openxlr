@@ -1,6 +1,7 @@
 using OpenXLR.Core;
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace OpenXLR.Core.Devices;
@@ -79,22 +80,26 @@ public sealed class XlrDockDevice : IAudioDevice
 
     private int _card = -1;
     private DeviceState? _cached;
-    private DateTime _cachedAt;
+    // A timestamp of _time: a step of the wall clock cannot keep a stale read.
+    private long _cachedAt;
     private readonly object _lock = new();
     private ControlPath _gainPath, _mutePath, _hpPath;
 
     private readonly IUsbTransport _usb;
     private readonly Func<IReadOnlyList<string>, ProcessResult> _amixer;
     private readonly Func<int> _findCard;
+    private readonly TimeProvider _time;
 
     public XlrDockDevice() : this(UsbTransport.Create(), RunAmixer, null) { }
 
-    /// <summary>Tests substitute the transport, amixer and the card lookup.</summary>
-    internal XlrDockDevice(IUsbTransport usb, Func<IReadOnlyList<string>, ProcessResult> amixer, Func<int>? findCard)
+    /// <summary>Tests substitute the transport, amixer, the card lookup and the clock.</summary>
+    internal XlrDockDevice(IUsbTransport usb, Func<IReadOnlyList<string>, ProcessResult> amixer, Func<int>? findCard,
+        TimeProvider? time = null)
     {
         _usb = usb;
         _amixer = amixer;
         _findCard = findCard ?? (() => FindCard("/proc/asound", Info.Location));
+        _time = time ?? TimeProvider.System;
     }
 
     public DeviceInfo Info { get; } = UsbTransport.WithLocation(new("Elgato", "XLR Dock", VendorId, ProductId));
@@ -197,8 +202,9 @@ public sealed class XlrDockDevice : IAudioDevice
     /// <summary>
     /// All control transfers go through here. A transfer that never returns
     /// (issue #6) throws UsbHungException; the handle is then abandoned
-    /// without libusb_close, since the stuck native call may still use it,
-    /// and Connected turns false so the daemon reconnects with a new one.
+    /// without libusb_close, since the stuck native call may still use it.
+    /// Connected follows the ALSA card and stays true; the exception is what
+    /// makes the daemon drop the dock and reconnect it with a new handle.
     /// </summary>
     private int Transfer(byte requestType, byte request, ushort value, byte[] data, int length)
         => _usb.ControlTransfer(requestType, request, value, UsbIndex, data, (ushort)length, 1000);
@@ -255,6 +261,14 @@ public sealed class XlrDockDevice : IAudioDevice
         return m.Groups[1].Value;
     }
 
+    /// <summary>
+    /// The first channel of an integer control. A control with two channels
+    /// reads as "58,58"; a write with one value sets every channel, so the
+    /// first stands for all of them.
+    /// </summary>
+    private int GetFirstInt(string name)
+        => int.Parse(Get(name).Split(',')[0], NumberStyles.Integer, CultureInfo.InvariantCulture);
+
     private void Set(string name, string value)
     {
         lock (_lock)
@@ -271,12 +285,12 @@ public sealed class XlrDockDevice : IAudioDevice
     {
         lock (_lock)
         {
-            if (_cached is not null && (DateTime.UtcNow - _cachedAt).TotalSeconds < 1)
+            if (_cached is not null && _time.GetElapsedTime(_cachedAt) < TimeSpan.FromSeconds(1))
                 return _cached;
             byte[]? cfg = ReadConfigIfOpen();
             int gainDb = _gainPath switch
             {
-                ControlPath.Alsa => (int)Math.Round(int.Parse(Get(GainCtl)) / 2.0),
+                ControlPath.Alsa => (int)Math.Round(GetFirstInt(GainCtl) / 2.0),
                 ControlPath.Block => (int)Math.Round(BinaryPrimitives.ReadUInt16LittleEndian(cfg.AsSpan(OffGain)) / 256.0),
                 _ => 0,
             };
@@ -288,7 +302,7 @@ public sealed class XlrDockDevice : IAudioDevice
             };
             double hpDb = _hpPath switch
             {
-                ControlPath.Alsa => int.Parse(Get(HpCtl)) / 2.0 - 60.0,
+                ControlPath.Alsa => GetFirstInt(HpCtl) / 2.0 - 60.0,
                 ControlPath.Block => Math.Clamp(BinaryPrimitives.ReadInt16LittleEndian(cfg.AsSpan(OffHpVol)) / 256.0, -60.0, 0.0),
                 _ => 0.0,
             };
@@ -301,7 +315,7 @@ public sealed class XlrDockDevice : IAudioDevice
                 LowImpedance = cfg is not null && cfg[OffLowZ] != 0,
                 Crossfade = 100,   // not a hardware feature here; neutral centre
             };
-            _cachedAt = DateTime.UtcNow;
+            _cachedAt = _time.GetTimestamp();
             return _cached;
         }
     }
@@ -370,7 +384,7 @@ public sealed class XlrDockDevice : IAudioDevice
         if (_usb.IsOpen)
         {
             try { blocks["config"] = Convert.ToHexString(ReadConfig()); }
-            catch (Exception ex) { blocks["config"] = $"error: {ex.Message}"; }
+            catch (Exception ex) when (ex is not UsbHungException) { blocks["config"] = $"error: {ex.Message}"; }
             try
             {
                 var buf = new byte[51];
@@ -379,7 +393,7 @@ public sealed class XlrDockDevice : IAudioDevice
                     ? Convert.ToHexString(buf.AsSpan(0, n))
                     : $"error: {LibUsb.StrError(n)}";
             }
-            catch (Exception ex) { blocks["devinfo"] = $"error: {ex.Message}"; }
+            catch (Exception ex) when (ex is not UsbHungException) { blocks["devinfo"] = $"error: {ex.Message}"; }
         }
         return blocks;
     }

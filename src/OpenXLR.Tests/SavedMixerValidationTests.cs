@@ -56,6 +56,46 @@ public sealed class SavedMixerValidationTests
     }
 
     [Fact]
+    public void ApplicationVolumePreferencesKeepOnlyValidApplicationsAndLevels()
+    {
+        InConfig(root =>
+        {
+            string path = Path.Combine(root, "mixer.json");
+            File.WriteAllText(path, """
+                {"appVolumes":{"Discord":0.45,"chrome":0,"wine":0.6,"invalid":1e999," (deleted)":0.3}}
+                """);
+            MixerSettings loaded = Assert.IsType<MixerSettings>(MixerSettings.Load(path, out string? warning));
+            Assert.Contains("appVolumes", warning);
+            Assert.Equal(0.45, loaded.AppVolumes["discord"]);
+            Assert.Equal(0, loaded.AppVolumes["chrome"]);
+            Assert.Equal(2, loaded.AppVolumes.Count);
+            Assert.Null(loaded.Save(path));
+            MixerSettings reopened = Assert.IsType<MixerSettings>(MixerSettings.Load(path, out warning));
+            Assert.Null(warning);
+            Assert.Equal(0.45, reopened.AppVolumes["discord"]);
+        });
+    }
+
+    [Fact]
+    public void SiteVolumePreferencesKeepOnlyValidOriginsAndLevels()
+    {
+        InConfig(root =>
+        {
+            string path = Path.Combine(root, "mixer.json");
+            File.WriteAllText(path, """
+                {"browserSiteVolumes":{"https://teams.microsoft.com":0.55,"https://example.com/path":0.8,"https://other.com":1.26}}
+                """);
+            MixerSettings loaded = Assert.IsType<MixerSettings>(MixerSettings.Load(path, out string? warning));
+            Assert.Contains("browserSiteVolumes", warning);
+            Assert.Equal(0.55, Assert.Single(loaded.BrowserSiteVolumes).Value);
+            Assert.Null(loaded.Save(path));
+            MixerSettings reopened = Assert.IsType<MixerSettings>(MixerSettings.Load(path, out warning));
+            Assert.Null(warning);
+            Assert.Equal(0.55, reopened.BrowserSiteVolumes["https://teams.microsoft.com"]);
+        });
+    }
+
+    [Fact]
     public void SettingsDropUserMixesOfAnUnknownKind()
     {
         InConfig(root =>
@@ -75,9 +115,55 @@ public sealed class SavedMixerValidationTests
     }
 
     [Theory]
+    [InlineData("""{"device":"headset"}""")]
+    [InlineData("""{"volume":0.5}""")]
+    [InlineData("""{"device":"@DEFAULT_SINK@","volume":0.5}""")]
+    [InlineData("""{"device":"42","volume":0.5}""")]
+    [InlineData("""{"device":"headset#hp1","volume":0.5}""")]
+    [InlineData("""{"device":"OpenXLR_ch_system","volume":0.5}""")]
+    [InlineData("""{"device":"headset","volume":-0.1}""")]
+    [InlineData("""{"device":"headset","volume":1.51}""")]
+    [InlineData("""{"device":"headset","volume":1e999}""")]
+    public void MalformedSavedOutputLocksAreDiscarded(string outputLock)
+    {
+        InConfig(root =>
+        {
+            string path = Path.Combine(root, "mixer.json");
+            File.WriteAllText(path, $$"""{"outputVolumeLock":{{outputLock}},"monitorOutputs":["headset"]}""");
+            MixerSettings loaded = Assert.IsType<MixerSettings>(MixerSettings.Load(path, out string? warning));
+            Assert.Contains("outputVolumeLock", warning);
+            Assert.Null(loaded.OutputVolumeLock);
+            Assert.Equal(["headset"], loaded.MonitorOutputs);
+        });
+    }
+
+    [Fact]
+    public void RememberedOutputLabelsSurviveASaveAndStayOutOfProfiles()
+    {
+        InConfig(root =>
+        {
+            const string headset = "alsa_output.usb-SteelSeries_Arctis_Nova_Elite-00.analog-stereo";
+            string path = Path.Combine(root, "mixer.json");
+            var settings = new MixerSettings
+            {
+                MonitorOutputs = [headset],
+                MonitorOutputLabels = new() { [headset] = "Arctis Nova Elite" },
+            };
+            Assert.Null(settings.Save(path));
+            Assert.Contains("\"monitorOutputLabels\"", File.ReadAllText(path));
+            MixerSettings loaded = Assert.IsType<MixerSettings>(MixerSettings.Load(path, out string? warning));
+            Assert.Null(warning);
+            Assert.Equal("Arctis Nova Elite", Assert.Single(loaded.MonitorOutputLabels).Value);
+            Assert.DoesNotContain(typeof(MixerScene).GetProperties(), p => p.Name == nameof(MixerSettings.MonitorOutputLabels));
+        });
+    }
+
+    [Theory]
     [InlineData("{\"inserts\":null}", "inserts")]
     [InlineData("{\"monitorOutputs\":null}", "monitorOutputs")]
     [InlineData("{\"monitorFeeds\":null}", "monitorFeeds")]
+    [InlineData("{\"monitorOutputLabels\":null}", "monitorOutputLabels")]
+    [InlineData("{\"monitorOutputLabels\":{\"output\":null}}", "monitorOutputLabels")]
     [InlineData("{\"appOverrides\":null}", "appOverrides")]
     [InlineData("{\"appOverrides\":{\"app\":null}}", "appOverrides")]
     [InlineData("{\"knownApps\":null}", "knownApps")]
@@ -94,6 +180,7 @@ public sealed class SavedMixerValidationTests
             Assert.Empty(loaded.Inserts);
             Assert.Empty(loaded.MonitorOutputs);
             Assert.Empty(loaded.MonitorFeeds);
+            Assert.Empty(loaded.MonitorOutputLabels);
             Assert.Empty(loaded.AppOverrides);
             Assert.Empty(loaded.KnownApps);
             Assert.Equal(json, File.ReadAllText(path));
@@ -311,6 +398,7 @@ public sealed class SavedMixerValidationTests
             Assert.Equal("alsa_output.pci-0000_00_1f.3.analog-stereo", loaded.MonitorOutput);
             Assert.Empty(loaded.MonitorOutputs);
             Assert.Empty(loaded.MonitorFeeds);
+            Assert.Empty(loaded.MonitorOutputLabels);
             Assert.Empty(loaded.Inserts);
             Assert.Empty(loaded.KnownApps);
             Assert.Null(loaded.UserChannels);

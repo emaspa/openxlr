@@ -66,6 +66,79 @@ public static class SkinService
     private static Application? _application;
     private static bool _settingVariant;
 
+    internal const int NormalTextSize = 100;
+
+    /// <summary>The current UI text size, including an unsaved choice for this run.</summary>
+    internal static int TextSizePercent { get; private set; } = NormalTextSize;
+
+    internal static int NormalizeTextSize(int percent) => percent is 80 or 90 or 100 or 110 or 120
+        ? percent : NormalTextSize;
+
+    internal static IReadOnlyList<int> TextSizeBases { get; } = [10, 11, 12, 13, 16, 17, 18, 19, 20, 22, 24];
+    /// <summary>The label column widths that grow with the text, as UiText.Width{n}.</summary>
+    internal static IReadOnlyList<int> LabelWidthBases { get; } = [90, 110, 120];
+    internal const string CrossfadeReadoutWidth = "UiText.CrossfadeReadoutWidth";
+
+    private static double ScaleText(double size) => size * TextSizePercent / NormalTextSize;
+
+    /// <summary>
+    /// A text size at the user's text size and the skin's own scale: a face
+    /// such as a segment display's runs larger than the usual one at the same
+    /// size, so its skin sets it smaller. Widths that hold text follow the
+    /// user's size only, since a smaller size of a wider face needs them all.
+    /// </summary>
+    private static double ScaleFont(double size) =>
+        ScaleText(size) * (_palette.Tokens.GetValueOrDefault("Ox.Font.Scale") is SkinNumber scale ? scale.Value : 1);
+
+    private static bool IsFontSize(SkinToken token) => token.Name.EndsWith("FontSize", StringComparison.Ordinal);
+
+    /// <summary>Save the text size and apply it to open windows, even when the preference cannot be saved.</summary>
+    internal static string? ChooseTextSize(int percent)
+    {
+        percent = NormalizeTextSize(percent);
+        string? error = (UiSettings.Load() with { TextSizePercent = percent }).Save();
+        ApplyTextSize(percent);
+        return error;
+    }
+
+    internal static void ApplyTextSize(int percent)
+    {
+        TextSizePercent = NormalizeTextSize(percent);
+        if (Application.Current is { } application)
+        {
+            ApplyTextResources(application);
+            foreach (SkinToken token in SkinTokens.All)
+            {
+                bool font = IsFontSize(token);
+                if ((!font && token.Name is not ("Ox.Matrix.RowHeight" or "Ox.Matrix.NameWidth")) || token.Default is not double basis) continue;
+                double size = _palette.Tokens.GetValueOrDefault(token.Name) is SkinNumber number ? number.Value : basis;
+                Put(application.Resources, token.Name, font ? ScaleFont(size) : Sized(token.Name, size)!);
+            }
+        }
+        Changed?.Invoke();
+    }
+
+    private static void ApplyTextResources(Application application)
+    {
+        var resources = application.Resources;
+        foreach (int size in TextSizeBases)
+            Put(resources, $"UiText.FontSize{size}", ScaleFont(size));
+        // A label column keeps the labels that fit it at Normal fitting at
+        // every size, so rows of a card still line up.
+        foreach (int width in LabelWidthBases)
+            Put(resources, $"UiText.Width{width}", Math.Ceiling(ScaleText(width)));
+        // Reserve the endpoint readout's space even in the middle of a drag.
+        Put(resources, CrossfadeReadoutWidth, Math.Ceiling(ScaleText(74)));
+        // Read the toolkit's unscaled sizes from its styles, outside our
+        // overrides, so picking another size cannot scale them twice.
+        foreach (string key in new[] { "ControlContentThemeFontSize", "ToolTipContentThemeFontSize", "TabItemHeaderFontSize" })
+        {
+            if (ScaleFont(1) == 1) resources.Remove(key);
+            else if (application.Styles.TryGetResource(key, application.ActualThemeVariant, out object? value) && value is double size)
+                Put(resources, key, ScaleFont(size));
+        }
+    }
+
     /// <summary>The saved Material mode: system, light or dark.</summary>
     public static string Mode { get; private set; } = AppearanceModes.System;
 
@@ -126,6 +199,31 @@ public static class SkinService
     /// <summary>Raised on the UI thread after a skin is applied, for what resources cannot reach.</summary>
     public static event Action? Changed;
 
+    /// <summary>
+    /// Raised on the UI thread after the skin folders were read again because
+    /// the chosen skin's files changed on disk, so Options can list them anew.
+    /// </summary>
+    public static event Action? FolderReloaded;
+
+    /// <summary>
+    /// The id of the skin asked for: the launch override, the saved choice,
+    /// Broadcast while there is none, or the last skin put on. It outlives a
+    /// fall back to Material while that skin's folder is gone, so a reload
+    /// puts the skin back once its folder returns.
+    /// </summary>
+    internal static string Wanted
+    {
+        get => _wanted;
+        private set
+        {
+            _wanted = value;
+            if (_folderWatch is not null) _folderWatch.Id = value;
+        }
+    }
+
+    private static string _wanted = SkinPackage.DefaultId;
+    private static SkinFolderWatch? _folderWatch;
+
     /// <summary>How many handlers <see cref="Changed"/> holds now, for the tests that prove a switch leaves none behind.</summary>
     internal static int ChangedSubscribers => Changed?.GetInvocationList().Length ?? 0;
 
@@ -159,6 +257,8 @@ public static class SkinService
     {
         UiSettings settings = UiSettings.Load();
         TouchControls = settings.TouchControls;
+        TextSizePercent = settings.TextSizePercent;
+        if (Application.Current is { } app) ApplyTextResources(app);
         string? id = Environment.GetEnvironmentVariable(OverrideVariable);
         Overridden = id is { Length: > 0 };
         if (!ReferenceEquals(_application, Application.Current))
@@ -167,7 +267,9 @@ public static class SkinService
             _application = Application.Current;
             if (_application is not null) _application.ActualThemeVariantChanged += OnThemeVariantChanged;
         }
-        ApplyMode(settings.AppearanceMode, Resolve(Overridden ? id : settings.Skin, Overridden));
+        string? wanted = Overridden ? id : settings.Skin;
+        ApplyMode(settings.AppearanceMode, Resolve(wanted, Overridden));
+        Wanted = wanted is { Length: > 0 } ? wanted : SkinPackage.StartingId;
     }
 
     /// <summary>
@@ -221,6 +323,7 @@ public static class SkinService
     {
         var errors = new List<string>(entry.Errors);
         Current = entry;
+        Wanted = entry.Id;
         LayoutIconRegistry.UseSkin(entry.Package.Icons);
         if (Application.Current is not { } application)
         {
@@ -245,6 +348,8 @@ public static class SkinService
             errors.AddRange(MaterialLight.Errors);
         }
         _palette = palette;
+        // The text sizes follow the skin's font scale.
+        ApplyTextResources(application);
 
         var realizer = new Realizer(palette, errors);
         IResourceDictionary resources = application.Resources;
@@ -256,6 +361,7 @@ public static class SkinService
             // bad image never leaves a hole in the window.
             realized ??= token.Default;
             realized = Sized(token.Name, realized);
+            if (IsFontSize(token) && realized is double size) realized = ScaleFont(size);
 
             if (IsLive(token))
             {
@@ -270,6 +376,7 @@ public static class SkinService
         }
 
         ApplyControls(palette, application, resources, errors);
+        SkinOptionalStyles.Apply(application, resources);
         DeckPalette.Publish(entry.Id, resources, errors);
         // The reader checked each icon's grammar; this is where Avalonia
         // builds it, so an entry it still refuses is reported like a bad token.
@@ -421,6 +528,10 @@ public static class SkinService
     /// </summary>
     private static object? Sized(string name, object? value)
     {
+        // Matrix rows and the matrix's name column grow at the larger text
+        // sizes, so a name and its binding line keep their room.
+        if (name is "Ox.Matrix.RowHeight" or "Ox.Matrix.NameWidth" && TextSizePercent > NormalTextSize && value is double grown)
+            value = Math.Ceiling(ScaleText(grown));
         if (!SkinTokens.TouchMinimums.TryGetValue(name, out double floor)) return value;
         double minimum = TouchControls ? floor : 0;
         if (name is "Ox.Mixer.SliderMinHeight" or "Ox.Mixer.DeviceSliderHeight")
@@ -433,9 +544,35 @@ public static class SkinService
         return minimum > 0 ? Math.Max(value is double size ? size : 0, minimum) : value;
     }
 
-    /// <summary>Read the skin folders again and put the current choice back on.</summary>
-    public static IReadOnlyList<string> Reload() =>
-        ApplyMode(Mode, SkinCatalog.Find(Current.Id) ?? new SkinEntry(SkinPackage.Default, []));
+    /// <summary>
+    /// Read the skin folders again and put the skin asked for back on: the
+    /// current one, or the one whose folder was missing and has come back.
+    /// </summary>
+    public static IReadOnlyList<string> Reload()
+    {
+        string wanted = Wanted;
+        IReadOnlyList<string> errors = ApplyMode(Mode, SkinCatalog.Find(wanted) ?? new SkinEntry(SkinPackage.Default, []));
+        Wanted = wanted;
+        return errors;
+    }
+
+    /// <summary>
+    /// Read the chosen skin again whenever its folder changes in any skin
+    /// directory, as Reload in Options does. Started once by the application;
+    /// the windows the tests build put skins on by hand and watch nothing.
+    /// </summary>
+    internal static void FollowSkinFolders()
+    {
+        if (_folderWatch is not null) return;
+        _folderWatch = new SkinFolderWatch(SkinCatalog.Roots(),
+            () => Avalonia.Threading.Dispatcher.UIThread.Post(ReloadFromFolder)) { Id = Wanted };
+    }
+
+    private static void ReloadFromFolder()
+    {
+        Reload();
+        FolderReloaded?.Invoke();
+    }
 
     /// <summary>Turns validated values into the Avalonia objects the resources hold.</summary>
     private sealed class Realizer(SkinPackage package, List<string> errors)
@@ -453,7 +590,9 @@ public static class SkinService
                 case SkinGradient gradient:
                     return Gradient(gradient);
                 case SkinImage image:
-                    return Image(token, image);
+                    // A refused image is still reported; its colour, when the
+                    // skin gives one, stands in rather than the token's default.
+                    return Image(token, image) ?? (image.Fallback is { } colour ? new SolidColorBrush(colour) : null);
                 case SkinNumber number:
                     return number.Value;
                 case SkinCornerRadius radius:
@@ -461,7 +600,7 @@ public static class SkinService
                 case SkinThickness thickness:
                     return thickness.Value;
                 case SkinFontFamily family:
-                    return new FontFamily(family.Value);
+                    return new FontFamily(BundledFonts.Resolve(family.Value));
                 case SkinFontWeight weight:
                     return weight.Value;
                 default:
@@ -492,23 +631,30 @@ public static class SkinService
 
         private object? Image(SkinToken token, SkinImage image)
         {
-            if (package.Directory is not { } directory)
+            if (package.Assets is not { } assets)
             {
-                errors.Add($"{token.Name}: a built-in skin carries no files.");
+                errors.Add($"{token.Name}: this skin carries no files.");
                 return null;
             }
-            if (SkinReader.ResolveAsset(directory, image.RelativePath) is not { } file)
+            // One way in for every skin: a file in an installed skin's folder
+            // and a resource beside a built-in skin are the same stream here,
+            // held to the same limits in the same order.
+            using Stream? stream = assets.Open(image.RelativePath);
+            if (stream is null)
             {
                 errors.Add($"{token.Name}: \"{image.RelativePath}\" is missing, or it is a link out of the skin's folder.");
                 return null;
             }
-            if (file.Length > SkinFormat.MaxImageBytes)
+            long length;
+            try { length = stream.Length; }
+            catch (Exception ex) when (ex is IOException or NotSupportedException) { length = long.MaxValue; }
+            if (length > SkinFormat.MaxImageBytes)
             {
                 errors.Add($"{token.Name}: \"{image.RelativePath}\" is larger than the "
                     + $"{SkinFormat.MaxImageBytes / (1024 * 1024)} MB image limit.");
                 return null;
             }
-            if (SkinImageHeader.Read(file) is not { } size)
+            if (SkinImageHeader.Read(stream) is not { } size)
             {
                 errors.Add($"{token.Name}: \"{image.RelativePath}\" is not a PNG or JPEG image.");
                 return null;
@@ -529,7 +675,8 @@ public static class SkinService
 
             try
             {
-                var bitmap = new Bitmap(file.FullName);
+                stream.Position = 0;
+                var bitmap = new Bitmap(stream);
                 _pixels += pixels;
                 Bitmaps.Add(bitmap);
                 return new ImageBrush(bitmap) { Stretch = image.Stretch, Opacity = image.Opacity };

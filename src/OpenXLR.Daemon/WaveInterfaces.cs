@@ -10,11 +10,12 @@ namespace OpenXLR.Daemon;
 /// PipeWire name fragment of its capture source, with its serial when it has
 /// one; <paramref name="CaptureModelHint"/> is the model fragment to try when
 /// that finds nothing, empty while another attached unit could answer to it.
-/// A client uses both verbatim.
+/// A client uses both verbatim. <paramref name="CardProfile"/> is the unit's
+/// card as its manager last checked it, null while it is not driven.
 /// </summary>
 public sealed record WaveInterfaceState(string Id, string Name, bool Active, bool Enabled,
     bool Connected, string CaptureHint, string CaptureModelHint, DeviceCapabilities Capabilities,
-    DeviceState? State, string? Warning);
+    DeviceState? State, string? Warning, OpenXLR.Core.Mixing.CardProfileStatus? CardProfile = null);
 
 /// <summary>
 /// Interfaces driven next to the primary one. Each enabled unit gets its own
@@ -98,6 +99,48 @@ public sealed class WaveInterfaces : BackgroundService
         finally { session.Dispose(); }
     }
 
+    // Enabled, attached units that show no state: since when, and whether it was said.
+    private readonly Dictionary<string, (long Since, bool Said)> _stateGaps = new(StringComparer.Ordinal);
+
+    /// <summary>How long an enabled, attached unit shows no state before the journal says so. Tests shorten it.</summary>
+    internal TimeSpan StateGapWarning { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Once a second, from the scan: an enabled unit on the bus whose entry
+    /// has shown no state for <see cref="StateGapWarning"/> is said once at
+    /// warning, with what its manager shows, and once more when its state is
+    /// back. A unit that is not attached is listed as such and not said here.
+    /// </summary>
+    private void NoteStateGaps(IReadOnlyList<IAudioDevice> devices, HashSet<string> enabled, string? primary)
+    {
+        long now = Environment.TickCount64;
+        HashSet<string> watched = new(StringComparer.Ordinal);
+        foreach (IAudioDevice device in devices)
+        {
+            string id = device.Info.InstanceId;
+            if (id == primary || !enabled.Contains(id)) continue;
+            watched.Add(id);
+            DeviceManager? session = _sessions.GetValueOrDefault(id);
+            StateMessage? message = session?.Snapshot();
+            string? gap = session is null ? "no manager drives it"
+                : message is not { Connected: true } ? "its manager has no connection to it"
+                : message.State is null ? "it is connected, but no state has been read from it"
+                : null;
+            if (gap is null)
+            {
+                if (_stateGaps.Remove(id, out var ended) && ended.Said)
+                    _deviceLog.LogInformation("{dev} ({id}) shows its state again after {s} s", device.Info.DisplayName, id, (now - ended.Since) / 1000);
+                continue;
+            }
+            if (!_stateGaps.TryGetValue(id, out var open)) _stateGaps[id] = open = (now, false);
+            if (open.Said || now - open.Since < (long)StateGapWarning.TotalMilliseconds) continue;
+            _stateGaps[id] = open with { Said = true };
+            _deviceLog.LogWarning("{dev} ({id}) is enabled as an additional interface and attached, but has shown no state for {s} s: {gap}. {warning}",
+                device.Info.DisplayName, id, (now - open.Since) / 1000, gap, session?.Warning ?? "No warning is set.");
+        }
+        foreach (string id in _stateGaps.Keys.Where(id => !watched.Contains(id)).ToList()) _stateGaps.Remove(id);
+    }
+
     public IReadOnlyList<WaveInterfaceState> Snapshot()
     {
         var available = Volatile.Read(ref _available);
@@ -116,7 +159,7 @@ public sealed class WaveInterfaces : BackgroundService
                 active, enabled.Contains(id), state?.Connected ?? false, device.Info.NodeNameFragment,
                 device.Info.FragmentsAmong(available.Select(d => d.Info)) is [_, string model] ? model : "",
                 state is { Connected: true, Capabilities: { } driven } ? driven : device.Capabilities,
-                state?.State, active ? _primary.Warning : _sessions.GetValueOrDefault(id)?.Warning);
+                state?.State, active ? _primary.Warning : _sessions.GetValueOrDefault(id)?.Warning, state?.CardProfile);
         }).ToList();
         // An enabled unit that is unplugged or moved stays listed, so it can
         // be disabled and its slot freed without plugging it back in.
@@ -216,15 +259,18 @@ public sealed class WaveInterfaces : BackgroundService
             && (c.Binding.Unit is { } id ? id == unit : fragments.Any(f => source.Contains(f, StringComparison.OrdinalIgnoreCase))))
             .Select(c => c.Id)];
 
-    public string? Apply(string id, string control, JsonElement value)
+    public string? Apply(string id, string control, JsonElement value) => ApplyRecorded(id, control, value).Error;
+
+    /// <summary><see cref="Apply"/> for the undo history: what the unit's manager wrote, or the error.</summary>
+    internal DeviceWrite ApplyRecorded(string id, string control, JsonElement value)
     {
-        if (!ValidId(id)) return "setWaveControl: not an instance id";
+        if (!ValidId(id)) return new("setWaveControl: not an instance id");
         // The primary reserves its unit before opening it. A late command for
         // the unit's additional role must not reopen it or reach another unit.
         if (id == Volatile.Read(ref _reserved)) return _primary.ActiveInfo?.InstanceId == id
-            ? _primary.Apply(control, value) : "setWaveControl: the primary interface is reconnecting";
-        if (!_sessions.TryGetValue(id, out var session)) return "setWaveControl: enable this attached interface first";
-        return session.Apply(control, value);
+            ? _primary.ApplyRecorded(control, value) : new("setWaveControl: the primary interface is reconnecting");
+        if (!_sessions.TryGetValue(id, out var session)) return new("setWaveControl: enable this attached interface first");
+        return session.ApplyRecorded(control, value);
     }
 
     public Dictionary<string, DeviceState> CaptureProfile()
@@ -275,16 +321,28 @@ public sealed class WaveInterfaces : BackgroundService
                 lock (_preferencesGate) enabled = [.. _enabled];
                 string? reserved = Volatile.Read(ref _reserved) ?? _primary.ActiveInfo?.InstanceId;
                 foreach (var pair in _sessions.ToArray())
-                    if (pair.Key == reserved || !enabled.Contains(pair.Key) || !devices.Any(d => d.Info.InstanceId == pair.Key))
-                    {
-                        if (_sessions.TryRemove(pair.Key, out var old)) { old.SuspendSession(); await StopSessionAsync(old); }
-                    }
+                {
+                    bool scanned = devices.Any(d => d.Info.InstanceId == pair.Key);
+                    if (pair.Key != reserved && enabled.Contains(pair.Key) && scanned) continue;
+                    if (!_sessions.TryRemove(pair.Key, out var old)) continue;
+                    // A unit disabled was the user's doing; the other two
+                    // stop the unit's state without a failed read, so they
+                    // are said.
+                    if (pair.Key == reserved)
+                        _deviceLog.LogInformation("{id} is the primary interface now; its additional interface stops", pair.Key);
+                    else if (enabled.Contains(pair.Key))
+                        _deviceLog.LogWarning("{id} is not on the USB scan any more; it is not driven as an additional interface until it is back", pair.Key);
+                    old.SuspendSession();
+                    await StopSessionAsync(old);
+                }
                 foreach (var device in devices.Where(d => d.Info.InstanceId != reserved && enabled.Contains(d.Info.InstanceId)))
                 {
                     string id = device.Info.InstanceId;
                     if (_sessions.ContainsKey(id)) continue;
+                    // Its connects, drops and USB faults go on the primary's timeline.
                     var session = new DeviceManager(_deviceLog, _configuration,
-                        () => [.. Volatile.Read(ref _available).Where(d => d.Info.InstanceId == id && id != Volatile.Read(ref _reserved))]);
+                        () => [.. Volatile.Read(ref _available).Where(d => d.Info.InstanceId == id && id != Volatile.Read(ref _reserved))],
+                        timeline: _primary.Timeline);
                     session.SetSessionStorageId(id);
                     session.StateChanged += _ => Changed?.Invoke();
                     session.EqStatusChanged += () => EqStatusChanged?.Invoke();
@@ -295,7 +353,12 @@ public sealed class WaveInterfaces : BackgroundService
                             try
                             {
                                 if (session.CurrentConnection is { } connection)
-                                    session.WithConnection(connection, () => { session.RestoreLastState(); session.MarkRestored(); });
+                                    session.WithConnection(connection, () =>
+                                    {
+                                        session.RestoreLastState();
+                                        // A restore that failed partway is retried by the session and resumes persistence itself.
+                                        if (!session.RestoreRetrying) session.MarkRestored();
+                                    });
                             }
                             catch (Exception ex) { _deviceLog.LogWarning(ex, "Restoring additional interface {id} failed", id); }
                         });
@@ -312,6 +375,7 @@ public sealed class WaveInterfaces : BackgroundService
                     }
                     if (added) { await starting!; changed = true; } else session.Dispose();
                 }
+                NoteStateGaps(devices, enabled, reserved);
                 if (changed) Changed?.Invoke();
                 await Task.Delay(TimeSpan.FromSeconds(1), stop);
             }

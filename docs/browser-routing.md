@@ -14,7 +14,58 @@ stream title or process id. The companion takes over audio from a tab that
 you activate and plays it into the selected OpenXLR application channel.
 It does not record an audio file. A call still uses the microphone chosen
 in the browser or website. Check a real call's echo cancellation and delay
-with your headset before relying on this for meetings.
+with your headset before relying on this for meetings. If selecting the output
+or starting playback stalls, the companion reports a timeout and releases the
+capture so you can retry.
+
+### Playback volume
+
+In OpenXLR's **Browser tabs** window, choose a channel for Teams and
+activate the tab or PWA as usual. Select the volume button beside
+its channel picker. The level takes effect once the companion routes that
+tab. You can adjust two routed tabs independently even when they play
+into the same channel. A volume change leaves the capture running.
+Chromium's volume control in APPLICATIONS or **Manage** sets the shared
+browser level, including installed web apps. The tab control adjusts each
+captured tab relative to that shared level. If all tabs are quiet, check
+the shared browser level in **Manage** or the desktop volume controls.
+
+The main Monitor's **150%** option opens the application slider to 150%
+and a routed tab's slider to 125% (about +5.8 dB). Older Chromium
+companions are limited to 100%. The tab's volume popup shows when an
+update is needed. The tab's level multiplies the browser's own level, so
+OpenXLR keeps the two together at 150% at most: with the browser at 130%
+a tab stops at 115%, and with the browser at 150% at 100%. A tab is never
+held below 100% this way, and its saved level comes back when the browser
+is turned down. The popup says when the browser's level is what holds the
+tab lower.
+
+The tab volume control follows the browser output selection switch as soon
+as the daemon confirms the change.
+
+Turn on **Remember volume for this website** to use the same level for
+future tabs on that origin. This is separate from remembering a channel.
+Without it, the edit applies to this tab until it closes, changes origin
+or the companion's connection to OpenXLR ends.
+**Reset** clears the tab's edit. When the volume is remembered, it clears
+the website's saved level. The browser's normal playback level applies
+when there is no volume preference. Update the browser extension and
+OpenXLR together to see the tab volume control.
+
+## Firefox
+
+Firefox can use OpenXLR's browser-wide channel routing. Play audio in
+Firefox, find it in OpenXLR's **Applications** section and choose a channel,
+or select an OpenXLR channel as Firefox's output in the desktop audio
+settings. This sends that Firefox playback stream to the chosen channel.
+
+The repository's companion uses Chromium's `tabCapture` API and an
+offscreen document for per-tab audio. Firefox has a different Manifest V3
+background model and does not implement those capture APIs. Changing the
+manifest does not supply that audio path. There is currently no Firefox
+companion package. See Mozilla's
+[WebExtension API compatibility](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Chrome_incompatibilities)
+and [background configuration](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background).
 
 ## Install the companion
 
@@ -104,10 +155,12 @@ install -Dm644 browser/external-extension.json \
 
 ### Load it unpacked
 
-Use the companion of the same version as your OpenXLR installation.
-Remove the Store copy first: both use the same id. Each release carries
-it as `openxlr-browser-<version>.tar.gz`. Extract it to a folder you keep,
-since the browser loads the extension from there:
+Use the companion of the same version as your OpenXLR installation. Each
+release carries it as `openxlr-browser-<version>.tar.gz`, with
+`SHA256SUMS-browser.txt` and a provenance attestation from
+`release-addons.yml`; [release assets](releases.md) has the commands.
+Extract it to a folder you keep, since the browser loads the extension
+from there:
 
 ```sh
 rm -rf ~/.local/share/openxlr/browser
@@ -168,10 +221,11 @@ Chrome has no Cebuano, so a browser set to it shows English.
    companion immediately stops the temporary microphone stream and neither
    records nor forwards it.
 3. Pick a channel in the tab's row in the Browser tabs window or in the
-   popup. Check Remember website to save that origin's default. A
-   tab-only choice leaves the
-   site's existing default for other tabs intact. Forget website removes
-   the saved default and returns that tab to Browser default.
+   popup. Check Remember website, Remember for this website in the popup,
+   to save that origin's default. A tab-only choice leaves the
+   site's existing default for other tabs intact. Forget website, Forget
+   website default in the popup, removes the saved default and returns
+   that tab to Browser default.
 4. Press Activate in the tab's row in the Browser tabs window, or return
    to the audio tab, open the companion and press Activate this tab. A PWA
    without a toolbar can use the extension action shortcut, initially
@@ -179,26 +233,50 @@ Chrome has no Cebuano, so a browser set to it shows English.
    another application owns it. Choosing a channel alone never starts
    capture.
 
-   The browser captures a tab only after you invoked the companion on it,
-   with its toolbar button or its shortcut, and forgets that when the tab
-   navigates. Activate in OpenXLR is not such a gesture, so it brings the
-   tab's window and the tab forward and tries. If the browser still holds
-   the grant from an earlier click, routing starts and the row's light
-   turns on. Otherwise the companion opens its popup on that tab, which
-   Chrome 127 and later allow, and the popup says OpenXLR asked to route
-   the tab; press Activate this tab there. If the browser refuses that
-   press too, or cannot open the popup, the popup or the row says to click
-   the OpenXLR icon on the tab or press the shortcut, then Activate this
-   tab. The row reads Starting in the browser while the companion works,
-   then names the step left for you, and clears when routing starts, when
-   the companion reports an error, or after two minutes.
+   The browser lets the companion capture a tab only after you invoked it
+   on that tab, with its toolbar button or its shortcut, and forgets that
+   when the tab moves to another website. The companion is stricter.
+   Activate in OpenXLR starts capture only on a tab where you pressed
+   Activate this tab in the popup during this browser session, and only
+   while the tab stays on that website. Such a tab comes forward with its
+   window, routing starts and the row's light turns on. Use this to start
+   a tab again after a daemon restart or after turning browser output
+   selection off and on. Stop routing or Stop all routing in the popup
+   takes this away from the tab, and so do closing the tab, moving it to
+   another website and closing the browser.
+
+   For any other tab the companion brings the tab forward and opens its
+   popup there, which Chrome 127 and later allow, and the popup says
+   OpenXLR asked to route the tab; press Activate this tab there. If the
+   browser refuses that press, or cannot open the popup, the popup or the
+   row says to click the OpenXLR icon on the tab or press the shortcut,
+   then Activate this tab. The row reads Starting in the browser while the
+   companion works, then names the step left for you, and clears when
+   routing starts, when the companion reports an error, or after two
+   minutes.
    An older companion ignores the request; the row then returns to its
    usual text after ten seconds.
 5. While active, channel changes in either place reroute that tab. Other
    active tabs keep their own channel. Stop, closing the tab, navigating
    to another origin, disabling browser output selection or losing the
    daemon connection releases the takeover. Normal browser playback can
-   then resume. Reconnection restores the list, not capture permission.
+   then resume. Reconnection restores the list but does not restart
+   capture.
+
+### Active routes in the popup
+
+The toolbar badge counts the tabs currently routed through OpenXLR. The
+popup lists them even when the tab you opened it on is not routed. Each
+entry shows the tab's title and current channel. Choose its title to
+bring that tab and its window forward, or **Stop routing** beside it to
+release just that tab.
+
+**Stop all routing** releases all tab captures and the offscreen audio
+document. It also cancels pending activations, including a popup activation
+still waiting for the browser to identify the current tab. If a tab moves to
+a different website, reopen the popup on that site to activate it. A second
+activation leaves a running capture in place. Website channel defaults stay
+saved. Each tab needs explicit activation to start again after a stop.
 
 Control requests already waiting when the daemon connection is lost are
 discarded, rather than replayed after reconnection. An old error cannot
@@ -209,7 +287,8 @@ choice after the connection returns.
 A same-origin page change keeps the tab's selection. A different origin
 uses its own saved default. A late assignment from the previous website is
 refused instead of changing the new website's routing. After restarting the
-browser, website defaults remain, but each tab needs activation again.
+browser, website defaults remain, but each tab needs Activate this tab in
+the popup again.
 Deleting a channel moves its remembered website defaults to the fallback
 application channel, just like application assignments. Tab-only choices
 for the deleted channel return to Browser default.
@@ -228,7 +307,10 @@ If outputs cannot be enumerated, a channel is missing or an output label
 is ambiguous, activation is refused without taking over audio. Renaming
 an already matched channel preserves its output-device binding. A removed
 output, a failed reroute or a failed output lookup stops only the tabs it
-affects. A damaged saved output choice is reset the next time that channel
+affects. When a device change overlaps a switch to another output, the
+companion waits for the switch and checks the resulting output again.
+Losing the previous output does not stop a tab whose new output is available.
+A damaged saved output choice is reset the next time that channel
 picks an output. The companion does not keep retrying a failed capture or
 native host in the background; correct the problem and activate or
 reconnect explicitly.
@@ -248,19 +330,22 @@ this reduced list. Title-only changes are coalesced to the latest title on
 a one-second timer; identical lists do not trigger state broadcasts.
 Navigation, tab additions and removals, capture and error changes are
 published immediately. The daemon keeps live tab ids and titles
-in memory and saves only remembered origin-to-channel defaults in machine
-settings, outside profiles. A manually collected diagnostic archive
+in memory and saves only the remembered website channels and volumes, by
+origin, in machine settings, outside profiles. A manually collected diagnostic archive
 includes the current tab list without its titles. It keeps the origin of
 each tab routed to a channel and masks the origin of tabs left at the
 browser default. Its copy of `mixer.json` includes the remembered website
-defaults. Review it before sharing.
+channels and volumes. Review it before sharing.
 No tab audio is sent through the control API or stored by the companion.
 
 The host accepts only tab registration, channel assignment and the browser
-output preference. Towards the browser it passes the daemon's state and
-OpenXLR's requests to activate a tab, each for a tab id and origin the
-companion itself registered. It authenticates using the existing local daemon client
-and does not expose the API token or unrelated daemon state to the browser.
+output preference. Towards the browser it passes the daemon's state, its
+own error messages and OpenXLR's requests to activate a tab, each request
+for a tab id and origin the companion itself registered. The companion
+starts capture for such a request only on a tab you activated in its popup,
+as step 4 of [Choose and activate a tab](#choose-and-activate-a-tab)
+describes. It authenticates using the existing local daemon client
+and does not expose unrelated daemon state to the browser.
 Web pages cannot call this host through the extension.
 
 To remove the companion, stop its active tabs, remove it in the browser's

@@ -32,6 +32,18 @@ internal sealed class DeviceEqPort : IDeviceEqPort
 
     public DeviceEqStatus Status(string unit, int input) => For(unit)?.EqStatus(input) ?? DeviceEqStatus.None;
 
+    public void ForgetEq(string unit, int input) => For(unit)?.ForgetEq(input);
+
+    public void PostDynamics(string unit, int input, DeviceDynamics dynamics, string owner) => For(unit)?.PostDynamics(input, dynamics, owner);
+
+    public DeviceDynamicsStatus DynamicsStatus(string unit, int input) => For(unit)?.DynamicsStatus(input) ?? DeviceDynamicsStatus.None;
+
+    public DeviceDynamics? HeldDynamics(string unit, int input) => For(unit)?.HeldDynamics(input);
+
+    public void ForgetDynamics(string unit, int input) => For(unit)?.ForgetDynamics(input);
+
+    public Mk2MeterReading? DynamicsMeters(string unit, int input) => For(unit)?.UnitDynamicsMeters(input);
+
     /// <summary>Every driven unit whose model has a hardware EQ, by instance id, for the mixer.</summary>
     public IReadOnlyDictionary<string, UnitEqSupport> Units()
     {

@@ -22,6 +22,11 @@ internal sealed class NativePluginHost : IDisposable
     // host reports is refused for the life of the process, and the junk is
     // copied into every state snapshot sent to every client.
     private readonly IReadOnlySet<string>? _meterSymbols;
+    // The reader assembles changed take meters privately. Publish them together
+    // when the helper's trailing take counter arrives, keeping the previous
+    // waveform and length intact while the next batch is still in the pipe.
+    private readonly Dictionary<string, double>? _pendingTake;
+    private volatile Dictionary<string, double>? _completedTake;
     private readonly SemaphoreSlim _writes = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -36,6 +41,7 @@ internal sealed class NativePluginHost : IDisposable
     private long _lastUiHeartbeat = Stopwatch.GetTimestamp();
     private readonly int _sampleRate;
     private long _latencySamples = -1;
+    private long _measuredSamples = -1;
 
     /// <summary>
     /// The plugin's algorithmic latency as the helper last reported it, or
@@ -46,7 +52,28 @@ internal sealed class NativePluginHost : IDisposable
     public double? LatencyMilliseconds => Interlocked.Read(ref _latencySamples) is >= 0 and var samples
         ? samples * 1000.0 / _sampleRate : null;
 
+    /// <summary>
+    /// The meter a plugin's helper reports the delay it measured on its own
+    /// node with, in samples. The dot keeps it apart from every plugin
+    /// control: an LV2 symbol cannot hold one, and CLAP and VST3 controls
+    /// are named by number.
+    /// </summary>
+    internal const string MeasuredLatencyMeter = "host.measured_latency";
+
+    /// <summary>
+    /// The delay the helper measured between the audio entering its node and
+    /// leaving it, or null until it has a confident figure. It needs sound
+    /// passing through, and a plugin that changes the sound beyond
+    /// recognition may never give one. It is a separate figure from
+    /// <see cref="LatencyMilliseconds"/>, which is what the plugin declares.
+    /// </summary>
+    public double? MeasuredLatencyMilliseconds => Interlocked.Read(ref _measuredSamples) is >= 0 and var samples
+        ? samples * 1000.0 / _sampleRate : null;
+
     public Process Process { get; }
+
+    /// <summary>The sample rate the helper was started at, the graph's at the time.</summary>
+    public int SampleRate => _sampleRate;
 
     /// <summary>
     /// Whether this helper loads a Windows plugin through yabridge, so Wine
@@ -55,6 +82,13 @@ internal sealed class NativePluginHost : IDisposable
     /// there. See <see cref="WineSession"/>.
     /// </summary>
     public bool Bridged { get; }
+
+    /// <summary>
+    /// Whether this helper runs a Windows plugin on the Windows plugin host
+    /// built into OpenXLR, through the helper's <c>wine</c> backend. Wine
+    /// runs behind it too, so it is <see cref="Bridged"/> as well.
+    /// </summary>
+    public bool WindowsHost { get; }
 
     public bool IsRunning
     {
@@ -88,7 +122,19 @@ internal sealed class NativePluginHost : IDisposable
 
     /// <summary>How long either beat may go quiet before it means something.</summary>
     private readonly TimeSpan _patience = TimeSpan.FromSeconds(10);
-    public IReadOnlyDictionary<string, double> Meters => new Dictionary<string, double>(_meters);
+    public IReadOnlyDictionary<string, double> Meters
+    {
+        get
+        {
+            var meters = new Dictionary<string, double>(_meters);
+            if (_completedTake is { } take)
+            {
+                meters.EnsureCapacity(meters.Count + take.Count);
+                foreach ((string symbol, double value) in take) meters[symbol] = value;
+            }
+            return meters;
+        }
+    }
     public static string Executable => Path.Combine(AppContext.BaseDirectory, "openxlr-lv2-host");
 
     /// <summary>
@@ -133,6 +179,9 @@ internal sealed class NativePluginHost : IDisposable
         return found;
     }
 
+    /// <summary>What a helper that did not start says before its own words.</summary>
+    internal const string StartupFailed = "Native LV2 startup failed: ";
+
     /// <summary>Whether the optional helper was built and installed beside the daemon.</summary>
     public static bool HostInstalled => File.Exists(Executable);
     /// <summary>
@@ -156,23 +205,30 @@ internal sealed class NativePluginHost : IDisposable
             or "http://lv2plug.in/ns/extensions/ui#resize"
             or "http://lv2plug.in/ns/extensions/ui#idleInterface");
 
+    /// <param name="windows">
+    /// Where the plugin runs on the Windows plugin host, for an insert that
+    /// runs there; null starts the plugin from <paramref name="bundle"/>,
+    /// which for a Windows plugin is then its yabridge wrapper.
+    /// </param>
     public NativePluginHost(InsertDefinition insert, string node, int channels, int sampleRate, string? bundle = null,
-        Action<string>? note = null)
+        Action<string>? note = null, WindowsPluginHost.Route? windows = null)
         : this(insert, node, channels, sampleRate, Executable, [], bundle: bundle,
             meterSymbols: PluginCatalog.Find(insert)?.Params.Select(p => p.Symbol).ToHashSet(StringComparer.Ordinal)
-                ?? new HashSet<string>(StringComparer.Ordinal), note: note) { }
+                ?? new HashSet<string>(StringComparer.Ordinal), note: note, windows: windows) { }
 
     internal NativePluginHost(InsertDefinition insert, string node, int channels, int sampleRate,
         string executable, IReadOnlyList<string> prefixArguments, TimeSpan? startupTimeout = null,
         TimeSpan? patience = null, string? bundle = null, IReadOnlySet<string>? meterSymbols = null,
-        Action<string>? note = null)
+        Action<string>? note = null, WindowsPluginHost.Route? windows = null)
     {
         if (patience is { } chosen) _patience = chosen;
         _note = note;
         _node = node;
         _meterSymbols = meterSymbols;
+        if (insert.Kind == "soundcheck") _pendingTake = new(StringComparer.Ordinal);
         _sampleRate = sampleRate;
-        Bridged = WineSession.Bridged(bundle);
+        WindowsHost = windows is not null;
+        Bridged = WindowsHost || WineSession.Bridged(bundle);
         if (!File.Exists(executable))
             throw new InvalidOperationException(
                 "The native plugin host is not installed. Build it with -p:EnableNativeLv2Host=true, or switch this insert back to the filter chain.");
@@ -185,7 +241,7 @@ internal sealed class NativePluginHost : IDisposable
         foreach (string argument in prefixArguments) start.ArgumentList.Add(argument);
         // The helper takes the format first, then what that format needs to
         // find the plugin: an LV2 URI, or a CLAP bundle and the id inside it.
-        foreach (string argument in Arguments(insert, bundle))
+        foreach (string argument in Arguments(insert, bundle, windows))
             start.ArgumentList.Add(argument);
         foreach (string argument in new[] { node, channels.ToString(CultureInfo.InvariantCulture), sampleRate.ToString(CultureInfo.InvariantCulture) })
             start.ArgumentList.Add(argument);
@@ -194,23 +250,55 @@ internal sealed class NativePluginHost : IDisposable
         foreach ((string name, string value) in SessionDisplay())
             start.Environment[name] = value;
         new PluginHostEnvironment(ManagedYabridge.Discover()).Apply(start);
+        // After the overlay every helper gets, so the prefix and the Wine a
+        // Windows plugin runs in are decided against what the helper inherits.
+        if (windows is not null)
+            foreach ((string name, string value) in WindowsPluginHost.HelperEnvironment(windows,
+                         variable => start.Environment.TryGetValue(variable, out string? inherited) ? inherited : null))
+                start.Environment[name] = value;
         PluginSearchPaths.ApplyLv2(start);
         Process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the native LV2 host.");
         _outputReader = ReadOutputAsync();
         _errorReader = ReadErrorsAsync();
+        // The helper's Windows backend waits two minutes for Wine's first
+        // answer, since Wine may be creating or updating its prefix. This
+        // wait is shorter on purpose and the same for every helper: the
+        // caller holds the mixer's lock, so every command and the sweep wait
+        // with it. A helper that is killed here takes its Wine child along.
         try { _ready.Task.WaitAsync(startupTimeout ?? TimeSpan.FromSeconds(8)).GetAwaiter().GetResult(); }
         catch (Exception ex)
         {
             Dispose();
-            throw new InvalidOperationException($"Native LV2 startup failed: {_error}", ex);
+            // Wine says nothing while it prepares a prefix, and an error with
+            // no reason would leave the user nothing to act on.
+            string said = windows is not null && ex is TimeoutException && string.IsNullOrWhiteSpace(_error)
+                ? WindowsPluginHost.SilentStart : _error;
+            throw new InvalidOperationException(StartupFailed + said, ex);
         }
     }
 
-    internal static IReadOnlyList<string> Arguments(InsertDefinition insert, string? bundle) => insert.Kind switch
+    /// <summary>
+    /// The helper's arguments up to the node: <c>--own-block</c> for a plugin
+    /// run on its own block, then the format and what it needs to find the
+    /// plugin. The built-in stages never run on their own block. With
+    /// <paramref name="windows"/>, a CLAP or VST3 plugin is started on the
+    /// Windows plugin host from its Windows module, not from its bundle.
+    /// </summary>
+    internal static IReadOnlyList<string> Arguments(InsertDefinition insert, string? bundle, WindowsPluginHost.Route? windows = null)
+    {
+        IReadOnlyList<string> format = windows is not null && insert.Kind is "clap" or "vst3"
+            ? WindowsPluginHost.Arguments(windows, insert.Plugin) : FormatArguments(insert, bundle);
+        return insert.OwnBlock && insert.Kind is "lv2" or "clap" or "vst3" ? ["--own-block", .. format] : format;
+    }
+
+    private static IReadOnlyList<string> FormatArguments(InsertDefinition insert, string? bundle) => insert.Kind switch
     {
         "soundcheck" => ["soundcheck"],
-        "eq" => ["eq"],
+        "level" => ["level"],
+        "eq" => insert.Plugin is "eq" or "4" ? ["eq"] : ["eq-bands", insert.Plugin],
         "duck" => ["duck"],
+        "player" => ["player"],
+        "bridge" => ["bridge"],
         "clap" => ["clap", bundle ?? throw new InvalidOperationException("A CLAP insert needs the bundle it lives in."), insert.Plugin],
         "vst3" => ["vst3", bundle ?? throw new InvalidOperationException("A VST3 insert needs the bundle it lives in."), insert.Plugin],
         _ => ["lv2", insert.Plugin],
@@ -276,6 +364,10 @@ internal sealed class NativePluginHost : IDisposable
             Interlocked.Exchange(ref _latencySamples, ParseLatency(line, _sampleRate));
         else if (line.StartsWith("ui ", StringComparison.Ordinal))
             Volatile.Read(ref _uiReply)?.TrySetResult(line == "ui opened" ? null : line[3..]);
+        else if (line.StartsWith("clip ", StringComparison.Ordinal))
+        {
+            if (ParseClip(line) is { } reply) ClipReplied?.Invoke(reply);
+        }
         else
         {
             string[] parts = line.Split(' ', 3);
@@ -283,8 +375,10 @@ internal sealed class NativePluginHost : IDisposable
                 || !double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
                 || !double.IsFinite(value)) return;
             if (parts[0] == "control") StoreValue(_changes, parts[1], value);
+            else if (parts[0] == "meter" && parts[1] == MeasuredLatencyMeter)
+                Interlocked.Exchange(ref _measuredSamples, value is >= 0 and < int.MaxValue ? (long)Math.Round(value) : -1);
             else if (parts[0] == "meter" && (_meterSymbols is null || _meterSymbols.Contains(parts[1])))
-                StoreValue(_meters, parts[1], value);
+                StoreMeter(parts[1], value);
         }
     }
 
@@ -302,11 +396,72 @@ internal sealed class NativePluginHost : IDisposable
             ? samples : -1;
     }
 
+    /// <summary>
+    /// A soundboard player's answer to <c>load</c> or <c>unload</c>, raised on
+    /// the reader's thread. Handlers must not block.
+    /// </summary>
+    public event Action<ClipReply>? ClipReplied;
+
+    /// <summary>
+    /// A <c>clip SLOT TOKEN ok FRAMES CHANNELS</c>, <c>clip SLOT TOKEN error
+    /// MESSAGE</c> or <c>clip SLOT unloaded</c> line, or null for anything
+    /// else. TOKEN is the one the load was sent with. The message is the
+    /// helper's own sentence, kept to 200 characters.
+    /// </summary>
+    internal static ClipReply? ParseClip(string line)
+    {
+        string[] parts = line.Split(' ', 5);
+        if (parts.Length < 3 || parts[0] != "clip"
+            || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int slot) || slot is < 0 or >= SoundboardLibrary.MaxClips)
+            return null;
+        if (parts[2] == "unloaded") return parts.Length == 3 ? new ClipReply(slot, ClipOutcome.Unloaded, 0, 0, null) : null;
+        if (parts.Length < 5 || !uint.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out uint token)) return null;
+        switch (parts[3])
+        {
+            case "ok":
+                string[] numbers = parts[4].Split(' ');
+                return numbers.Length == 2
+                    && long.TryParse(numbers[0], NumberStyles.None, CultureInfo.InvariantCulture, out long frames)
+                    && int.TryParse(numbers[1], NumberStyles.None, CultureInfo.InvariantCulture, out int channels) && channels is 1 or 2
+                    ? new ClipReply(slot, ClipOutcome.Loaded, frames, channels, null) { Token = token } : null;
+            case "error" when parts[4].Trim() is { Length: > 0 } message:
+                return new ClipReply(slot, ClipOutcome.Failed, 0, 0,
+                    new string([.. (message.Length > 200 ? message[..200] : message).Where(c => !char.IsControl(c))])) { Token = token };
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// Forget meters the helper reported, so a slot given to another clip
+    /// never shows the last one's values before the helper reports again.
+    /// </summary>
+    internal void ForgetMeters(params string[] symbols)
+    {
+        foreach (string symbol in symbols) _meters.TryRemove(symbol, out _);
+    }
+
+    /// <summary>One meter as the helper last reported it, or null before it did.</summary>
+    internal double? Meter(string symbol) => _meters.TryGetValue(symbol, out double value) ? value : null;
+
     private static void StoreValue(ConcurrentDictionary<string, double> values, string symbol, double value)
     {
         // Only the output reader adds keys; the mixer can only remove them.
         // Existing controls must still update after the table reaches its cap.
         if (values.ContainsKey(symbol) || values.Count < MaxProtocolControls) values[symbol] = value;
+    }
+
+    private void StoreMeter(string symbol, double value)
+    {
+        if (_pendingTake is { } pending && (symbol is "take" or "takeFrames"
+            || symbol[0] == 'p' && PipeWireAdapter.SoundCheckMeters.Contains(symbol)))
+        {
+            // Unchanged peaks are omitted by the native meter writer, so keep
+            // their previous values. Only the fixed take symbols enter here.
+            pending[symbol] = value;
+            if (symbol == "take") _completedTake = new(pending, StringComparer.Ordinal);
+        }
+        else StoreValue(_meters, symbol, value);
     }
 
     /// <summary>How much of a line the helper writes to stderr is kept, and all that is ever held.</summary>
@@ -334,7 +489,7 @@ internal sealed class NativePluginHost : IDisposable
             }
             string finished = line.ToString().TrimEnd('\r');
             line.Clear();
-            if (!string.IsNullOrWhiteSpace(finished)) complete = finished;
+            if (!string.IsNullOrWhiteSpace(finished) && !IsNote(finished)) complete = finished;
             seen?.Invoke(finished);
         }
         return complete;
@@ -361,10 +516,17 @@ internal sealed class NativePluginHost : IDisposable
                 if (FoldErrorBlock(line, block.AsSpan(0, read), seen) is string complete) _error = complete;
             // A helper that dies mid-sentence still gets to explain itself.
             string tail = line.ToString();
-            if (!string.IsNullOrWhiteSpace(tail)) _error = tail;
+            if (!string.IsNullOrWhiteSpace(tail) && !IsNote(tail)) _error = tail;
         }
         catch (Exception ex) when (ex is OperationCanceledException or IOException) { }
     }
+
+    /// <summary>
+    /// A line the helper writes about a single command it set aside, such as
+    /// the soundboard player's <c>note: slot 3 holds no clip</c>. It says
+    /// nothing about why a helper stopped, so it never becomes its last words.
+    /// </summary>
+    internal static bool IsNote(string line) => line.StartsWith("note: ", StringComparison.Ordinal);
 
     /// <summary>How many trace lines one helper may put in the journal.</summary>
     internal const int TraceLineBudget = 64;
@@ -426,6 +588,27 @@ internal sealed class NativePluginHost : IDisposable
         }
     }
 
+    /// <summary>
+    /// Hand the helper one line of a backend's own, such as the soundboard
+    /// player's <c>play 3 restart</c>. The line must not hold a line break.
+    /// </summary>
+    public void Send(string line)
+    {
+        if (line.Contains('\n') || line.Contains('\r'))
+            throw new ArgumentException("A helper line holds no line break.", nameof(line));
+        try
+        {
+            // A helper already disposed has a disposed token source too.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(1));
+            SendAsync(line, timeout.Token).GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            throw new InvalidOperationException("The plugin host did not take the command.", ex);
+        }
+    }
+
     public void ShowUi()
     {
         if (EditorStalled)
@@ -477,4 +660,13 @@ internal sealed class NativePluginHost : IDisposable
         _stop.Dispose();
         _writes.Dispose();
     }
+}
+
+internal enum ClipOutcome { Loaded, Failed, Unloaded }
+
+/// <summary>One <c>clip</c> line from the soundboard player: the slot, what happened, and the clip's length at the helper's rate.</summary>
+internal sealed record ClipReply(int Slot, ClipOutcome Outcome, long Frames, int Channels, string? Message)
+{
+    /// <summary>The token the load was sent with; 0 for an unload.</summary>
+    public uint Token { get; init; }
 }

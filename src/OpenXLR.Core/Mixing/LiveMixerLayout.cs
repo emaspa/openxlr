@@ -22,13 +22,21 @@ public sealed partial class Mixer
     private const int FilesPerNode = 10;
     private const int FileReserve = 16;
 
-    /// <summary>The state warning when pipewire-pulse runs close to its limit, or null.</summary>
-    public string? PulseFileWarning()
+    /// <summary>
+    /// The layout warning when pipewire-pulse or PipeWire runs close to its
+    /// open-file limit, or null. pipewire-pulse is at risk from three
+    /// quarters of its limit, PipeWire from half of it: a WirePlumber
+    /// restart has it hand every node over again, and on PipeWire 1.6 a
+    /// graph holding 712 of 1024 ran out during that handover.
+    /// </summary>
+    public string? FileLimitWarning()
     {
-        if (_pw.PulseFileUsage() is not (int used, int limit)) return null;
-        return used * 4 >= limit * 3
-            ? $"pipewire-pulse has {used} of its {limit} open files in use; past the limit it drops audio nodes. Raise the limit with the pipewire-pulse drop-in OpenXLR installs and restart pipewire-pulse."
-            : null;
+        var warnings = new List<string>();
+        if (_pw.PulseFileUsage() is (int pulseUsed, int pulseLimit) && pulseUsed * 4 >= pulseLimit * 3)
+            warnings.Add($"pipewire-pulse has {pulseUsed} of its {pulseLimit} open files in use; past the limit it drops audio nodes. Raise the limit with the pipewire-pulse drop-in OpenXLR installs and restart pipewire-pulse.");
+        if (_pw.CoreFileUsage() is (int coreUsed, int coreLimit) && coreUsed * 2 >= coreLimit)
+            warnings.Add($"PipeWire has {coreUsed} of its {coreLimit} open files in use; a WirePlumber restart can then leave every stream unlinked. Raise the limit with the pipewire drop-in OpenXLR installs and log in again.");
+        return warnings.Count == 0 ? null : string.Join(" ", warnings);
     }
 
     /// <summary>Refuse a change that would push pipewire-pulse over its open-file limit.</summary>
@@ -92,6 +100,7 @@ public sealed partial class Mixer
                 _config = _config with { Channels = [.. _config.Channels, channel] };
                 _combineModules[id] = module;
                 _channelVolume.Remove(id);   // a new channel starts at full volume
+                _linkedSends.Remove(id);     // and with its sends apart
                 foreach (MixDefinition mix in _config.Mixes)
                 {
                     string cell = Cell(id, mix.Id);
@@ -186,8 +195,16 @@ public sealed partial class Mixer
             var movedApps = _apps.Where(kv => kv.Value.ChannelId == id).ToDictionary(kv => kv.Key, kv => kv.Value);
             string[] movedSites = [.. _browserSiteChannels.Where(kv => kv.Value == id).Select(kv => kv.Key)];
             _inserts.Remove(id, out List<InsertDefinition>? previousInserts);
-            // The saved file loses the channel's EQ with the channel.
+            // The saved file loses the channel's EQ, noise removal, voice
+            // changer, compressor and expander with the channel.
             _eq.Remove(id, out MicEq? previousEq);
+            _noise.Remove(id, out MicNoise? previousNoise);
+            _voice.Remove(id, out MicVoice? previousVoice);
+            _compressor.Remove(id, out MicCompressor? previousCompressor);
+            _expander.Remove(id, out MicExpander? previousExpander);
+            // And the pair hardware mixing kept for it, so a channel made
+            // later under the same id holds no pair it never had.
+            bool hadPair = _hardwarePairs.Remove(id, out int previousPair);
             CellSnapshot cells = TakeChannelCellsLocked(id, previous.Mixes);
             _config = next;
             foreach (string identity in movedOverrides) Matcher.SetOverride(identity, fallback.Id);
@@ -199,6 +216,11 @@ public sealed partial class Mixer
                 _config = previous;
                 if (previousInserts is not null) _inserts[id] = previousInserts;
                 if (previousEq is not null) _eq[id] = previousEq;
+                if (previousNoise is not null) _noise[id] = previousNoise;
+                if (previousVoice is not null) _voice[id] = previousVoice;
+                if (previousCompressor is not null) _compressor[id] = previousCompressor;
+                if (previousExpander is not null) _expander[id] = previousExpander;
+                if (hadPair) _hardwarePairs[id] = previousPair;
                 cells.Restore(this);
                 foreach (string identity in movedOverrides) Matcher.SetOverride(identity, id);
                 foreach ((string identity, StreamAssignment app) in movedApps) _apps[identity] = app;
@@ -225,11 +247,16 @@ public sealed partial class Mixer
             }
             _appearance.Remove("channel:" + id);
             _meters.Remove($"ch:{id}");
+            // The soundboard's clips play into SFX by its id; without it the
+            // board is off, its player unlinked before the sink goes.
+            if (id == SoundboardChannel) SoundboardChannelDeletedLocked();
             RemoveCaptureFeedLocked(id);
+            RemoveDryRouteLocked(id);
             if (_soundCheckChannel == id)
                 StopSoundCheckLocked(restore: false, error: "Sound Check stopped because the capture input was deleted.");
             bool chained = _chains.ContainsKey(id);
             RemoveCaptureRouteLocked(id);
+            RemoveClockBridgeLocked(id);
             // A bridged plugin in the deleted chain may have been the last
             // one holding Wine up.
             if (chained) EndUnusedWineLocked();
@@ -240,6 +267,7 @@ public sealed partial class Mixer
             _eqErrors.Remove(id);
             _restarts.Forget(EqKey(id));
             _channelVolume.Remove(id);
+            _linkedSends.Remove(id);
             bool loaded = _combineModules.Remove(id, out uint module);
             // Before the unload, which can fail: a removed key must not stay
             // in the plan, and its stages go before their key input does.
@@ -290,7 +318,7 @@ public sealed partial class Mixer
                 .Select(output => (Output: output, Feed: FeedOfLocked(output))).ToArray();
             try
             {
-                _mixModules[id] = _pw.CreateNullSink(mix.SinkName, $"OpenXLR {name}");
+                _mixModules[id] = _pw.CreateNullSink(mix.SinkName, $"OpenXLR {name}", restoreState: RestoresMixSinkState(kind));
                 _config = next;   // leg discovery and the cell faders go by the mix list
                 // A new default or a revived stale id must not change existing outputs.
                 foreach (var (output, feed) in preservedFeeds)
@@ -301,8 +329,10 @@ public sealed partial class Mixer
                 foreach (ChannelDefinition ch in _config.Channels)
                 {
                     string cell = Cell(ch.Id, id);
+                    // A linked channel's send starts at the level its other sends hold.
+                    double level = LinkedLevelLocked(ch.Id) ?? 1.0;
                     _cells.Add(cell);
-                    _levels[cell] = 1.0;
+                    _levels[cell] = level;
                     _muted.Add(cell);
                 }
                 if (!WaitForLegsLocked([.. _combineModules.Values], [mix.SinkName]))
@@ -338,6 +368,8 @@ public sealed partial class Mixer
             }
             _meters.Add($"mix:{id}", mix.SinkName);
             SyncDuckingLocked();
+            // A dry route names the monitor mixes it feeds; a new one needs it loaded again.
+            if (kind == MixKind.Monitor) SyncDryRoutesLocked();
         }
     }
 
@@ -398,6 +430,9 @@ public sealed partial class Mixer
                 else _monitorFeeds[output] = remaining;
             }
             CellSnapshot cells = TakeMixCellsLocked(id);
+            bool wasDry = _dryMonitors.Remove(id);
+            _mixEq.Remove(id, out MicEq? savedEq);
+            bool hadMaximizer = _maximizers.Remove(id, out int savedMaximizer);
             bool wasPaused = _monitorMuted;
             // The unmuted monitor ids are the selection a pause will resume.
             // Deleting its last member clears the pause, never the other mutes.
@@ -417,6 +452,9 @@ public sealed partial class Mixer
             {
                 _config = previous;
                 _monitorMuted = wasPaused;
+                if (wasDry) _dryMonitors.Add(id);
+                if (savedEq is not null) _mixEq[id] = savedEq;
+                if (hadMaximizer) _maximizers[id] = savedMaximizer;
                 cells.Restore(this);
                 if (savedInserts is not null) _inserts[key] = savedInserts;
                 _enforcedSource = previousSource;
@@ -444,6 +482,7 @@ public sealed partial class Mixer
                     try { _pw.UnloadModule(module); }
                     catch (Exception ex) { errors.Add(ex.Message); }
                 }
+            if (mix.Kind == MixKind.Monitor) SyncDryRoutesLocked();
             if (errors.Count > 0)
                 throw new InvalidOperationException(
                     $"the mix was removed, but a PipeWire node could not be unloaded ({string.Join("; ", errors)}); it disappears when the daemon restarts");
@@ -500,12 +539,33 @@ public sealed partial class Mixer
         }
         string oldDescription = $"OpenXLR {previousName}";
         _meters.Remove($"ch:{id}");
-        if (_combineModules.Remove(id, out uint old)) _pw.UnloadModule(old);
+        if (_combineModules.Remove(id, out uint old))
+        {
+            try { _pw.UnloadModule(old); }
+            catch (InvalidOperationException) when (_pw.SinkExists(channel.SinkName) == false)
+            {
+                // The sink went already, with its module: the id may belong
+                // to another client by now, so it is only forgotten, and the
+                // new sink is made as after an unload.
+                _pw.ForgetModule(old);
+            }
+            catch (InvalidOperationException)
+            {
+                // The old sink still plays: the channel keeps it and its
+                // meter, and the next reload or teardown unloads it.
+                _combineModules[id] = old;
+                _meters.Add($"ch:{id}", channel.SinkName);
+                throw;
+            }
+        }
+        // The soundboard's link goes with the sink: presses are refused
+        // until it is made again on the new one.
+        if (id == SoundboardChannel) _playerLinked = false;
         uint fresh;
-        try { fresh = _pw.CreateCombineSink(channel.SinkName, MixSinkPattern, $"OpenXLR {channel.Name}"); }
+        try { fresh = _pw.CreateCombineSink(channel.SinkName, MixSinkPattern, $"OpenXLR {channel.Name}", visible: channel.IsApplication); }
         catch (Exception renameError)
         {
-            try { fresh = _pw.CreateCombineSink(channel.SinkName, MixSinkPattern, oldDescription); }
+            try { fresh = _pw.CreateCombineSink(channel.SinkName, MixSinkPattern, oldDescription, visible: channel.IsApplication); }
             catch (Exception restoreError)
             { throw new AggregateException("the channel's sink could not be reloaded or restored", renameError, restoreError); }
             FinishReloadLocked(channel, fresh, onIt);
@@ -526,6 +586,9 @@ public sealed partial class Mixer
             catch (InvalidOperationException) { /* the stream ended meanwhile */ }
         }
         _meters.Add($"ch:{channel.Id}", channel.SinkName);
+        // The soundboard's player is linked to the sink's ports, which went
+        // with the old sink.
+        if (channel.Id == SoundboardChannel) RelinkPlayerLocked();
         if (!complete)
             throw new InvalidOperationException(
                 "the name was saved, but not every send of the reloaded channel came up within 3 s; check its sends, or restart the daemon");
@@ -629,6 +692,7 @@ public sealed partial class Mixer
     private void RemoveMixChainLocked(string key)
     {
         RemoveMixDelayLocked(key["mix:".Length..]);
+        RemoveMixEqLocked(key["mix:".Length..]);
         if (_mixTaps.Remove(key, out PortLink? tap)) _pw.Unlink(tap);
         if (_mixPostLinks.Remove(key, out PortLink? post)) _pw.Unlink(post);
         if (_chains.Remove(key, out FilterHandle? chain)) _pw.StopFilter(chain);

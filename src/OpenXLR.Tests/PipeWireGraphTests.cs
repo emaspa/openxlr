@@ -185,6 +185,150 @@ public sealed class PipeWireGraphTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void ANewPlaybackStreamIsAnnouncedOnceAndItsUpdatesAreNot()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "openxlr-graph-streams-" + Guid.NewGuid());
+        Directory.CreateDirectory(dir);
+        string script = Path.Combine(dir, "watch"), stage = Path.Combine(dir, "stage");
+        ExecutableScript.Write(script, """
+            #!/bin/sh
+            exec python3 - "$0" <<'PY'
+            import json, os, sys, time
+            path = os.path.join(os.path.dirname(sys.argv[1]), 'stage')
+            def node(id, kind, volume):
+                return {'id': id, 'type': 'PipeWire:Interface:Node', 'info': {'props': {'media.class': kind},
+                        'params': {'Props': [{'channelVolumes': [volume]}]}}}
+            def wait(text):
+                while not (os.path.exists(path) and open(path).read() == text): time.sleep(.01)
+            print(json.dumps([{'id': 0, 'type': 'PipeWire:Interface:Core'}, node(1, 'Audio/Sink', 1)]), flush=True)
+            wait('stream')
+            print(json.dumps([node(2, 'Stream/Output/Audio', 1)]), flush=True)
+            wait('update')
+            print(json.dumps([node(2, 'Stream/Output/Audio', .5), node(3, 'Stream/Input/Audio', 1), node(1, 'Audio/Sink', .5)]), flush=True)
+            wait('second')
+            print(json.dumps([node(4, 'Stream/Output/Audio', 1), node(5, 'Stream/Output/Audio', 1)]), flush=True)
+            while True: time.sleep(1)
+            PY
+            """);
+        try
+        {
+            int arrivals = 0;
+            using var graph = new PipeWireGraph(executable: script) { PlaybackStreamArrived = () => Interlocked.Increment(ref arrivals) };
+            Assert.True(graph.WaitFor(items => items.Length == 2, TimeSpan.FromSeconds(5)));
+            Assert.Equal(0, Volatile.Read(ref arrivals));
+            File.WriteAllText(stage, "stream");
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref arrivals) == 1, TimeSpan.FromSeconds(5)));
+            // The stream is in the registry by the time it is announced.
+            Assert.Equal(3, graph.Read().Length);
+            File.WriteAllText(stage, "update");
+            Assert.True(graph.WaitFor(items => items.Length == 4, TimeSpan.FromSeconds(5)));
+            Assert.Equal(1, Volatile.Read(ref arrivals));
+            // One batch is one announcement, however many streams it brings.
+            File.WriteAllText(stage, "second");
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref arrivals) == 2, TimeSpan.FromSeconds(5)));
+            Assert.Equal(6, graph.Read().Length);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void PortParamUpdatesKeepThePortListAndRenamesReplaceIt()
+    {
+        // Ports report latency and format changes constantly; rebuilding the
+        // port list for each of them would cost more than the reads it saves.
+        string dir = Path.Combine(Path.GetTempPath(), "openxlr-graph-ports-" + Guid.NewGuid());
+        Directory.CreateDirectory(dir);
+        string script = Path.Combine(dir, "watch"), stage = Path.Combine(dir, "stage");
+        ExecutableScript.Write(script, $$$$"""
+            #!/bin/sh
+            exec python3 - <<'PY'
+            import json, os, time
+            def port(name, latency):
+                return {'id': 2, 'type': 'PipeWire:Interface:Port', 'info': {'direction': 'output',
+                        'props': {'node.id': 1, 'port.id': 0, 'port.name': name},
+                        'params': {'Latency': [{'min-quantum': latency}]}}}
+            print(json.dumps([{'id': 0, 'type': 'PipeWire:Interface:Core'},
+                              {'id': 1, 'type': 'PipeWire:Interface:Node', 'info': {'props': {'node.name': 'mic'}}},
+                              port('capture_FL', 1)]), flush=True)
+            def wait(step):
+                while not os.path.exists('{{{{stage}}}}') or open('{{{{stage}}}}').read() != step: time.sleep(.01)
+            wait('latency'); print(json.dumps([port('capture_FL', 2)]), flush=True)
+            wait('rename'); print(json.dumps([port('capture_MONO', 2)]), flush=True)
+            wait('remove'); print(json.dumps([{'id': 2, 'info': None}]), flush=True)
+            while True: time.sleep(1)
+            PY
+            """);
+        try
+        {
+            using var graph = new PipeWireGraph(executable: script);
+            Assert.True(graph.WaitFor(items => items.Length == 3, TimeSpan.FromSeconds(5)));
+            long first = graph.ReadPortSnapshot(-1)!.Value.Revision;
+            Assert.Null(graph.ReadPortSnapshot(first)!.Value.Snapshot);
+
+            File.WriteAllText(stage, "latency");
+            Assert.True(graph.WaitFor(items => items.Any(item => item.ToString().Contains("\"min-quantum\": 2", StringComparison.Ordinal)), TimeSpan.FromSeconds(5)));
+            Assert.Equal(first, graph.ReadPortSnapshot(first)!.Value.Revision);
+
+            File.WriteAllText(stage, "rename");
+            Assert.True(graph.WaitFor(items => items.Any(item => item.ToString().Contains("capture_MONO", StringComparison.Ordinal)), TimeSpan.FromSeconds(5)));
+            long renamed = graph.ReadPortSnapshot(first)!.Value.Revision;
+            Assert.NotEqual(first, renamed);
+
+            File.WriteAllText(stage, "remove");
+            Assert.True(graph.WaitFor(items => items.Length == 2, TimeSpan.FromSeconds(5)));
+            Assert.NotEqual(renamed, graph.ReadPortSnapshot(renamed)!.Value.Revision);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void DevicesArrivingOrLeavingAskForTheDefaultsAgain()
+    {
+        // Pulse picks another default when the default device leaves, and
+        // nothing writes the default metadata for that.
+        string dir = Path.Combine(Path.GetTempPath(), "openxlr-graph-defaults-" + Guid.NewGuid());
+        Directory.CreateDirectory(dir);
+        string script = Path.Combine(dir, "watch"), stage = Path.Combine(dir, "stage");
+        ExecutableScript.Write(script, $$$$"""
+            #!/bin/sh
+            exec python3 - <<'PY'
+            import json, os, time
+            def node(id, name, kind, volume=1.0):
+                return {'id': id, 'type': 'PipeWire:Interface:Node', 'info': {
+                        'props': {'node.name': name, 'media.class': kind},
+                        'params': {'Props': [{'channelVolumes': [volume]}]}}}
+            print(json.dumps([{'id': 0, 'type': 'PipeWire:Interface:Core'}, node(1, 'desk', 'Audio/Sink')]), flush=True)
+            def wait(step):
+                while not os.path.exists('{{{{stage}}}}') or open('{{{{stage}}}}').read() != step: time.sleep(.01)
+            wait('volume'); print(json.dumps([node(1, 'desk', 'Audio/Sink', .5)]), flush=True)
+            wait('stream'); print(json.dumps([node(2, 'Chromium', 'Stream/Output/Audio')]), flush=True)
+            wait('device'); print(json.dumps([node(3, 'headset', 'Audio/Source')]), flush=True)
+            wait('leave'); print(json.dumps([{'id': 1, 'info': None}]), flush=True)
+            while True: time.sleep(1)
+            PY
+            """);
+        try
+        {
+            using var graph = new PipeWireGraph(executable: script);
+            Assert.True(graph.WaitFor(items => items.Length == 2, TimeSpan.FromSeconds(5)));
+            long start = graph.DefaultRevision;
+            File.WriteAllText(stage, "volume");
+            Assert.True(graph.WaitFor(items => items.Any(item => item.ToString().Contains("0.5", StringComparison.Ordinal)), TimeSpan.FromSeconds(5)));
+            File.WriteAllText(stage, "stream");
+            Assert.True(graph.WaitFor(items => items.Length == 3, TimeSpan.FromSeconds(5)));
+            Assert.Equal(start, graph.DefaultRevision);
+            File.WriteAllText(stage, "device");
+            Assert.True(graph.WaitFor(items => items.Length == 4, TimeSpan.FromSeconds(5)));
+            long arrived = graph.DefaultRevision;
+            Assert.NotEqual(start, arrived);
+            File.WriteAllText(stage, "leave");
+            Assert.True(graph.WaitFor(items => items.Length == 3, TimeSpan.FromSeconds(5)));
+            Assert.NotEqual(arrived, graph.DefaultRevision);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     private sealed class ChunkStream(byte[] bytes, int chunk) : MemoryStream(bytes)
     {
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)

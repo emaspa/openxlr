@@ -81,6 +81,8 @@ public sealed class UnitInputViewModel : ViewModelBase
                 [nameof(MainViewModel.VoiceTuneStrengthText)] = nameof(VoiceTuneStrengthText),
                 [nameof(MainViewModel.Phantom)] = nameof(Phantom), [nameof(MainViewModel.ClipGuard)] = nameof(ClipGuard),
                 [nameof(MainViewModel.Compressor)] = nameof(Compressor),
+                [nameof(MainViewModel.MicMissing)] = nameof(MicMissing),
+                [nameof(MainViewModel.RawCapture)] = nameof(RawCapture), [nameof(MainViewModel.CapRawCapture)] = nameof(CapRawCapture),
             }
             : new(StringComparer.Ordinal)
             {
@@ -92,6 +94,7 @@ public sealed class UnitInputViewModel : ViewModelBase
                 [nameof(MainViewModel.VoiceTuneStrength2Text)] = nameof(VoiceTuneStrengthText),
                 [nameof(MainViewModel.Phantom2)] = nameof(Phantom), [nameof(MainViewModel.ClipGuard2)] = nameof(ClipGuard),
                 [nameof(MainViewModel.Compressor2)] = nameof(Compressor),
+                [nameof(MainViewModel.RawCapture2)] = nameof(RawCapture), [nameof(MainViewModel.CapRawCapture2)] = nameof(CapRawCapture),
             };
         foreach (string shared in new[] { nameof(MainViewModel.GainMaxDb), nameof(MainViewModel.GainLocked), nameof(MainViewModel.ShowGainLock),
                      nameof(MainViewModel.CapLowCut), nameof(MainViewModel.CapExpander), nameof(MainViewModel.CapVoiceTune),
@@ -176,7 +179,8 @@ public sealed class UnitInputViewModel : ViewModelBase
     // --- the controls, the window's own properties for this input ---
 
     public int GainMaxDb => _main.GainMaxDb;
-    public bool GainLocked => _main.GainLocked;
+    public bool GainLocked { get => _main.GainLocked; set { if (CanSetGainLock) _main.GainLocked = value; } }
+    public bool CanSetGainLock => _main.DeviceConnected && (_main.ShowGainLock || _main.GainLocked);
     public bool ShowGainLock => Input == 1 && _main.ShowGainLock;
     public int GainDb { get => Input == 1 ? _main.GainDb : _main.Gain2Db; set { if (Input == 1) _main.GainDb = value; else _main.Gain2Db = value; } }
     public string GainText => Input == 1 ? _main.GainText : _main.Gain2Text;
@@ -195,6 +199,12 @@ public sealed class UnitInputViewModel : ViewModelBase
     public bool Phantom { get => Input == 1 ? _main.Phantom : _main.Phantom2; set { if (Input == 1) _main.Phantom = value; else _main.Phantom2 = value; } }
     public bool ClipGuard { get => Input == 1 ? _main.ClipGuard : _main.ClipGuard2; set { if (Input == 1) _main.ClipGuard = value; else _main.ClipGuard2 = value; } }
     public bool Compressor { get => Input == 1 ? _main.Compressor : _main.Compressor2; set { if (Input == 1) _main.Compressor = value; else _main.Compressor2 = value; } }
+    /// <summary>The unit reports no microphone plugged into this input: the Wave XLR MK.2's status block, input 1 only.</summary>
+    public bool MicMissing => Input == 1 && _main.MicMissing;
+
+    /// <summary>The computer receives this input before the unit's processing.</summary>
+    public bool RawCapture { get => Input == 1 ? _main.RawCapture : _main.RawCapture2; set { if (Input == 1) _main.RawCapture = value; else _main.RawCapture2 = value; } }
+    public bool CapRawCapture => Input == 1 ? _main.CapRawCapture : _main.CapRawCapture2;
     public bool CapLowCut => _main.CapLowCut;
     public bool CapExpander => _main.CapExpander;
     public bool CapVoiceTune => _main.CapVoiceTune;
@@ -228,6 +238,8 @@ public sealed class UnitInputViewModel : ViewModelBase
             Raise(mine);
             if (SummaryNames.Contains(mine)) { Raise(nameof(HasSwitches)); Raise(nameof(SwitchesOn)); Raise(nameof(PhantomShown)); }
         }
+        if (e.PropertyName is nameof(MainViewModel.DeviceConnected) or nameof(MainViewModel.ShowGainLock) or nameof(MainViewModel.GainLocked))
+            Raise(nameof(CanSetGainLock));
         if (e.PropertyName == nameof(MainViewModel.UnitXlrJacks)) { Raise(nameof(GainName)); Raise(nameof(GainLabel)); }
     }
 }
@@ -322,14 +334,39 @@ public sealed partial class MainViewModel
         foreach (ChannelViewModel channel in Channels)
         {
             channel.ShownUnitInput = ReferenceEquals(channel, carrier1) ? 1 : ReferenceEquals(channel, carrier2) ? 2 : 0;
-            // The Pro's direct path follows the channel that carries its first input.
-            channel.DirectMonitored = HpMixMicDirect && DeviceConnected && ReferenceEquals(channel, carrier1);
+            // Each of the Pro's direct paths follows the channel that carries its input.
+            channel.DirectMonitored = DeviceConnected
+                && (HpMixMicDirect && ReferenceEquals(channel, carrier1) || HpMixMic2Direct && ReferenceEquals(channel, carrier2));
             // An additional unit's input, while the daemon drives that unit.
             channel.ExtraUnitInput = channel.UnitInput is { Primary: false } extra
                 && WaveInterfaces.FirstOrDefault(w => w.Id == extra.Unit && !w.Active && w.Connected) is { } unit
                     ? unit.InputOf(extra.Input) : null;
             channel.BindingLabel = BindingLabelOf(channel);
         }
+        // Mic setup shows the controls of the input its channel carries: the
+        // gain and the expander's room measurement on Level, phantom power on
+        // Position, low cut, ClipGuard, noise removal, the expander and the EQ
+        // on Shape, and the unit's kind for the Position tips.
+        foreach (MicSetupViewModel setup in MicSetups())
+        {
+            ChannelViewModel? carrier = Channels.FirstOrDefault(c => c.Id == setup.Channel);
+            setup.ObserveInput(carrier);
+            setup.InMixer = HasMixer && carrier is not null;
+            setup.Unit = carrier?.ShownUnitInput is 1 or 2 ? UnitInputOf(carrier.ShownUnitInput) : null;
+            setup.ExtraUnit = carrier?.ExtraUnitInput;
+            setup.ProDirect = CapOutputRouting && carrier?.ShownUnitInput == 1;
+            setup.Eq = carrier?.Eq;
+            setup.Noise = carrier?.Noise;
+            setup.Dynamics = carrier?.Dynamics;
+            setup.Software = setup.Channel == "xlr1" && carrier is not null ? this : null;
+            if (setup.Unit is { } unit)
+                setup.Place(UnitXlrJacks ? MicSetupUnitKind.XlrJack : MicSetupUnitKind.Capsule, DeviceName, unit.Input);
+            else if (setup.ExtraUnit is { } extra)
+                setup.Place(extra.Unit.XlrJacks ? MicSetupUnitKind.XlrJack : MicSetupUnitKind.Capsule, extra.Unit.Name, extra.Input);
+            else setup.Place(MicSetupUnitKind.None, null, 1);
+            setup.RaiseCarrier();
+        }
+        RefreshMicSetupInputs(channels);
         Xlr1InputLabel = Localizer.Format("StripInputLabel", Xlr1Strip?.Name ?? "XLR 1");
         Xlr2InputLabel = Localizer.Format("StripInputLabel", Xlr2Strip?.Name ?? "XLR 2");
         ChooseMicrophoneText = Localizer.Format("ChooseMicrophoneForStrip", Xlr1Strip?.Name ?? "XLR 1");
@@ -343,6 +380,7 @@ public sealed partial class MainViewModel
             : UnitInput1.Carrier is { } elsewhere ? Localizer.Format("CrossfadeMicPlaysOn", elsewhere.Name)
             : Localizer.Text("CrossfadeMicNotInMixer");
         Raise(nameof(ShowDeviceStatus));
+        RefreshInputStrips();
     }
 
     /// <summary>The channel that carries the primary unit's input, by the daemon's word or, failing it, the strip on the interface.</summary>

@@ -58,9 +58,13 @@ public sealed class WaveInterfaceViewModel(DaemonClient client, MainViewModel ma
     public bool GainLocked { get; private set; }
     public bool CanAdjustGain => CanControl && !GainLocked;
     public bool HasSecondInput { get; private set; }
+    /// <summary>The inputs are XLR jacks; false on a Wave:3 or Wave:1, whose input is its built-in capsule.</summary>
+    public bool XlrJacks { get; private set; } = true;
     public bool PhantomSettling { get; private set; }
     public string? Error { get; private set; }
     public string? Warning { get; private set; }
+    /// <summary>The unit's audio card has no microphone input; the card then offers the manual section.</summary>
+    public bool CardProfileProblem { get; private set; }
     public ObservableCollection<AudioDeviceItem> Sources { get; } = [];
     public AudioDeviceItem? Source { get; set; }
     public string ChannelName { get; set; } = "";
@@ -196,6 +200,7 @@ public sealed class WaveInterfaceViewModel(DaemonClient client, MainViewModel ma
             Connected = value["connected"]?.GetValue<bool>() ?? false;
             _enabled = value["enabled"]?.GetValue<bool>() ?? false;
             Warning = value["warning"]?.GetValue<string>();
+            CardProfileProblem = value["cardProfile"]?["problem"] is JsonValue problem && problem.TryGetValue(out string? text) && text.Length > 0;
             JsonNode? capabilities = value["capabilities"];
             HasGain = capabilities?["gain"]?.GetValue<bool>() ?? false;
             HasMute = capabilities?["mute"]?.GetValue<bool>() ?? false;
@@ -203,6 +208,7 @@ public sealed class WaveInterfaceViewModel(DaemonClient client, MainViewModel ma
             HasLowCut = capabilities?["lowCut"]?.GetValue<bool>() ?? false;
             HasClipGuard = capabilities?["clipGuard"]?.GetValue<bool>() ?? false;
             HasSecondInput = (capabilities?["xlrInputs"]?.GetValue<int>() ?? 1) > 1;
+            XlrJacks = capabilities?["xlrJacks"]?.GetValue<bool>() ?? true;
             GainMaxDb = capabilities?["gainMaxDb"]?.GetValue<int>() ?? 80;
             JsonNode? state = value["state"];
             if (!SliderSync.RecentlyTouched($"wave:{Id}:gain")) Gain = state?["gainDb"]?.GetValue<int>() ?? 0;

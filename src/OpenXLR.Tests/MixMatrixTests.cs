@@ -157,8 +157,12 @@ public sealed class MixMatrixTests
         Assert.Contains(nameof(MatrixRowViewModel.Readout), raised);
         Assert.Equal("31 dB", xlr1.Readout);
 
-        // The volume while its fader moves, following it, then the gain again.
+        // The volume while its fader moves, following it, then the gain again
+        // once the hold after the fader stops has run out.
+        var hold = new ManualHold();
+        xlr1.Channel.StartReadoutHold = hold.Start;
         xlr1.VolumeAdjusting = true;
+        Assert.True(xlr1.Channel.VolumeAdjusting);
         Assert.Equal("70%", xlr1.Readout);
         Assert.Equal(Localizer.Format("ChannelVolumeName", "XLR 1"), xlr1.ReadoutName);
         raised.Clear();
@@ -166,6 +170,9 @@ public sealed class MixMatrixTests
         Assert.Contains(nameof(MatrixRowViewModel.Readout), raised);
         Assert.Equal("50%", xlr1.Readout);
         xlr1.VolumeAdjusting = false;
+        Assert.Equal("50%", xlr1.Readout);
+        Assert.Equal(ChannelViewModel.VolumeReadoutHold, Assert.Single(hold.Handles).After);
+        hold.Handles[0].Elapse();
         Assert.Equal("31 dB", xlr1.Readout);
 
         // Rows without the interface's gain have no readout.
@@ -174,6 +181,277 @@ public sealed class MixMatrixTests
         model.RefreshBindings();
         Assert.False(xlr1.ShowsReadout);
         Assert.False(xlr1.Tall);
+    }
+
+    [Fact]
+    public void ARowWithoutAReadoutShowsItsVolumeOverTheFaderWhileItMovesAndASecondAfter()
+    {
+        var model = new MainViewModel(new DaemonClient());
+        string State(string game) => $$"""
+            {"channels":[{"id":"xlr1","name":"XLR 1","hardware":true,"volume":0.7},{"id":"game","name":"Game","volume":{{game}}}],
+             "mixes":[{"id":"monitor","name":"Monitor A"}]}
+            """;
+        ApplyMixer.Invoke(model, [JsonNode.Parse(State("0.72"))]);
+        model.RefreshBindings();
+        using var matrix = new MixMatrixViewModel(model);
+        MatrixRowViewModel game = matrix.Rows.Single(r => r.Channel.Id == "game");
+        MatrixRowViewModel xlr1 = matrix.Rows.Single(r => r.Channel.Id == "xlr1");
+        var raised = new List<string?>();
+        game.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        var hold = new ManualHold();
+        game.Channel.StartReadoutHold = hold.Start;
+        xlr1.Channel.StartReadoutHold = hold.Start;
+
+        // An application row has no readout, and nothing over its fader at rest.
+        Assert.False(game.ShowsReadout);
+        Assert.False(game.Tall);
+        Assert.False(game.ShowsVolumeChip);
+
+        // The volume over the fader while it moves, following it, and the row
+        // as tall as it was: the value is drawn over the head.
+        game.VolumeAdjusting = true;
+        Assert.True(game.ShowsVolumeChip);
+        Assert.Contains(nameof(MatrixRowViewModel.ShowsVolumeChip), raised);
+        Assert.Equal("72%", game.Channel.VolumeText);
+        Assert.False(game.Tall);
+        Assert.False(game.ShowsReadout);
+        ApplyMixer.Invoke(model, [JsonNode.Parse(State("0.4"))]);
+        Assert.Equal("40%", game.Channel.VolumeText);
+
+        // It stays for the hold after the fader stops, then goes.
+        game.VolumeAdjusting = false;
+        Assert.True(game.ShowsVolumeChip);
+        Assert.Equal(ChannelViewModel.VolumeReadoutHold, Assert.Single(hold.Handles).After);
+        raised.Clear();
+        hold.Handles[0].Elapse();
+        Assert.False(game.ShowsVolumeChip);
+        Assert.Contains(nameof(MatrixRowViewModel.ShowsVolumeChip), raised);
+        Assert.False(game.Tall);
+
+        // XLR 1 shows its volume in the readout it already has, in place of
+        // the gain, and nothing over its fader; the gain comes back after the hold.
+        Assert.True(xlr1.ShowsReadout);
+        xlr1.VolumeAdjusting = true;
+        Assert.False(xlr1.ShowsVolumeChip);
+        Assert.Equal("70%", xlr1.Readout);
+        xlr1.VolumeAdjusting = false;
+        Assert.Equal("70%", xlr1.Readout);
+        hold.Handles[^1].Elapse();
+        Assert.Equal(model.GainText, xlr1.Readout);
+
+        // Bound to another source, XLR 1 loses its readout and its volume shows over the fader.
+        ApplyMixer.Invoke(model, [JsonNode.Parse("""
+            {"channels":[{"id":"xlr1","name":"XLR 1","hardware":true,"volume":0.7,"binding":{"kind":"source","source":"alsa_input.webcam"}},{"id":"game","name":"Game","volume":0.4}],
+             "mixes":[{"id":"monitor","name":"Monitor A"}]}
+            """)]);
+        model.RefreshBindings();
+        Assert.False(xlr1.ShowsReadout);
+        xlr1.VolumeAdjusting = true;
+        Assert.True(xlr1.ShowsVolumeChip);
+        Assert.False(xlr1.Tall);
+        xlr1.VolumeAdjusting = false;
+        hold.Handles[^1].Elapse();
+        Assert.False(xlr1.ShowsVolumeChip);
+
+        // A skin that leaves the gain part out draws no volume fader, so nothing over it.
+        matrix.Configure(SkinMatrixOptions.Default with
+        {
+            RowHead = new SkinMatrixPartOptions(["identity", "meter", "gain"], ["gain"], SkinLabelStyle.Text),
+        });
+        game = matrix.Rows.Single(r => r.Channel.Id == "game");
+        Assert.DoesNotContain(SkinStripParts.Gain, game.Spec.Parts);
+        game.VolumeAdjusting = true;
+        Assert.True(game.Channel.ShowsVolumeReadout);
+        Assert.False(game.ShowsVolumeChip);
+        game.VolumeAdjusting = false;
+    }
+
+    [Fact]
+    public void TheDrySwitchStandsBeforeTheMaximizersChipWhileTheMaximizerIsOn()
+    {
+        var model = new MainViewModel(new DaemonClient());
+        string State(string section, int amount) => $$"""
+            {"channels":[{"id":"xlr1","name":"XLR 1"}],
+             "mixes":[{"id":"monitor","name":"Monitor A","kind":"monitor","monitorDry":false{{section}},"maximizer":{{amount}}},
+                      {"id":"auxout","name":"Aux","kind":"auxPort","hardwareSection":36,"maximizer":{{amount}}}]}
+            """;
+        ApplyMixer.Invoke(model, [JsonNode.Parse(State(",\"hardwareSection\":0", 0))]);
+        using var matrix = new MixMatrixViewModel(model);
+        MatrixColumnViewModel monitor = matrix.Columns.Single(c => c.Mix.Id == "monitor");
+        MatrixColumnViewModel aux = matrix.Columns.Single(c => c.Mix.Id == "auxout");
+        var raised = new List<string?>();
+        monitor.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        // Off: the chip first, the dry switch at the edge.
+        Assert.True(monitor.Mix.ShowMaximizer);
+        Assert.False(monitor.DryLeadsMaximizer);
+        Assert.True(monitor.DryTrailsMaximizer);
+
+        // On: the dry switch moves before the chip.
+        ApplyMixer.Invoke(model, [JsonNode.Parse(State(",\"hardwareSection\":0", 26))]);
+        Assert.True(monitor.DryLeadsMaximizer);
+        Assert.False(monitor.DryTrailsMaximizer);
+        Assert.Contains(nameof(MatrixColumnViewModel.DryLeadsMaximizer), raised);
+        Assert.Equal("26%", monitor.Mix.MaximizerText);
+
+        // A mix the computer builds keeps its amount but shows no chip, so the switch stays put.
+        ApplyMixer.Invoke(model, [JsonNode.Parse(State("", 26))]);
+        Assert.False(monitor.DryLeadsMaximizer);
+        Assert.True(monitor.DryTrailsMaximizer);
+
+        // A mix with no dry switch has neither.
+        Assert.False(aux.DryLeadsMaximizer);
+        Assert.False(aux.DryTrailsMaximizer);
+    }
+
+    [Fact]
+    public void LineInsRawCaptureIsItsProcessingPartWhereTheUnitTakesIt()
+    {
+        var model = new MainViewModel(new DaemonClient());
+        model.CapLineInput = true;
+        ApplyMixer.Invoke(model, [JsonNode.Parse("""
+            {"channels":[{"id":"line","name":"Line In","hardware":true},{"id":"aux","name":"Aux In","hardware":true}],
+             "mixes":[{"id":"monitor","name":"Monitor A","kind":"monitor"}]}
+            """)]);
+        using var matrix = new MixMatrixViewModel(model);
+        MatrixRowViewModel line = matrix.Rows.Single(r => r.Channel.Id == "line");
+        Assert.Equal(InputStripKind.LineIn, line.Kind);
+        var raised = new List<string?>();
+        line.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        // A unit without raw capture on Line In: no part.
+        Assert.False(line.ShowsProcessing);
+        Assert.False(line.ShowsLineInRawButton);
+
+        // With it: the switch itself, never the Mic button, and never on Aux In.
+        typeof(MainViewModel).GetProperty(nameof(MainViewModel.CapLineInRawCapture))!.SetValue(model, true);
+        Assert.True(line.ShowsProcessing);
+        Assert.True(line.ShowsLineInRawButton);
+        Assert.False(line.ShowsSwitchesButton);
+        Assert.False(line.ShowsOwnClockButton);
+        Assert.Contains(nameof(MatrixRowViewModel.ShowsLineInRawButton), raised);
+        // It stands in the name column, not among the source controls.
+        Assert.DoesNotContain(SkinMatrixParts.Processing, line.Spec.Parts);
+        Assert.False(matrix.Rows.Single(r => r.Channel.Id == "aux").ShowsProcessing);
+
+        // A skin that hides the part leaves it out.
+        matrix.Configure(SkinMatrixOptions.Default with
+        {
+            RowHead = new SkinMatrixPartOptions(SkinMatrixParts.RowHead, [SkinMatrixParts.Processing], SkinLabelStyle.Text),
+        });
+        Assert.False(matrix.Rows.Single(r => r.Channel.Id == "line").ShowsLineInRawButton);
+    }
+
+    [Fact]
+    public void AMonitorMixsChipIsItsDrySwitchAndShowsTheVolumeWhileTheMasterMoves()
+    {
+        var model = new MainViewModel(new DaemonClient());
+        string State(string dry, string volume = "0.8") => $$"""
+            {"channels":[{"id":"xlr1","name":"XLR 1"}],
+             "mixes":[{"id":"monitor","name":"Monitor A","kind":"monitor","volume":{{volume}},"monitorDry":{{dry}}},
+                      {"id":"stream","name":"Stream","kind":"virtualMic"}]}
+            """;
+        ApplyMixer.Invoke(model, [JsonNode.Parse(State("false"))]);
+        using var matrix = new MixMatrixViewModel(model);
+        MatrixColumnViewModel monitor = matrix.Columns.Single(c => c.Mix.Id == "monitor");
+        MatrixColumnViewModel stream = matrix.Columns.Single(c => c.Mix.Id == "stream");
+        var hold = new ManualHold();
+        monitor.StartVolumeHold = hold.Start;
+
+        // Always shown on the monitor mix, off, reading Dry; never on the virtual microphone.
+        Assert.True(monitor.ShowsDryChip);
+        Assert.False(monitor.Mix.MonitorDry);
+        Assert.Equal(Localizer.Text("MonitorDry"), monitor.DryChipText);
+        Assert.Equal(Localizer.Format("MonitorDryName", "Monitor A"), monitor.DryName);
+        Assert.False(stream.ShowsDryChip);
+        Assert.False(stream.Mix.HasMonitorDry);
+
+        // The daemon's state turns it on.
+        ApplyMixer.Invoke(model, [JsonNode.Parse(State("true"))]);
+        Assert.True(monitor.Mix.MonitorDry);
+
+        // While the master moves the same chip reads the volume, and the
+        // volume-only chip stays hidden on this mix.
+        var raised = new List<string?>();
+        monitor.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        monitor.VolumeAdjusting = true;
+        Assert.True(monitor.ShowsVolumeChip);
+        Assert.False(monitor.ShowsVolumeOnlyChip);
+        Assert.Equal("80%", monitor.DryChipText);
+        Assert.Contains(nameof(MatrixColumnViewModel.DryChipText), raised);
+        // The daemon's state, not the fader, so no slider hold leaks into other tests.
+        ApplyMixer.Invoke(model, [JsonNode.Parse(State("true", "0.5"))]);
+        Assert.Equal("50%", monitor.DryChipText);
+        monitor.VolumeAdjusting = false;
+        hold.Handles[^1].Elapse();
+        Assert.Equal(Localizer.Text("MonitorDry"), monitor.DryChipText);
+
+        // The virtual microphone keeps the volume-only chip.
+        stream.StartVolumeHold = hold.Start;
+        stream.VolumeAdjusting = true;
+        Assert.True(stream.ShowsVolumeOnlyChip);
+        stream.VolumeAdjusting = false;
+    }
+
+    [Fact]
+    public void AMixShowsItsVolumeOppositeItsNameWhileItsMasterMovesAndASecondAfter()
+    {
+        var model = new MainViewModel(new DaemonClient());
+        string State(string volume) => $$"""
+            {"channels":[{"id":"game","name":"Game"}],
+             "mixes":[{"id":"monitor","name":"Monitor A","volume":{{volume}}},{"id":"stream","name":"Stream"}]}
+            """;
+        ApplyMixer.Invoke(model, [JsonNode.Parse(State("0.8"))]);
+        using var matrix = new MixMatrixViewModel(model);
+        MatrixColumnViewModel monitor = matrix.Columns.Single(c => c.Mix.Id == "monitor");
+        MatrixColumnViewModel stream = matrix.Columns.Single(c => c.Mix.Id == "stream");
+        var raised = new List<string?>();
+        monitor.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        var hold = new ManualHold();
+        monitor.StartVolumeHold = hold.Start;
+
+        // Nothing at rest.
+        Assert.False(monitor.ShowsVolumeChip);
+
+        // The volume while the master moves, following it, and only on the mix being moved.
+        monitor.VolumeAdjusting = true;
+        Assert.True(monitor.ShowsVolumeChip);
+        Assert.False(stream.ShowsVolumeChip);
+        Assert.Contains(nameof(MatrixColumnViewModel.ShowsVolumeChip), raised);
+        Assert.Equal("80%", monitor.Mix.VolumeText);
+        ApplyMixer.Invoke(model, [JsonNode.Parse(State("0.45"))]);
+        Assert.Equal("45%", monitor.Mix.VolumeText);
+
+        // It stays for the hold after the fader stops, then goes.
+        monitor.VolumeAdjusting = false;
+        Assert.True(monitor.ShowsVolumeChip);
+        Assert.Equal(ChannelViewModel.VolumeReadoutHold, Assert.Single(hold.Handles).After);
+        raised.Clear();
+        hold.Handles[0].Elapse();
+        Assert.False(monitor.ShowsVolumeChip);
+        Assert.Contains(nameof(MatrixColumnViewModel.ShowsVolumeChip), raised);
+
+        // Moving again inside the hold cancels it: its late callback leaves the chip up.
+        monitor.VolumeAdjusting = true;
+        monitor.VolumeAdjusting = false;
+        monitor.VolumeAdjusting = true;
+        Assert.True(hold.Handles[^1].Disposed);
+        hold.Handles[^1].Elapse();
+        Assert.True(monitor.ShowsVolumeChip);
+        monitor.VolumeAdjusting = false;
+        hold.Handles[^1].Elapse();
+        Assert.False(monitor.ShowsVolumeChip);
+
+        // A skin whose column heads draw no master has no fader to follow.
+        matrix.Configure(SkinMatrixOptions.Default with
+        {
+            ColumnHead = new SkinMatrixPartOptions(["identity", "mute", "outputs"], [], SkinLabelStyle.Text),
+        });
+        monitor = matrix.Columns.Single(c => c.Mix.Id == "monitor");
+        monitor.StartVolumeHold = hold.Start;
+        monitor.VolumeAdjusting = true;
+        Assert.False(monitor.ShowsVolumeChip);
+        monitor.VolumeAdjusting = false;
     }
 
     [Fact]
@@ -609,6 +887,49 @@ public sealed class MixMatrixTests
     }
 
     [Fact]
+    public async Task ARowsProcessingCarriesItsNoiseRemovalAndLightsWhileItRuns()
+    {
+        await using var client = new DaemonClient("ws://127.0.0.1:1/ws");
+        var model = new MainViewModel(client);
+        static string Cam(bool? enabled) => "{\"id\":\"cam\",\"name\":\"Camera\",\"captureSource\":\"cam\""
+            + (enabled is bool on
+                ? ",\"noise\":{\"enabled\":" + (on ? "true" : "false")
+                  + ",\"engine\":\"rnnoise\",\"strength\":100,\"engines\":[\"rnnoise\"],\"available\":true}"
+                : "")
+            + "}";
+        string xlr1 = InputBindingModelTests.Xlr("xlr1", 0, InputBindingModelTests.Input(1));
+        ApplyState(model, State($"{xlr1},{Cam(null)}"));
+        using var matrix = new MixMatrixViewModel(model);
+        MatrixRowViewModel Row(string id) => matrix.Rows.Single(r => r.Channel.Id == id);
+
+        // A capture input with no interface behind it has nothing to switch until the daemon reports noise removal for it.
+        Assert.False(Row("cam").ShowsProcessing);
+        Assert.False(Row("cam").ShowsNoise);
+        var raised = new List<string?>();
+        Row("cam").PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        ApplyState(model, State($"{xlr1},{Cam(false)}"));
+        Assert.True(Row("cam").ShowsNoise);
+        Assert.True(Row("cam").ShowsProcessing);
+        Assert.Contains(nameof(MatrixRowViewModel.ShowsProcessing), raised);
+        Assert.False(Row("cam").ProcessingOn);
+
+        // Lit while it runs, said as it changes, whether the report or the switch turns it on.
+        raised.Clear();
+        ApplyState(model, State($"{xlr1},{Cam(true)}"));
+        Assert.True(Row("cam").ProcessingOn);
+        Assert.Contains(nameof(MatrixRowViewModel.ProcessingOn), raised);
+        raised.Clear();
+        Row("cam").Channel.Noise!.Enabled = false;
+        Assert.False(Row("cam").ProcessingOn);
+        Assert.Contains(nameof(MatrixRowViewModel.ProcessingOn), raised);
+
+        // A daemon that stops reporting it takes the part away again.
+        ApplyState(model, State($"{xlr1},{Cam(null)}"));
+        Assert.False(Row("cam").ShowsNoise);
+        Assert.False(Row("cam").ShowsProcessing);
+    }
+
+    [Fact]
     public async Task AWriteThroughACellIsTheSendsOwnAndTheMatrixSendsNoCommand()
     {
         var commands = new ConcurrentQueue<string>();
@@ -617,8 +938,7 @@ public sealed class MixMatrixTests
             while (!stop.IsCancellationRequested)
             {
                 JsonNode command = await SocketTestServer.Receive(socket, stop);
-                if (command["cmd"]?.GetValue<string>() != "auth")
-                    commands.Enqueue($"{command["cmd"]}:{command["channel"]}:{command["mix"]}");
+                commands.Enqueue($"{command["cmd"]}:{command["channel"]}:{command["mix"]}");
                 if (command["requestId"] is { } requestId)
                     await SocketTestServer.Send(socket, new { type = "commandResult", requestId = requestId.GetValue<string>() }, stop);
             }

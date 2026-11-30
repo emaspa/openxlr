@@ -14,6 +14,7 @@ public sealed class WirePlumberRuleTests
     private const string Dock = "50-xlr-dock-capture-hold.conf";
     private const string Mk1 = "52-openxlr-mk1-capture-hold.conf";
     private const string Wave3 = "53-openxlr-wave3-capture-hold.conf";
+    private const string Mk2Playback = "55-openxlr-wave3-mk2-playback.conf";
     private const string OwnedState = "54-openxlr-owned-state.lua";
 
     // Node names as udev and the ALSA monitor build them: the product string
@@ -27,6 +28,11 @@ public sealed class WirePlumberRuleTests
         { "alsa_input.usb-Elgato_Systems_Elgato_Wave_3_A011A53710KH3Y-00.mono-fallback", Wave3 },
         { "alsa_input.usb-Elgato_Systems_Elgato_Wave_3_A011A53710KH3Y-00.pro-input-0", Wave3 },
         { "alsa_output.usb-Elgato_Systems_Elgato_Wave_3_A011A53710KH3Y-00.analog-stereo", null },
+        { "alsa_input.usb-Elgato_Elgato_Wave_3_MK.2_AD0JH55014KSN3-00.analog-stereo", Wave3 },
+        { "alsa_input.usb-Elgato_Elgato_Wave_3_MK.2_AD0JH55014KSN3-00.pro-input-0", Wave3 },
+        { "alsa_output.usb-Elgato_Elgato_Wave_3_MK.2_AD0JH55014KSN3-00.analog-stereo", null },
+        // A dot in the model name is literal, not any character.
+        { "alsa_input.usb-Elgato_Elgato_Wave_3_MKx2_AD0JH55014KSN3-00.analog-stereo", null },
         { "alsa_input.usb-Elgato_Systems_Elgato_Wave_1_A011A53710KH3Y-00.mono-fallback", null },
         { "alsa_input.usb-Elgato_Elgato_Wave_XLR_Pro_0123456789-00.pro-input-0", null },
         { "alsa_input.usb-Elgato_Elgato_Wave_XLR_Pro_0123456789-00.multichannel-input", null },
@@ -41,6 +47,26 @@ public sealed class WirePlumberRuleTests
     }
 
     [Theory]
+    [InlineData("alsa_output.usb-Elgato_Elgato_Wave_3_MK.2_AD0JH55014KSN3-00.analog-stereo", true)]
+    [InlineData("alsa_output.usb-Elgato_Elgato_Wave_3_MK.2_AD0JH55014KSN3-00.pro-output-0", true)]
+    [InlineData("alsa_input.usb-Elgato_Elgato_Wave_3_MK.2_AD0JH55014KSN3-00.analog-stereo", false)]
+    [InlineData("alsa_output.usb-Elgato_Systems_Elgato_Wave_3_A011A53710KH3Y-00.analog-stereo", false)]
+    [InlineData("alsa_output.usb-Elgato_Elgato_Wave_XLR_MK.2_0123456789-00.analog-stereo", false)]
+    [InlineData("alsa_output.usb-Elgato_Elgato_Wave_XLR_Pro_0123456789-00.pro-output-0", false)]
+    public void TheMk2PlaybackRuleMatchesOnlyTheWave3Mk2Outputs(string node, bool matches)
+        => Assert.Equal(matches, NodePattern(Mk2Playback).IsMatch(node));
+
+    [Fact]
+    public void TheMk2PlaybackRuleAsksForTheUnitsFloatFormat()
+    {
+        string text = File.ReadAllText(Path.Combine(Root(), "packaging", Mk2Playback));
+        // FLOAT_LE comes with three channels only on this unit: FL FR FC.
+        Assert.Contains("audio.format = \"F32LE\"", text);
+        Assert.Contains("audio.channels = 3", text);
+        Assert.Contains("audio.position = \"FL,FR,FC\"", text);
+    }
+
+    [Theory]
     [InlineData(Dock)]
     [InlineData(Mk1)]
     [InlineData(Wave3)]
@@ -52,12 +78,53 @@ public sealed class WirePlumberRuleTests
         Assert.Contains("node.always-process = true", text);
     }
 
+    // WirePlumber's own priority.driver for a USB capture node off pro-audio
+    // is 2100, or 2109 on an analog- profile: what a capture card or a webcam
+    // gets too. A pro-audio input, the Wave XLR Pro's among them, gets 2600.
+    private const int UsbInputDefaultMax = 2109;
+    private const int ProAudioInput = 2600;
+
+    [Theory]
+    [InlineData(Dock)]
+    [InlineData(Mk1)]
+    [InlineData(Wave3)]
+    public void CaptureHoldRulesHandTheClockToTheUnitOffProAudio(string file)
+    {
+        string text = File.ReadAllText(Path.Combine(Root(), "packaging", file));
+        MatchCollection priorities = Regex.Matches(text, @"priority\.driver = (\d+)");
+        int priority = Assert.Single(priorities.Select(m => int.Parse(m.Groups[1].Value)).Distinct());
+        Assert.Equal(2200, priority);
+        Assert.InRange(priority, UsbInputDefaultMax + 1, ProAudioInput - 1);
+        // Only the capture node is lifted, and only off pro-audio, where the
+        // unit has 2600 already and a lower number would hand the clock away.
+        string block = PriorityBlock(text);
+        MatchCollection matches = Regex.Matches(block, @"\{ node\.name = ""~([^""]+)"", device\.profile\.name = ""!~\^pro-\.\*"" \}");
+        Assert.NotEmpty(matches);
+        Assert.All(matches, m => Assert.StartsWith(@"alsa_input\\.", m.Groups[1].Value));
+        Assert.Equal(matches.Count, Regex.Matches(block, @"node\.name").Count);
+        Assert.DoesNotContain("priority.session =", text);
+        // The clock rule names the same devices as the hold rule above it.
+        Assert.Equal(
+            [.. Regex.Matches(text[..text.IndexOf(block, StringComparison.Ordinal)], @"node\.name = ""(~[^""]+)""").Select(m => m.Groups[1].Value)],
+            matches.Select(m => "~" + m.Groups[1].Value));
+    }
+
+    private static string PriorityBlock(string text)
+    {
+        int at = Regex.Match(text, @"priority\.driver = \d").Index;
+        Assert.True(at > 0);
+        int start = text.LastIndexOf("matches = [", at, StringComparison.Ordinal);
+        Assert.True(start > 0);
+        return text[start..at];
+    }
+
     [Fact]
     public void EveryRuleIsInstalledEverywhere()
     {
         string root = Root();
         string[] rules = [.. Directory.GetFiles(Path.Combine(root, "packaging"), "5*.conf").Select(path => Path.GetFileName(path)).Order()];
         Assert.Contains(Wave3, rules);
+        Assert.Contains(Mk2Playback, rules);
         Assert.Equal(rules, OpenXLR.UI.FlatpakSetup.Rules.Order());
         string debian = File.ReadAllText(Path.Combine(root, "debian", "rules"));
         string spec = File.ReadAllText(Path.Combine(root, "packaging", "rpm", "openxlr.spec"));
@@ -143,13 +210,16 @@ public sealed class WirePlumberRuleTests
         Assert.DoesNotContain(OwnedState, OpenXLR.UI.FlatpakSetup.Rules);
     }
 
-    /// <summary>The rule's node.name regex, unescaped from its SPA JSON string.</summary>
+    /// <summary>
+    /// The rule's node.name regexes, unescaped from their SPA JSON strings
+    /// and joined: a node matches the rule when it matches any of them.
+    /// </summary>
     private static Regex NodePattern(string file)
     {
         string text = File.ReadAllText(Path.Combine(Root(), "packaging", file));
-        Match match = Regex.Match(text, "node\\.name = \"~((?:[^\"\\\\]|\\\\.)*)\"");
-        Assert.True(match.Success, $"{file} has no node.name regex");
-        return new Regex(Regex.Replace(match.Groups[1].Value, @"\\(.)", "$1"));
+        MatchCollection matches = Regex.Matches(text, "node\\.name = \"~((?:[^\"\\\\]|\\\\.)*)\"");
+        Assert.True(matches.Count > 0, $"{file} has no node.name regex");
+        return new Regex(string.Join('|', matches.Select(m => "(?:" + Regex.Replace(m.Groups[1].Value, @"\\(.)", "$1") + ")")));
     }
 
     private static string Root()

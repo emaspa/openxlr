@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.VisualTree;
 using OpenXLR.UI;
 using OpenXLR.UI.Layout;
@@ -80,7 +81,7 @@ internal static partial class SkinLayoutWindowTests
             Assert.Same(grid, Card("HeadphonesTile").Parent);
             Assert.Same(desk, Card("ApplicationsTile").Parent);
             // Every action in the row, in the skin's order, and no overflow menu.
-            Assert.Equal(["ProfilesButton", "FlowButton", "ArrangeButton", "RestartDaemonButton", "HeaderVersion", "AboutButton", "HeaderOverflow"],
+            Assert.Equal(["ProfilesButton", "HistoryButtons", "FlowButton", "ArrangeButton", "RestartDaemonButton", "HeaderVersion", "AboutButton", "HeaderOverflow"],
                 window.FindControl<WrapPanel>("HeaderActions")!.Children.Select(c => c.Name));
             Assert.Empty(window.FindControl<StackPanel>("HeaderOverflowItems")!.Children);
             Assert.False(window.FindControl<DropDownButton>("HeaderOverflow")!.IsVisible);
@@ -107,7 +108,16 @@ internal static partial class SkinLayoutWindowTests
                 LayoutIconBlock icon = RowHead(window, id).GetVisualDescendants().OfType<LayoutIconBlock>().Single();
                 Assert.True(icon.IsEffectivelyVisible, id);
                 Assert.Equal(id != "music", icon.DrawsPath);
-                Assert.True(icon.Bounds.Width > 8 && icon.Bounds.Height > 8, id);
+                Assert.True(icon.Bounds.Height > 8, id);
+                if (icon.DrawsPath)
+                    Assert.True(icon.Bounds.Width > 8, id);
+                else
+                {
+                    // A text icon can be narrower than a vector. Require a real glyph and room for it.
+                    var run = Assert.Single(Assert.Single(icon.TextLayout.TextLines).TextRuns.OfType<ShapedTextRun>());
+                    Assert.NotEqual(0, (int)Assert.Single(run.GlyphRun.GlyphInfos).GlyphIndex);
+                    Assert.True(icon.TextLayout.Width > 0 && icon.Bounds.Width >= icon.TextLayout.Width, id);
+                }
             }
             Assert.Equal("♫", RowHead(window, "music").GetVisualDescendants().OfType<LayoutIconBlock>().Single().Text);
             Assert.Equal("camera", RowHead(window, "cam").GetVisualDescendants().OfType<LayoutIconBlock>().Single().Shown);
@@ -133,7 +143,48 @@ internal static partial class SkinLayoutWindowTests
                     Capture(window, enlarged ? $"skin-broadcast-touch-{width}" : $"skin-broadcast-{width}");
                 }
             }
-            SkinService.ApplyControlSizing(false);
+            int previousTextSize = SkinService.TextSizePercent;
+            try
+            {
+                SkinService.ApplyTextSize(120);
+                foreach (bool enlarged in new[] { false, true })
+                {
+                    SkinService.ApplyControlSizing(enlarged);
+                    Layout(window, 640, 1400);
+                    CheckBroadcastAt(window, model, $"120% text, {(enlarged ? "touch" : "standard")}");
+                    // The name column grows with the text, so the short names that
+                    // fit at Normal, such as Line In, still show whole.
+                    string[] shortNames = ["Aux In", "Line In", "Game", "Music", "Browser", "System", "Voice Chat", "SFX"];
+                    TextBlock[] names = [.. window.GetVisualDescendants().OfType<Border>()
+                        .Where(b => b.Name == "MatrixRowName" && b.IsEffectivelyVisible)
+                        .SelectMany(b => b.GetVisualDescendants().OfType<TextBlock>())
+                        .Where(t => t.IsEffectivelyVisible && t.Classes.Contains("strip") && shortNames.Contains(t.Text))];
+                    Assert.NotEmpty(names);
+                    MainWindowLabelTests.CheckWhole(names, $"Broadcast row names at 120% text, {(enlarged ? "touch" : "standard")}");
+                }
+            }
+            finally
+            {
+                SkinService.ApplyTextSize(previousTextSize);
+                SkinService.ApplyControlSizing(false);
+            }
+            try
+            {
+                foreach (int percent in new[] { 80, 90, 100, 110, 120 })
+                    foreach (bool enlarged in new[] { false, true })
+                    {
+                        SkinService.ApplyTextSize(percent);
+                        SkinService.ApplyControlSizing(enlarged);
+                        CheckVolumeChip(window, matrix, $"{percent}% text, {(enlarged ? "touch" : "standard")}");
+                        CheckMasterChip(window, matrix, $"{percent}% text, {(enlarged ? "touch" : "standard")}");
+                        CheckDryChip(window, matrix, $"{percent}% text, {(enlarged ? "touch" : "standard")}");
+                    }
+            }
+            finally
+            {
+                SkinService.ApplyTextSize(previousTextSize);
+                SkinService.ApplyControlSizing(false);
+            }
             CheckProcessing(window, model, "broadcast");
 
             // XLR 1 bound to a webcam: the daemon names it Mic 1, its row keeps
@@ -670,7 +721,13 @@ internal static partial class SkinLayoutWindowTests
         double cellWidth = (double)window.FindResource("Ox.Matrix.CellWidth")!;
         double rowHeight = (double)window.FindResource("Ox.Matrix.RowHeight")!;
         double nameWidth = (double)window.FindResource("Ox.Matrix.NameWidth")!;
+        double maximum = (double)window.FindResource("Ox.Matrix.CellMaxWidth")!;
         Border[] heads = [.. view.GetVisualDescendants().OfType<Border>().Where(b => b.Name == "MatrixColumn" && b.IsEffectivelyVisible)];
+        if (maximum > cellWidth && heads.Length > 0)
+        {
+            Assert.InRange(heads[0].Bounds.Width, cellWidth - .5, maximum + .5);
+            cellWidth = heads[0].Bounds.Width;
+        }
         Assert.Equal(matrix.Columns.Select(c => c.Mix), heads.Select(h => ((MatrixColumnViewModel)h.DataContext!).Mix));
         StackPanel[] rows = [.. view.GetVisualDescendants().OfType<StackPanel>().Where(p => p.Name == "MatrixRow" && p.IsEffectivelyVisible)];
         Assert.Equal(matrix.Rows.Select(r => r.Channel), rows.Select(r => ((MatrixRowViewModel)r.DataContext!).Channel));
@@ -687,7 +744,10 @@ internal static partial class SkinLayoutWindowTests
             var model = (MatrixRowViewModel)row.DataContext!;
             Border head = row.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "MatrixRowHead");
             // The name and source columns, inside the tile's own border where the skin draws one.
-            Assert.Equal(nameWidth + cellWidth + head.BorderThickness.Left + head.BorderThickness.Right, head.Bounds.Width, 0.5);
+            double scale = window.RenderScaling;
+            double border = (Math.Round(head.BorderThickness.Left * scale)
+                + Math.Round(head.BorderThickness.Right * scale)) / scale;
+            Assert.Equal(nameWidth + cellWidth + border, head.Bounds.Width, 0.5);
             // A head that stacks a gain over the volume, or the EQ over the chain,
             // takes what the two need, never less than the row height; every
             // other head is the row height.
@@ -766,8 +826,11 @@ internal static partial class SkinLayoutWindowTests
             foreach (Slider fader in faders)
             {
                 Assert.Equal(0, fader.TranslatePoint(default, levels)!.Value.X, 0.5);
-                Assert.True(fader.Bounds.Width >= levels.Bounds.Width * 0.6,
-                    $"{model.Channel.Id}: a fader {fader.Bounds.Width:0.#} wide in {levels.Bounds.Width:0.#} {where}");
+                Grid line = Assert.IsType<Grid>(fader.Parent!.Parent);
+                // The gap belongs to neither control when comparing their shares.
+                double usable = line.Bounds.Width - line.ColumnSpacing * (line.ColumnDefinitions.Count - 1);
+                Assert.True(fader.Bounds.Width >= usable * 0.6,
+                    $"{model.Channel.Id}: a fader {fader.Bounds.Width:0.#} wide in {usable:0.#} usable pixels {where}");
             }
         }
         MeterFader[] tracks = [.. levels.GetVisualDescendants().OfType<MeterFader>().Where(m => m.IsEffectivelyVisible)];
@@ -777,6 +840,215 @@ internal static partial class SkinLayoutWindowTests
     private static double RowHeightOf(Window window) => (double)window.FindResource("Ox.Matrix.RowHeight")!;
 
     /// <summary>A channel's row head in the matrix.</summary>
+    /// <summary>
+    /// A row head's volume while its fader moves and for the hold after: over
+    /// the fader, at the top centre of the source column, on rows without a
+    /// readout, an application's and a capture input's; in the readout, in
+    /// place of the gain or level, on XLR 1 and Aux In. Every head, name
+    /// column, source column and cell stays where and as large as it was.
+    /// </summary>
+    private static void CheckVolumeChip(Window window, MixMatrixViewModel matrix, string where)
+    {
+        Layout(window, 1040, 1400);
+        Rect[] Places() => [.. window.GetVisualDescendants().OfType<Border>()
+            .Where(b => b.Name is "MatrixRowHead" or "MatrixRowName" or "MatrixSource" or "MatrixCell" && b.IsEffectivelyVisible)
+            .Select(b => new Rect(b.TranslatePoint(default, window)!.Value, b.Bounds.Size))];
+        Rect[] before = Places();
+        foreach (string id in new[] { "music", "cam", "xlr1", "aux" })
+        {
+            MatrixRowViewModel row = matrix.Rows.Single(r => r.Channel.Id == id);
+            bool chipped = id is "music" or "cam";
+            string at = $"{id} {where}";
+            Border head = RowHead(window, id);
+            Border source = head.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "MatrixSource");
+            Border chip = head.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "MatrixVolumeOverFader");
+            TextBlock? readout = head.GetVisualDescendants().OfType<TextBlock>().SingleOrDefault(t => t.Name == "MatrixReadout" && t.IsEffectivelyVisible);
+            Assert.Equal(chipped, readout is null);
+            Slider volume = head.GetVisualDescendants().OfType<Slider>().Single(s => s.Name == "MatrixVolume");
+            string? rest = readout?.Text;
+            var hold = new ManualHold();
+            Func<TimeSpan, Action, IDisposable> timer = row.Channel.StartReadoutHold;
+            row.Channel.StartReadoutHold = hold.Start;
+            try
+            {
+                Assert.False(chip.IsEffectivelyVisible, at);
+                FaderInput.SetIsAdjusting(volume, true);
+                Layout(window, 1040, 1400);
+                Assert.Equal(chipped, chip.IsEffectivelyVisible);
+                if (chipped)
+                {
+                    TextBlock value = chip.GetVisualDescendants().OfType<TextBlock>().Single();
+                    Assert.Equal(row.Channel.VolumeText, value.Text);
+                    MainWindowLabelTests.CheckWhole([value], $"the volume over the fader, {at}");
+                    AssertInside(chip, source);
+                    AssertInside(chip, head);
+                    Assert.InRange(chip.TranslatePoint(new Point(chip.Bounds.Width / 2, 0), source)!.Value.X - source.Bounds.Width / 2, -1, 1);
+                    Assert.InRange(chip.TranslatePoint(default, source)!.Value.Y, 0, 1);
+                }
+                else Assert.Equal(row.Channel.VolumeText, readout!.Text);
+                Assert.True(before.SequenceEqual(Places()), $"the matrix moved while {at} showed its volume");
+                // The value stays for the hold after the fader stops, then the head is as it was.
+                FaderInput.SetIsAdjusting(volume, false);
+                Layout(window, 1040, 1400);
+                Assert.Equal(chipped, chip.IsEffectivelyVisible);
+                if (!chipped) Assert.Equal(row.Channel.VolumeText, readout!.Text);
+                Assert.Single(hold.Handles).Elapse();
+                Layout(window, 1040, 1400);
+                Assert.False(chip.IsEffectivelyVisible, at);
+                Assert.Equal(rest, readout?.Text);
+                Assert.True(before.SequenceEqual(Places()), $"the matrix moved after {at} showed its volume");
+            }
+            finally
+            {
+                row.Channel.StartReadoutHold = timer;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A column head's volume while its master moves and for the hold after:
+    /// whole, at the right end of the name line, opposite the name, inside the
+    /// head. Every head and cell stays where and as large as it was.
+    /// </summary>
+    private static void CheckMasterChip(Window window, MixMatrixViewModel matrix, string where)
+    {
+        Layout(window, 1040, 1400);
+        Rect[] Places() => [.. window.GetVisualDescendants().OfType<Border>()
+            .Where(b => b.Name is "MatrixColumn" or "MatrixRowHead" or "MatrixCell" && b.IsEffectivelyVisible)
+            .Select(b => new Rect(b.TranslatePoint(default, window)!.Value, b.Bounds.Size))];
+        Rect[] before = Places();
+        MatrixColumnViewModel column = matrix.Columns.Single(c => c.Mix.Id == "monitor");
+        string at = $"Monitor A {where}";
+        Border head = ColumnHead(window, "monitor");
+        Border chip = head.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "MatrixMasterChip");
+        Grid identity = (Grid)chip.Parent!;
+        TextBlock name = identity.Children.OfType<TextBlock>().Single(t => Grid.GetColumn(t) == 1);
+        Slider master = head.GetVisualDescendants().OfType<Slider>().Single(s => s.Name == "MatrixMaster");
+        var hold = new ManualHold();
+        Func<TimeSpan, Action, IDisposable> timer = column.StartVolumeHold;
+        column.StartVolumeHold = hold.Start;
+        try
+        {
+            Assert.False(chip.IsEffectivelyVisible, at);
+            FaderInput.SetIsAdjusting(master, true);
+            Layout(window, 1040, 1400);
+            Assert.True(chip.IsEffectivelyVisible, at);
+            TextBlock value = chip.GetVisualDescendants().OfType<TextBlock>().Single();
+            Assert.Equal(column.Mix.VolumeText, value.Text);
+            MainWindowLabelTests.CheckWhole([value], $"the volume opposite the name, {at}");
+            AssertInside(chip, head);
+            // Its right edge on the name line's, and centred on the name's line.
+            Assert.InRange(chip.TranslatePoint(new Point(chip.Bounds.Width, 0), identity)!.Value.X - identity.Bounds.Width, -1, 1);
+            double nameMiddle = name.TranslatePoint(new Point(0, name.Bounds.Height / 2), head)!.Value.Y;
+            double chipMiddle = chip.TranslatePoint(new Point(0, chip.Bounds.Height / 2), head)!.Value.Y;
+            Assert.InRange(chipMiddle - nameMiddle, -1, 1);
+            Assert.True(before.SequenceEqual(Places()), $"the matrix moved while {at} showed its volume");
+            // The value stays for the hold after the fader stops, then the head is as it was.
+            FaderInput.SetIsAdjusting(master, false);
+            Layout(window, 1040, 1400);
+            Assert.True(chip.IsEffectivelyVisible, at);
+            Assert.Single(hold.Handles).Elapse();
+            Layout(window, 1040, 1400);
+            Assert.False(chip.IsEffectivelyVisible, at);
+            Assert.True(before.SequenceEqual(Places()), $"the matrix moved after {at} showed its volume");
+        }
+        finally
+        {
+            column.StartVolumeHold = timer;
+        }
+    }
+
+    /// <summary>
+    /// A monitor mix's dry switch in its head, from a daemon that reports it:
+    /// always shown, whole and inside the head, grey while off and green
+    /// while on, the volume in its place while the master moves, and the
+    /// volume-only chip never shown beside it. The matrix keeps its places.
+    /// </summary>
+    private static void CheckDryChip(Window window, MixMatrixViewModel matrix, string where)
+    {
+        MatrixColumnViewModel column = matrix.Columns.Single(c => c.Mix.Id == "monitor");
+        string at = $"Monitor A's dry switch {where}";
+        void Report(bool? dry)
+        {
+            var node = new JsonObject { ["id"] = "monitor", ["name"] = column.Mix.Name, ["kind"] = "monitor", ["volume"] = column.Mix.Volume };
+            if (dry is bool on) node["monitorDry"] = on;
+            column.Mix.ApplyFromDaemon(node);
+        }
+        Report(false);
+        Layout(window, 1040, 1400);
+        Rect[] Places() => [.. window.GetVisualDescendants().OfType<Border>()
+            .Where(b => b.Name is "MatrixColumn" or "MatrixRowHead" or "MatrixCell" && b.IsEffectivelyVisible)
+            .Select(b => new Rect(b.TranslatePoint(default, window)!.Value, b.Bounds.Size))];
+        Rect[] before = Places();
+        Border head = ColumnHead(window, "monitor");
+        ToggleButton chip = head.GetVisualDescendants().OfType<ToggleButton>().Single(b => b.Name == "MatrixDryChip");
+        Border volumeOnly = head.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "MatrixMasterChip");
+        Slider master = head.GetVisualDescendants().OfType<Slider>().Single(s => s.Name == "MatrixMaster");
+        // The face as drawn: the presenter's text and border colours.
+        (Color Text, Color Border) Face()
+        {
+            Avalonia.Controls.Presenters.ContentPresenter presenter = chip.GetVisualDescendants()
+                .OfType<Avalonia.Controls.Presenters.ContentPresenter>().First(c => c.Name == "PART_ContentPresenter");
+            return (Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Foreground).Color,
+                Assert.IsAssignableFrom<ISolidColorBrush>(presenter.BorderBrush).Color);
+        }
+        Color Token(string key) => ((ISolidColorBrush)window.FindResource(key)!).Color;
+        var hold = new ManualHold();
+        Func<TimeSpan, Action, IDisposable> timer = column.StartVolumeHold;
+        column.StartVolumeHold = hold.Start;
+        try
+        {
+            Assert.True(chip.IsEffectivelyVisible, at);
+            Assert.False(volumeOnly.IsEffectivelyVisible, at);
+            Assert.False(chip.IsChecked, at);
+            Assert.Equal(Localizer.Text("MonitorDry"), chip.Content);
+            Assert.Equal(Localizer.Format("MonitorDryName", column.Mix.Name), AutomationProperties.GetName(chip));
+            (Color Text, Color Border) off = Face();
+            Assert.Equal(Token("Ox.Text.Secondary"), off.Text);
+            MainWindowLabelTests.CheckWhole([.. chip.GetVisualDescendants().OfType<TextBlock>()], at);
+            AssertInside(chip, head);
+            // Its right edge is the FX button's below it, not a handle's width short of it.
+            Button fx = head.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("matrixEffects"));
+            double Right(Control c) => c.TranslatePoint(new Point(c.Bounds.Width, 0), window)!.Value.X;
+            Assert.True(Math.Abs(Right(chip) - Right(fx)) <= 1, $"{at} ends at {Right(chip)}, the FX button at {Right(fx)}");
+
+            Report(true);
+            Layout(window, 1040, 1400);
+            Assert.True(chip.IsChecked, at);
+            // Green while on, and visibly unlike the face it had off: the
+            // broadcast skin gives an open mute the plain control grey.
+            (Color Text, Color Border) on = Face();
+            Assert.Equal(Token("Ox.Led.On"), on.Text);
+            Assert.Equal(Token("Ox.Led.On"), on.Border);
+            Assert.NotEqual(off.Text, on.Text);
+            Assert.NotEqual(off.Border, on.Border);
+
+            // The volume in its place while the master moves, then Dry again.
+            FaderInput.SetIsAdjusting(master, true);
+            Layout(window, 1040, 1400);
+            Assert.Equal(column.Mix.VolumeText, chip.Content);
+            Assert.False(volumeOnly.IsEffectivelyVisible, at);
+            // The volume in the grey of the plain volume chip, though the mix is dry.
+            Assert.Equal(Token("Ox.Control.Foreground"), Face().Text);
+            Assert.Equal(Token("Ox.Control.BorderBrush"), Face().Border);
+            MainWindowLabelTests.CheckWhole([.. chip.GetVisualDescendants().OfType<TextBlock>()], $"the volume on {at}");
+            AssertInside(chip, head);
+            FaderInput.SetIsAdjusting(master, false);
+            Assert.Single(hold.Handles).Elapse();
+            Layout(window, 1040, 1400);
+            Assert.Equal(Localizer.Text("MonitorDry"), chip.Content);
+            Assert.True(before.SequenceEqual(Places()), $"the matrix moved while {at} changed");
+            Assert.Equal(on, Face());
+        }
+        finally
+        {
+            column.StartVolumeHold = timer;
+            Report(null);
+            Layout(window, 1040, 1400);
+        }
+        Assert.False(chip.IsEffectivelyVisible, $"{at} from a daemon without the switch");
+    }
+
     internal static Border RowHead(Visual root, string channel) =>
         root.GetVisualDescendants().OfType<Border>()
             .Single(b => b.Name == "MatrixRowHead" && b.DataContext is MatrixRowViewModel r && r.Channel.Id == channel);

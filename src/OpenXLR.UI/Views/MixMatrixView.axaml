@@ -10,7 +10,7 @@
 
   <!-- The submixer as a matrix: a head per mix across the top, a row per
        channel under it, and in each row the channel's head and one cell per
-       mix. Every cell is Ox.Matrix.CellWidth wide, so the columns line up,
+       mix. Cells share one width, so the columns line up,
        and every row Ox.Matrix.RowHeight tall, except a row whose head stacks
        an input's gain over its volume, which takes what the two faders need,
        its cells with it. The row heads are the
@@ -19,11 +19,17 @@
        Ox.* token. -->
 
   <UserControl.Styles>
+    <!-- The microphone switches button's phantom power lamp, shown only while phantom power is on
+         or settling, so the button keeps its room the rest of the time. A style rather than a
+         binding, so a skin can hide it (Ox.Matrix.PhantomLamp). -->
+    <Style Selector="skin|StatusLed.phantomOff">
+      <Setter Property="IsVisible" Value="False"/>
+    </Style>
     <Style Selector="Border.matrixHead">
       <Setter Property="Height" Value="{DynamicResource Ox.Matrix.RowHeight}"/>
     </Style>
     <Style Selector="Border.matrixCell">
-      <Setter Property="Width" Value="{DynamicResource Ox.Matrix.CellWidth}"/>
+      <Setter Property="Width" Value="{DynamicResource MatrixCellWidth}"/>
       <Setter Property="Height" Value="{DynamicResource Ox.Matrix.RowHeight}"/>
       <Setter Property="Padding" Value="4,0"/>
     </Style>
@@ -56,7 +62,15 @@
       <Setter Property="Opacity" Value="{DynamicResource Ox.Mixer.HiddenOpacity}"/>
     </Style>
     <Style Selector="Border.matrixColumn">
-      <Setter Property="Width" Value="{DynamicResource Ox.Matrix.CellWidth}"/>
+      <Setter Property="Width" Value="{DynamicResource MatrixCellWidth}"/>
+    </Style>
+    <!-- the readout sits under the processing button, or in the middle of the name column when the
+         row shows none, as Aux In's and Line In's do -->
+    <Style Selector="TextBlock#MatrixReadout.under">
+      <Setter Property="Grid.Row" Value="1"/>
+    </Style>
+    <Style Selector="TextBlock#MatrixReadout.centred">
+      <Setter Property="Grid.RowSpan" Value="2"/>
     </Style>
   </UserControl.Styles>
 
@@ -88,8 +102,9 @@
     <!-- The processing part's flyout: the INPUTS panel's switches for the input the
          row carries, bound to the same properties under the same capability rules
          and styled as they are there, the Voice Tune strength under them while Voice
-         Tune is on, an additional interface's switches, and XLR 1's software low
-         cut and ClipGuard. The mute stays the row head's own part. -->
+         Tune is on, an additional interface's switches, XLR 1's software low
+         cut and ClipGuard, the microphone's noise removal and a capture input's
+         Own clock. The mute stays the row head's own part. -->
     <DataTemplate x:Key="ProcessingSwitches" x:DataType="layout:MatrixRowViewModel">
       <!-- as wide as the switches need, at most the width the monitor picker's flyout gives its rows, so they wrap as in INPUTS -->
       <StackPanel Classes="dev" Spacing="6" Name="MatrixProcessingPanel" MaxWidth="400">
@@ -102,12 +117,14 @@
             <ToggleButton Content="{loc:Text Key=Phantom}" IsChecked="{Binding Unit.Phantom, Mode=TwoWay}" IsVisible="{Binding Unit.CapPhantom, FallbackValue=False}"/>
             <ToggleButton Content="{loc:Text Key=ClipGuard}" IsChecked="{Binding Unit.ClipGuard, Mode=TwoWay}" IsVisible="{Binding Unit.CapClipGuard, FallbackValue=False}"/>
             <ToggleButton Content="{loc:Text Key=Compressor}" IsChecked="{Binding Unit.Compressor, Mode=TwoWay}" IsVisible="{Binding Unit.CapCompressor, FallbackValue=False}"/>
+            <ToggleButton Content="{loc:Text Key=Raw}" AutomationProperties.Name="{loc:Text Key=RawCapture}" IsChecked="{Binding Unit.RawCapture, Mode=TwoWay}" IsVisible="{Binding Unit.CapRawCapture, FallbackValue=False}"
+                          ToolTip.Tip="{loc:Text Key=RawCaptureTip}"/>
           </WrapPanel>
           <Grid Name="MatrixVoiceTuneStrength" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" IsVisible="{Binding Unit.VoiceTune, FallbackValue=False}">
             <TextBlock Text="{loc:Text Key=VTStrength}" Classes="h" VerticalAlignment="Center"/>
             <Slider Grid.Column="1" vm:FaderInput.Step="1" Minimum="0" Maximum="100"
                     Value="{Binding Unit.VoiceTuneStrength, Mode=TwoWay}" AutomationProperties.Name="{loc:Text Key=VTStrength}"/>
-            <TextBlock Grid.Column="2" Text="{Binding Unit.VoiceTuneStrengthText}" Classes="val" VerticalAlignment="Center"/>
+            <skin:LitText Grid.Column="2" Text="{Binding Unit.VoiceTuneStrengthText}" Classes="val" VerticalAlignment="Center"/>
           </Grid>
         </StackPanel>
         <Panel IsVisible="{Binding CarriesExtraUnit}">
@@ -122,6 +139,19 @@
                         IsEnabled="{Binding Main.SoftClipGuardAvailable}"
                         ToolTip.Tip="{Binding Main.SoftClipGuardTip}"/>
         </WrapPanel>
+        <Panel IsVisible="{Binding ShowsNoise}">
+          <views:NoiseRemovalControls Name="MatrixNoise" DataContext="{Binding Channel.Noise}"/>
+        </Panel>
+        <Panel IsVisible="{Binding ShowsDynamics}">
+          <views:DynamicsControls Name="MatrixDynamics" DataContext="{Binding Channel.Dynamics}"/>
+        </Panel>
+        <!-- a capture input's device on a clock of its own, with what the bridge does under it -->
+        <StackPanel Name="MatrixOwnClockPanel" Spacing="2" IsVisible="{Binding ShowsOwnClock}">
+          <CheckBox Name="MatrixOwnClock" Content="{loc:Text Key=CaptureOwnClock}" HorizontalAlignment="Left"
+                    IsChecked="{Binding Channel.OwnClock, Mode=TwoWay}" ToolTip.Tip="{loc:Text Key=CaptureOwnClockTip}"/>
+          <TextBlock Text="{Binding Channel.OwnClockStatus}" Classes="hint" FontSize="{DynamicResource UiText.FontSize11}"
+                     TextWrapping="Wrap" IsVisible="{Binding Channel.HasOwnClockStatus}"/>
+        </StackPanel>
       </StackPanel>
     </DataTemplate>
 
@@ -143,8 +173,8 @@
                   <vm:LayoutIconBlock Grid.Column="1" Icon="{Binding Channel.Appearance.Icon}" Fallback="{Binding Channel.Appearance.DefaultIcon}" Classes="strip"
                              Classes.layoutAccent="{Binding Channel.Appearance.HasColour}" VerticalAlignment="Center"
                              IsVisible="{Binding ShowsIcon}" AutomationProperties.Name="{Binding Channel.Name}" ToolTip.Tip="{Binding Channel.Name}"/>
-                  <TextBlock Grid.Column="2" Text="{Binding Channel.Name}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
-                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding ShowsName}" ToolTip.Tip="{Binding Channel.Name}"/>
+                  <skin:LitText Grid.Column="2" Text="{Binding Channel.Name}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
+                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding ShowsName}" ToolTip.Tip="{Binding Channel.Name}"/>
                   <!-- the strip's binding under its name: what feeds it, lit while linked. The
                        name and this line are one target over them that opens the binding
                        dialog, so a row keeps its height with a touch-sized target. -->
@@ -152,7 +182,7 @@
                         Name="MatrixBindingLine" IsVisible="{Binding ShowsBinding}" IsHitTestVisible="False">
                     <skin:StatusLed IsOn="{Binding Channel.BindingConnected}" VerticalAlignment="Center"
                                     AutomationProperties.AccessibilityView="Raw"/>
-                    <TextBlock Grid.Column="1" Text="{Binding Channel.BindingLabel}" Classes="hint" FontSize="11"
+                    <TextBlock Grid.Column="1" Text="{Binding Channel.BindingLabel}" Classes="hint" FontSize="{DynamicResource UiText.FontSize11}"
                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                   </Grid>
                   <Button Grid.Column="1" Grid.ColumnSpan="2" Grid.RowSpan="2" Name="MatrixBinding" Theme="{StaticResource MatrixBindingTarget}"
@@ -163,11 +193,11 @@
                        one is on, with the interface's phantom power lamp, lit while phantom power is on; under it
                        the input's gain, which reads the channel's volume while the volume fader moves -->
                   <Button Grid.Column="3" Name="MatrixProcessing" Classes="matrixProcessing fx" Classes.fxOn="{Binding ProcessingOn}"
-                          Padding="5,2" FontSize="11" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
-                          MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsProcessing}"
+                          Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                          MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsSwitchesButton}"
                           AutomationProperties.Name="{Binding ProcessingName}" ToolTip.Tip="{loc:Text Key=MatrixProcessingTip}">
                     <StackPanel Orientation="Horizontal" Spacing="4">
-                      <skin:StatusLed Name="MatrixPhantom" Kind="Power" IsOn="{Binding PhantomOn}" IsVisible="{Binding HasPhantom}"
+                      <skin:StatusLed Name="MatrixPhantom" Kind="Power" IsOn="{Binding PhantomOn}" Classes.phantomOff="{Binding !PhantomOn}"
                                       AutomationProperties.AccessibilityView="Raw"/>
                       <TextBlock Text="{loc:Text Key=MatrixProcessing}" VerticalAlignment="Center"/>
                     </StackPanel>
@@ -177,12 +207,19 @@
                       </Flyout>
                     </Button.Flyout>
                   </Button>
-                  <TextBlock Grid.Column="3" Grid.Row="1" Name="MatrixReadout" Text="{Binding Readout}" Classes="val" FontSize="11"
-                             HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowsReadout}"
-                             AutomationProperties.Name="{Binding ReadoutName}" ToolTip.Tip="{Binding ReadoutName}"/>
+                  <!-- a capture input whose only switch is Own clock: the switch itself, lit while it is on, no flyout -->
+                  <Button Grid.Column="3" Name="MatrixOwnClockButton" Classes="matrixProcessing fx" Classes.fxOn="{Binding Channel.OwnClock}"
+                          Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                          MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsOwnClockButton}" Click="OnToggleOwnClock"
+                          Content="{loc:Text Key=CaptureOwnClock}" AutomationProperties.Name="{Binding OwnClockName}" ToolTip.Tip="{Binding OwnClockTip}"/>
+                  <skin:LitText Grid.Column="3" Name="MatrixReadout" Text="{Binding Readout}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}"
+                                Classes.under="{Binding ShowsProcessing}" Classes.centred="{Binding !ShowsProcessing}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowsReadout}"
+                                AutomationProperties.Name="{Binding ReadoutName}" ToolTip.Tip="{Binding ReadoutName}"/>
                 </Grid>
               </Border>
-            <Border Width="{DynamicResource Ox.Matrix.CellWidth}" Padding="4,0" Name="MatrixSource">
+            <Border Width="{DynamicResource MatrixCellWidth}" Padding="4,0" Name="MatrixSource">
+              <Panel>
               <layout:StripPanel Spec="{Binding Spec}" Spacing="4" VerticalAlignment="Center">
                 <StackPanel layout:StripPanel.Part="meter" Orientation="Vertical" Spacing="1" VerticalAlignment="Center"
                             ToolTip.Tip="{loc:Text Key=ChannelMeterTip}">
@@ -198,6 +235,11 @@
                               Value="{Binding Main.GainDb, Mode=TwoWay}" IsEnabled="{Binding !Main.GainLocked}"
                               AutomationProperties.Name="{Binding Main.UnitInput1.GainName}"/>
                     </layout:MeterFader>
+                    <!-- the gain lock at the end of the gain's line, as Line In's level lock is, while the head draws the interface's gain -->
+                    <ToggleButton Grid.Column="1" Name="MatrixGainLock" Classes="lock" Content="{loc:Text Key=Lock}" IsChecked="{Binding Main.GainLocked, Mode=TwoWay}"
+                                  IsVisible="{Binding Unit.ShowGainLock, FallbackValue=False}"
+                                  Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                                  AutomationProperties.Name="{loc:Text Key=LockInputGain}" ToolTip.Tip="{loc:Text Key=GainLockTheDaemonRejectsEveryGainChange}"/>
                     <!-- an additional interface's gain, while this row carries that interface's input -->
                     <layout:MeterFader ShowsMeter="{Binding MeterUnderFader}" LeftLevel="{Binding Channel.MeterL}" RightLevel="{Binding Channel.MeterR}"
                                        LeftName="{Binding LeftLevelName}" RightName="{Binding RightLevelName}" VerticalAlignment="Center"
@@ -210,7 +252,7 @@
                   <!-- the channel's own volume, under the gain where the row has one, the meter under it
                        otherwise; while the Wave XLR Pro's direct path carries this channel to the jacks, a
                        mark says it reaches the mixes only -->
-                  <Grid Name="MatrixVolumeLine" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsVisible="{Binding ShowsVolume}">
+                  <Grid Name="MatrixVolumeLine" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" IsVisible="{Binding ShowsVolume}">
                     <layout:MeterFader ShowsMeter="{Binding VolumeShowsMeter}" LeftLevel="{Binding Channel.MeterL}" RightLevel="{Binding Channel.MeterR}"
                                        LeftName="{Binding LeftLevelName}" RightName="{Binding RightLevelName}" VerticalAlignment="Center">
                       <Slider Name="MatrixVolume" Classes="matrixFader" vm:FaderInput.Step="0.01" Minimum="0" Maximum="1"
@@ -219,19 +261,24 @@
                               AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=ChannelVolumeName}}"
                               ToolTip.Tip="{Binding Channel.VolumeTip}"/>
                     </layout:MeterFader>
-                    <TextBlock Grid.Column="1" Name="MatrixVolumeNote" Text="&#x24D8;" Classes="h" FontSize="12" VerticalAlignment="Center"
+                    <TextBlock Grid.Column="1" Name="MatrixVolumeNote" Text="&#x24D8;" Classes="h" FontSize="{DynamicResource UiText.FontSize12}" VerticalAlignment="Center"
                                Cursor="Help" IsVisible="{Binding Channel.DirectMonitored}" ToolTip.Tip="{Binding Channel.VolumeTip}"
                                AutomationProperties.Name="{loc:Text Key=ChannelVolumeMixesOnly}"/>
+                    <!-- the link chip after the channel's volume, before the row's sends -->
+                    <ToggleButton Grid.Column="2" Name="MatrixLinkSends" Classes="linkChip" Content="{loc:Text Key=LinkSends}"
+                                  Padding="5,1" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
+                                  IsVisible="{Binding Channel.HasLinkedSends}" IsChecked="{Binding Channel.LinkedSends, Mode=TwoWay}"
+                                  AutomationProperties.Name="{Binding Channel.LinkedSendsName}" ToolTip.Tip="{loc:Text Key=LinkSendsTip}"/>
                   </Grid>
                 </StackPanel>
                 <Panel layout:StripPanel.Part="mute" VerticalAlignment="Center">
                   <ToggleButton Classes="mute mutemini matrixMute" IsVisible="{Binding CarriesUnit}" IsChecked="{Binding Main.Mute, Mode=TwoWay}"
-                                IsEnabled="{Binding !Main.PhantomSettling}" Padding="5,2" FontSize="11" VerticalAlignment="Center"
+                                IsEnabled="{Binding !Main.PhantomSettling}" Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
                                 MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                                 AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=MixMuteName}}"
                                 ToolTip.Tip="{loc:Text Key=TheDeviceMutesThisInputForAbout13}"/>
                   <ToggleButton Name="MatrixExtraMute" Classes="mute mutemini matrixMute" IsChecked="{Binding ExtraUnit.Mute, Mode=TwoWay}"
-                                IsEnabled="{Binding ExtraUnit.CanMute, FallbackValue=False}" Padding="5,2" FontSize="11" VerticalAlignment="Center"
+                                IsEnabled="{Binding ExtraUnit.CanMute, FallbackValue=False}" Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
                                 MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding CarriesExtraUnit}"
                                 AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=MixMuteName}}"
                                 ToolTip.Tip="{loc:Text Key=TheDeviceMutesThisInputForAbout13}"/>
@@ -241,17 +288,27 @@
                 <StackPanel layout:StripPanel.Part="effects" Name="MatrixEffectsPart" Spacing="2" VerticalAlignment="Center">
                   <Button Name="MatrixEq" Classes="matrixEq fx" Content="{loc:Text Key=Eq}"
                           Classes.fxOn="{Binding Channel.Eq.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Channel.Eq.IsFaulty, FallbackValue=False}"
-                          Padding="5,2" FontSize="11" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                          Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                           MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsEq}" Click="OnEq"
                           AutomationProperties.Name="{Binding Channel.Eq.ButtonName, FallbackValue=''}" ToolTip.Tip="{Binding Channel.Eq.ButtonTip, FallbackValue=''}"/>
                   <Button Classes="matrixEffects fx" Content="{loc:Text Key=MatrixEffects}"
                           Classes.fxOn="{Binding Main.Inserts.IsProcessing}" Classes.fxOff="{Binding Main.Inserts.IsOff}"
-                          Padding="5,2" FontSize="11" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                          Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                           MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                           IsVisible="{Binding Main.HasMixer}" Click="OnXlrInserts"
                           AutomationProperties.Name="{Binding Main.Inserts.ButtonText}" ToolTip.Tip="{loc:Text Key=PluginsProcessingXLR1BeforeItReachesThe}"/>
                 </StackPanel>
               </layout:StripPanel>
+              <!-- the channel's volume, while its fader moves and for a second after, where the row has no
+                   readout to show it in: a chip in the buttons' own face at the top of the column, as a send's
+                   level is over its cell, drawn over the head so the row keeps its height and widths -->
+              <Border Name="MatrixVolumeOverFader" Classes="matrixValueChip" HorizontalAlignment="Center" VerticalAlignment="Top"
+                      IsHitTestVisible="False" Padding="5,0" IsVisible="{Binding ShowsVolumeChip}"
+                      Background="{DynamicResource Ox.Control.Background}" BorderBrush="{DynamicResource Ox.Control.BorderBrush}"
+                      BorderThickness="{DynamicResource Ox.Control.BorderThickness}" CornerRadius="{DynamicResource Ox.Control.CornerRadius}">
+                <TextBlock Text="{Binding Channel.VolumeText}" FontSize="{DynamicResource UiText.FontSize11}" Foreground="{DynamicResource Ox.Control.Foreground}"/>
+              </Border>
+              </Panel>
             </Border>
           </DockPanel>
         </Border>
@@ -271,8 +328,8 @@
                   <vm:LayoutIconBlock Grid.Column="1" Icon="{Binding Channel.Appearance.Icon}" Fallback="{Binding Channel.Appearance.DefaultIcon}" Classes="strip"
                              Classes.layoutAccent="{Binding Channel.Appearance.HasColour}" VerticalAlignment="Center"
                              IsVisible="{Binding ShowsIcon}" AutomationProperties.Name="{Binding Channel.Name}" ToolTip.Tip="{Binding Channel.Name}"/>
-                  <TextBlock Grid.Column="2" Text="{Binding Channel.Name}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
-                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding ShowsName}" ToolTip.Tip="{Binding Channel.Name}"/>
+                  <skin:LitText Grid.Column="2" Text="{Binding Channel.Name}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
+                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding ShowsName}" ToolTip.Tip="{Binding Channel.Name}"/>
                   <!-- the strip's binding under its name: what feeds it, lit while linked. The
                        name and this line are one target over them that opens the binding
                        dialog, so a row keeps its height with a touch-sized target. -->
@@ -280,7 +337,7 @@
                         Name="MatrixBindingLine" IsVisible="{Binding ShowsBinding}" IsHitTestVisible="False">
                     <skin:StatusLed IsOn="{Binding Channel.BindingConnected}" VerticalAlignment="Center"
                                     AutomationProperties.AccessibilityView="Raw"/>
-                    <TextBlock Grid.Column="1" Text="{Binding Channel.BindingLabel}" Classes="hint" FontSize="11"
+                    <TextBlock Grid.Column="1" Text="{Binding Channel.BindingLabel}" Classes="hint" FontSize="{DynamicResource UiText.FontSize11}"
                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                   </Grid>
                   <Button Grid.Column="1" Grid.ColumnSpan="2" Grid.RowSpan="2" Name="MatrixBinding" Theme="{StaticResource MatrixBindingTarget}"
@@ -291,11 +348,11 @@
                        one is on, with the interface's phantom power lamp, lit while phantom power is on; under it
                        the input's gain, which reads the channel's volume while the volume fader moves -->
                   <Button Grid.Column="3" Name="MatrixProcessing" Classes="matrixProcessing fx" Classes.fxOn="{Binding ProcessingOn}"
-                          Padding="5,2" FontSize="11" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
-                          MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsProcessing}"
+                          Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                          MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsSwitchesButton}"
                           AutomationProperties.Name="{Binding ProcessingName}" ToolTip.Tip="{loc:Text Key=MatrixProcessingTip}">
                     <StackPanel Orientation="Horizontal" Spacing="4">
-                      <skin:StatusLed Name="MatrixPhantom" Kind="Power" IsOn="{Binding PhantomOn}" IsVisible="{Binding HasPhantom}"
+                      <skin:StatusLed Name="MatrixPhantom" Kind="Power" IsOn="{Binding PhantomOn}" Classes.phantomOff="{Binding !PhantomOn}"
                                       AutomationProperties.AccessibilityView="Raw"/>
                       <TextBlock Text="{loc:Text Key=MatrixProcessing}" VerticalAlignment="Center"/>
                     </StackPanel>
@@ -305,12 +362,19 @@
                       </Flyout>
                     </Button.Flyout>
                   </Button>
-                  <TextBlock Grid.Column="3" Grid.Row="1" Name="MatrixReadout" Text="{Binding Readout}" Classes="val" FontSize="11"
-                             HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowsReadout}"
-                             AutomationProperties.Name="{Binding ReadoutName}" ToolTip.Tip="{Binding ReadoutName}"/>
+                  <!-- a capture input whose only switch is Own clock: the switch itself, lit while it is on, no flyout -->
+                  <Button Grid.Column="3" Name="MatrixOwnClockButton" Classes="matrixProcessing fx" Classes.fxOn="{Binding Channel.OwnClock}"
+                          Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                          MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsOwnClockButton}" Click="OnToggleOwnClock"
+                          Content="{loc:Text Key=CaptureOwnClock}" AutomationProperties.Name="{Binding OwnClockName}" ToolTip.Tip="{Binding OwnClockTip}"/>
+                  <skin:LitText Grid.Column="3" Name="MatrixReadout" Text="{Binding Readout}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}"
+                                Classes.under="{Binding ShowsProcessing}" Classes.centred="{Binding !ShowsProcessing}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowsReadout}"
+                                AutomationProperties.Name="{Binding ReadoutName}" ToolTip.Tip="{Binding ReadoutName}"/>
                 </Grid>
               </Border>
-            <Border Width="{DynamicResource Ox.Matrix.CellWidth}" Padding="4,0" Name="MatrixSource">
+            <Border Width="{DynamicResource MatrixCellWidth}" Padding="4,0" Name="MatrixSource">
+              <Panel>
               <layout:StripPanel Spec="{Binding Spec}" Spacing="4" VerticalAlignment="Center">
                 <StackPanel layout:StripPanel.Part="meter" Orientation="Vertical" Spacing="1" VerticalAlignment="Center"
                             ToolTip.Tip="{loc:Text Key=ChannelMeterTip}">
@@ -338,7 +402,7 @@
                   <!-- the channel's own volume, under the gain where the row has one, the meter under it
                        otherwise; while the Wave XLR Pro's direct path carries this channel to the jacks, a
                        mark says it reaches the mixes only -->
-                  <Grid Name="MatrixVolumeLine" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsVisible="{Binding ShowsVolume}">
+                  <Grid Name="MatrixVolumeLine" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" IsVisible="{Binding ShowsVolume}">
                     <layout:MeterFader ShowsMeter="{Binding VolumeShowsMeter}" LeftLevel="{Binding Channel.MeterL}" RightLevel="{Binding Channel.MeterR}"
                                        LeftName="{Binding LeftLevelName}" RightName="{Binding RightLevelName}" VerticalAlignment="Center">
                       <Slider Name="MatrixVolume" Classes="matrixFader" vm:FaderInput.Step="0.01" Minimum="0" Maximum="1"
@@ -347,19 +411,24 @@
                               AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=ChannelVolumeName}}"
                               ToolTip.Tip="{Binding Channel.VolumeTip}"/>
                     </layout:MeterFader>
-                    <TextBlock Grid.Column="1" Name="MatrixVolumeNote" Text="&#x24D8;" Classes="h" FontSize="12" VerticalAlignment="Center"
+                    <TextBlock Grid.Column="1" Name="MatrixVolumeNote" Text="&#x24D8;" Classes="h" FontSize="{DynamicResource UiText.FontSize12}" VerticalAlignment="Center"
                                Cursor="Help" IsVisible="{Binding Channel.DirectMonitored}" ToolTip.Tip="{Binding Channel.VolumeTip}"
                                AutomationProperties.Name="{loc:Text Key=ChannelVolumeMixesOnly}"/>
+                    <!-- the link chip after the channel's volume, before the row's sends -->
+                    <ToggleButton Grid.Column="2" Name="MatrixLinkSends" Classes="linkChip" Content="{loc:Text Key=LinkSends}"
+                                  Padding="5,1" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
+                                  IsVisible="{Binding Channel.HasLinkedSends}" IsChecked="{Binding Channel.LinkedSends, Mode=TwoWay}"
+                                  AutomationProperties.Name="{Binding Channel.LinkedSendsName}" ToolTip.Tip="{loc:Text Key=LinkSendsTip}"/>
                   </Grid>
                 </StackPanel>
                 <Panel layout:StripPanel.Part="mute" VerticalAlignment="Center">
                   <ToggleButton Classes="mute mutemini matrixMute" IsVisible="{Binding CarriesUnit}" IsChecked="{Binding Main.Mute2, Mode=TwoWay}"
-                                IsEnabled="{Binding !Main.PhantomSettling2}" Padding="5,2" FontSize="11" VerticalAlignment="Center"
+                                IsEnabled="{Binding !Main.PhantomSettling2}" Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
                                 MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                                 AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=MixMuteName}}"
                                 ToolTip.Tip="{loc:Text Key=TheDeviceMutesThisInputForAbout13}"/>
                   <ToggleButton Name="MatrixExtraMute" Classes="mute mutemini matrixMute" IsChecked="{Binding ExtraUnit.Mute, Mode=TwoWay}"
-                                IsEnabled="{Binding ExtraUnit.CanMute, FallbackValue=False}" Padding="5,2" FontSize="11" VerticalAlignment="Center"
+                                IsEnabled="{Binding ExtraUnit.CanMute, FallbackValue=False}" Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
                                 MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding CarriesExtraUnit}"
                                 AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=MixMuteName}}"
                                 ToolTip.Tip="{loc:Text Key=TheDeviceMutesThisInputForAbout13}"/>
@@ -369,17 +438,27 @@
                 <StackPanel layout:StripPanel.Part="effects" Name="MatrixEffectsPart" Spacing="2" VerticalAlignment="Center">
                   <Button Name="MatrixEq" Classes="matrixEq fx" Content="{loc:Text Key=Eq}"
                           Classes.fxOn="{Binding Channel.Eq.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Channel.Eq.IsFaulty, FallbackValue=False}"
-                          Padding="5,2" FontSize="11" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                          Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                           MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsEq}" Click="OnEq"
                           AutomationProperties.Name="{Binding Channel.Eq.ButtonName, FallbackValue=''}" ToolTip.Tip="{Binding Channel.Eq.ButtonTip, FallbackValue=''}"/>
                   <Button Classes="matrixEffects fx" Content="{loc:Text Key=MatrixEffects}"
                           Classes.fxOn="{Binding Main.Inserts2.IsProcessing}" Classes.fxOff="{Binding Main.Inserts2.IsOff}"
-                          Padding="5,2" FontSize="11" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                          Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                           MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                           IsVisible="{Binding Main.HasMixer}" Click="OnXlrInserts"
                           AutomationProperties.Name="{Binding Main.Inserts2.ButtonText}" ToolTip.Tip="{loc:Text Key=PluginsProcessingXLR2BeforeItReachesThe}"/>
                 </StackPanel>
               </layout:StripPanel>
+              <!-- the channel's volume, while its fader moves and for a second after, where the row has no
+                   readout to show it in: a chip in the buttons' own face at the top of the column, as a send's
+                   level is over its cell, drawn over the head so the row keeps its height and widths -->
+              <Border Name="MatrixVolumeOverFader" Classes="matrixValueChip" HorizontalAlignment="Center" VerticalAlignment="Top"
+                      IsHitTestVisible="False" Padding="5,0" IsVisible="{Binding ShowsVolumeChip}"
+                      Background="{DynamicResource Ox.Control.Background}" BorderBrush="{DynamicResource Ox.Control.BorderBrush}"
+                      BorderThickness="{DynamicResource Ox.Control.BorderThickness}" CornerRadius="{DynamicResource Ox.Control.CornerRadius}">
+                <TextBlock Text="{Binding Channel.VolumeText}" FontSize="{DynamicResource UiText.FontSize11}" Foreground="{DynamicResource Ox.Control.Foreground}"/>
+              </Border>
+              </Panel>
             </Border>
           </DockPanel>
         </Border>
@@ -391,7 +470,7 @@
               <!-- the name column: a grid, not a horizontal stack, so the name gets what the icon and the handle leave and trims -->
               <Border DockPanel.Dock="{Binding IdentityDock}" Width="{DynamicResource Ox.Matrix.NameWidth}" Padding="6,0"
                       Name="MatrixRowName">
-                <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="4" VerticalAlignment="Center">
+                <Grid ColumnDefinitions="Auto,Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="4" VerticalAlignment="Center">
                   <Button Grid.RowSpan="2" Classes="ghost reorderHandle alongY" Classes.fixedPlace="{Binding HandleHidden}"
                           Content="↕" Tag="{Binding Channel}"
                           AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=MoveItem}}"
@@ -399,11 +478,16 @@
                   <vm:LayoutIconBlock Grid.Column="1" Icon="{Binding Channel.Appearance.Icon}" Fallback="{Binding Channel.Appearance.DefaultIcon}" Classes="strip"
                              Classes.layoutAccent="{Binding Channel.Appearance.HasColour}" VerticalAlignment="Center"
                              IsVisible="{Binding ShowsIcon}" AutomationProperties.Name="{Binding Channel.Name}" ToolTip.Tip="{Binding Channel.Name}"/>
-                  <TextBlock Grid.Column="2" Text="{Binding Channel.Name}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
-                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding ShowsName}" ToolTip.Tip="{Binding Channel.Name}"/>
+                  <skin:LitText Grid.Column="2" Text="{Binding Channel.Name}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
+                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding ShowsName}" ToolTip.Tip="{Binding Channel.Name}"/>
+                  <!-- the level, which reads the channel's volume while the volume fader moves and for a second after -->
+                  <skin:LitText Grid.Column="3" Grid.RowSpan="2" Name="MatrixReadout" Text="{Binding Readout}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowsReadout}"
+                                AutomationProperties.Name="{Binding ReadoutName}" ToolTip.Tip="{Binding ReadoutName}"/>
                 </Grid>
               </Border>
-            <Border Width="{DynamicResource Ox.Matrix.CellWidth}" Padding="4,0" Name="MatrixSource">
+            <Border Width="{DynamicResource MatrixCellWidth}" Padding="4,0" Name="MatrixSource">
+              <Panel>
               <layout:StripPanel Spec="{Binding Spec}" Spacing="4" VerticalAlignment="Center">
                 <StackPanel layout:StripPanel.Part="meter" Orientation="Vertical" Spacing="1" VerticalAlignment="Center"
                             ToolTip.Tip="{loc:Text Key=ChannelMeterTip}">
@@ -418,14 +502,14 @@
                               Value="{Binding Main.AuxLevelDb, Mode=TwoWay}"
                               AutomationProperties.Name="{loc:Text Key=USBAuxIn}"/>
                     </layout:MeterFader>
-                    <ToggleButton Grid.Column="1" Content="{loc:Text Key=Lock}" IsChecked="{Binding Main.AuxLevelLock, Mode=TwoWay}"
-                                  Padding="5,2" FontSize="11" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                    <ToggleButton Grid.Column="1" Classes="lock" Content="{loc:Text Key=Lock}" IsChecked="{Binding Main.AuxLevelLock, Mode=TwoWay}"
+                                  Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                                   AutomationProperties.Name="{loc:Text Key=LevelLock}" ToolTip.Tip="{loc:Text Key=LevelLock}"/>
                   </Grid>
                   <!-- the channel's own volume, under the gain where the row has one, the meter under it
                        otherwise; while the Wave XLR Pro's direct path carries this channel to the jacks, a
                        mark says it reaches the mixes only -->
-                  <Grid Name="MatrixVolumeLine" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsVisible="{Binding ShowsVolume}">
+                  <Grid Name="MatrixVolumeLine" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" IsVisible="{Binding ShowsVolume}">
                     <layout:MeterFader ShowsMeter="{Binding VolumeShowsMeter}" LeftLevel="{Binding Channel.MeterL}" RightLevel="{Binding Channel.MeterR}"
                                        LeftName="{Binding LeftLevelName}" RightName="{Binding RightLevelName}" VerticalAlignment="Center">
                       <Slider Name="MatrixVolume" Classes="matrixFader" vm:FaderInput.Step="0.01" Minimum="0" Maximum="1"
@@ -434,12 +518,115 @@
                               AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=ChannelVolumeName}}"
                               ToolTip.Tip="{Binding Channel.VolumeTip}"/>
                     </layout:MeterFader>
-                    <TextBlock Grid.Column="1" Name="MatrixVolumeNote" Text="&#x24D8;" Classes="h" FontSize="12" VerticalAlignment="Center"
+                    <TextBlock Grid.Column="1" Name="MatrixVolumeNote" Text="&#x24D8;" Classes="h" FontSize="{DynamicResource UiText.FontSize12}" VerticalAlignment="Center"
                                Cursor="Help" IsVisible="{Binding Channel.DirectMonitored}" ToolTip.Tip="{Binding Channel.VolumeTip}"
                                AutomationProperties.Name="{loc:Text Key=ChannelVolumeMixesOnly}"/>
+                    <!-- the link chip after the channel's volume, before the row's sends -->
+                    <ToggleButton Grid.Column="2" Name="MatrixLinkSends" Classes="linkChip" Content="{loc:Text Key=LinkSends}"
+                                  Padding="5,1" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
+                                  IsVisible="{Binding Channel.HasLinkedSends}" IsChecked="{Binding Channel.LinkedSends, Mode=TwoWay}"
+                                  AutomationProperties.Name="{Binding Channel.LinkedSendsName}" ToolTip.Tip="{loc:Text Key=LinkSendsTip}"/>
                   </Grid>
                 </StackPanel>
               </layout:StripPanel>
+              <!-- the channel's volume, while its fader moves and for a second after, where the row has no
+                   readout to show it in: a chip in the buttons' own face at the top of the column, as a send's
+                   level is over its cell, drawn over the head so the row keeps its height and widths -->
+              <Border Name="MatrixVolumeOverFader" Classes="matrixValueChip" HorizontalAlignment="Center" VerticalAlignment="Top"
+                      IsHitTestVisible="False" Padding="5,0" IsVisible="{Binding ShowsVolumeChip}"
+                      Background="{DynamicResource Ox.Control.Background}" BorderBrush="{DynamicResource Ox.Control.BorderBrush}"
+                      BorderThickness="{DynamicResource Ox.Control.BorderThickness}" CornerRadius="{DynamicResource Ox.Control.CornerRadius}">
+                <TextBlock Text="{Binding Channel.VolumeText}" FontSize="{DynamicResource UiText.FontSize11}" Foreground="{DynamicResource Ox.Control.Foreground}"/>
+              </Border>
+              </Panel>
+            </Border>
+          </DockPanel>
+        </Border>
+      </DataTemplate>
+      <!-- Line In: its gain over its meter and its level lock, where the interface has the input -->
+      <DataTemplate x:Key="line" x:DataType="layout:MatrixRowViewModel">
+        <Border Classes="tile matrixHead" Name="MatrixRowHead" Classes.stacked="{Binding Tall}">
+          <DockPanel>
+              <!-- the name column: a grid, not a horizontal stack, so the name gets what the icon and the handle leave and trims -->
+              <Border DockPanel.Dock="{Binding IdentityDock}" Width="{DynamicResource Ox.Matrix.NameWidth}" Padding="6,0"
+                      Name="MatrixRowName">
+                <Grid ColumnDefinitions="Auto,Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="4" VerticalAlignment="Center">
+                  <Button Grid.RowSpan="2" Classes="ghost reorderHandle alongY" Classes.fixedPlace="{Binding HandleHidden}"
+                          Content="↕" Tag="{Binding Channel}"
+                          AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=MoveItem}}"
+                          ToolTip.Tip="{loc:Text Key=DragOntoAnotherChannelYouCanEdit}"/>
+                  <vm:LayoutIconBlock Grid.Column="1" Icon="{Binding Channel.Appearance.Icon}" Fallback="{Binding Channel.Appearance.DefaultIcon}" Classes="strip"
+                             Classes.layoutAccent="{Binding Channel.Appearance.HasColour}" VerticalAlignment="Center"
+                             IsVisible="{Binding ShowsIcon}" AutomationProperties.Name="{Binding Channel.Name}" ToolTip.Tip="{Binding Channel.Name}"/>
+                  <skin:LitText Grid.Column="2" Text="{Binding Channel.Name}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
+                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding ShowsName}" ToolTip.Tip="{Binding Channel.Name}"/>
+                  <!-- Line In's one switch, Raw Capture, where the unit takes it: the switch itself at the end of the
+                       name column, lit while it is on, as a capture input's lone Own clock is; no flyout -->
+                  <Button Grid.Column="3" Name="MatrixLineInRaw" Classes="matrixProcessing fx" Classes.fxOn="{Binding Main.LineInRawCapture}"
+                          Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                          MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsLineInRawButton}" Click="OnToggleLineInRaw"
+                          Content="{loc:Text Key=Raw}" AutomationProperties.Name="{loc:Text Key=RawCapture}" ToolTip.Tip="{loc:Text Key=LineInRawCaptureTip}"/>
+                  <!-- the gain, which reads the channel's volume while the volume fader moves and for a second after;
+                       under the Raw Capture switch while that shows -->
+                  <skin:LitText Grid.Column="3" Name="MatrixReadout" Text="{Binding Readout}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}"
+                                Classes.under="{Binding ShowsProcessing}" Classes.centred="{Binding !ShowsProcessing}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowsReadout}"
+                                AutomationProperties.Name="{Binding ReadoutName}" ToolTip.Tip="{Binding ReadoutName}"/>
+                </Grid>
+              </Border>
+            <Border Width="{DynamicResource MatrixCellWidth}" Padding="4,0" Name="MatrixSource">
+              <Panel>
+              <layout:StripPanel Spec="{Binding Spec}" Spacing="4" VerticalAlignment="Center">
+                <StackPanel layout:StripPanel.Part="meter" Orientation="Vertical" Spacing="1" VerticalAlignment="Center"
+                            ToolTip.Tip="{loc:Text Key=ChannelMeterTip}">
+                  <skin:LevelMeter Orientation="Horizontal" Level="{Binding Channel.MeterL}" AutomationProperties.Name="{Binding LeftLevelName}"/>
+                  <skin:LevelMeter Orientation="Horizontal" Level="{Binding Channel.MeterR}" AutomationProperties.Name="{Binding RightLevelName}"/>
+                </StackPanel>
+                <StackPanel layout:StripPanel.Part="gain" Name="MatrixLevels" Spacing="2" VerticalAlignment="Center">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" IsVisible="{Binding HasGainFader}">
+                    <layout:MeterFader ShowsMeter="{Binding MeterUnderFader}" LeftLevel="{Binding Channel.MeterL}" RightLevel="{Binding Channel.MeterR}"
+                                       LeftName="{Binding LeftLevelName}" RightName="{Binding RightLevelName}" VerticalAlignment="Center">
+                      <Slider Classes="matrixFader" vm:FaderInput.Step="1" Minimum="0" Maximum="{Binding Main.LineInGainMaxDb}"
+                              Value="{Binding Main.LineInGainSliderDb, Mode=TwoWay}"
+                              AutomationProperties.Name="{loc:Text Key=LineInGain}"/>
+                    </layout:MeterFader>
+                    <ToggleButton Grid.Column="1" Name="MatrixLineInLock" Classes="lock" Content="{loc:Text Key=Lock}" IsChecked="{Binding Main.LineInLevelLock, Mode=TwoWay}"
+                                  Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                                  AutomationProperties.Name="{loc:Text Key=LevelLock}" ToolTip.Tip="{loc:Text Key=LevelLock}"/>
+                  </Grid>
+                  <!-- the channel's own volume, under the gain where the row has one, the meter under it
+                       otherwise; while the Wave XLR Pro's direct path carries this channel to the jacks, a
+                       mark says it reaches the mixes only -->
+                  <Grid Name="MatrixVolumeLine" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" IsVisible="{Binding ShowsVolume}">
+                    <layout:MeterFader ShowsMeter="{Binding VolumeShowsMeter}" LeftLevel="{Binding Channel.MeterL}" RightLevel="{Binding Channel.MeterR}"
+                                       LeftName="{Binding LeftLevelName}" RightName="{Binding RightLevelName}" VerticalAlignment="Center">
+                      <Slider Name="MatrixVolume" Classes="matrixFader" vm:FaderInput.Step="0.01" Minimum="0" Maximum="1"
+                              vm:FaderInput.IsAdjusting="{Binding VolumeAdjusting, Mode=OneWayToSource}"
+                              Value="{Binding Channel.Volume, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=ChannelVolumeName}}"
+                              ToolTip.Tip="{Binding Channel.VolumeTip}"/>
+                    </layout:MeterFader>
+                    <TextBlock Grid.Column="1" Name="MatrixVolumeNote" Text="&#x24D8;" Classes="h" FontSize="{DynamicResource UiText.FontSize12}" VerticalAlignment="Center"
+                               Cursor="Help" IsVisible="{Binding Channel.DirectMonitored}" ToolTip.Tip="{Binding Channel.VolumeTip}"
+                               AutomationProperties.Name="{loc:Text Key=ChannelVolumeMixesOnly}"/>
+                    <!-- the link chip after the channel's volume, before the row's sends -->
+                    <ToggleButton Grid.Column="2" Name="MatrixLinkSends" Classes="linkChip" Content="{loc:Text Key=LinkSends}"
+                                  Padding="5,1" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
+                                  IsVisible="{Binding Channel.HasLinkedSends}" IsChecked="{Binding Channel.LinkedSends, Mode=TwoWay}"
+                                  AutomationProperties.Name="{Binding Channel.LinkedSendsName}" ToolTip.Tip="{loc:Text Key=LinkSendsTip}"/>
+                  </Grid>
+                </StackPanel>
+              </layout:StripPanel>
+              <!-- the channel's volume, while its fader moves and for a second after, where the row has no
+                   readout to show it in: a chip in the buttons' own face at the top of the column, as a send's
+                   level is over its cell, drawn over the head so the row keeps its height and widths -->
+              <Border Name="MatrixVolumeOverFader" Classes="matrixValueChip" HorizontalAlignment="Center" VerticalAlignment="Top"
+                      IsHitTestVisible="False" Padding="5,0" IsVisible="{Binding ShowsVolumeChip}"
+                      Background="{DynamicResource Ox.Control.Background}" BorderBrush="{DynamicResource Ox.Control.BorderBrush}"
+                      BorderThickness="{DynamicResource Ox.Control.BorderThickness}" CornerRadius="{DynamicResource Ox.Control.CornerRadius}">
+                <TextBlock Text="{Binding Channel.VolumeText}" FontSize="{DynamicResource UiText.FontSize11}" Foreground="{DynamicResource Ox.Control.Foreground}"/>
+              </Border>
+              </Panel>
             </Border>
           </DockPanel>
         </Border>
@@ -461,21 +648,21 @@
                   <vm:LayoutIconBlock Grid.Column="1" Icon="{Binding Channel.Appearance.Icon}" Fallback="{Binding Channel.Appearance.DefaultIcon}" Classes="strip"
                              Classes.layoutAccent="{Binding Channel.Appearance.HasColour}" VerticalAlignment="Center"
                              IsVisible="{Binding ShowsIcon}" AutomationProperties.Name="{Binding Channel.Name}" ToolTip.Tip="{Binding Channel.Name}"/>
-                  <TextBlock Grid.Column="2" Text="{Binding Channel.Name}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
-                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding ShowsName}" ToolTip.Tip="{Binding Channel.Name}"/>
+                  <skin:LitText Grid.Column="2" Text="{Binding Channel.Name}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
+                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding ShowsName}" ToolTip.Tip="{Binding Channel.Name}"/>
                   <!-- a capture input's source under its name, opening its binding dialog.
                        A skin whose order leaves the part out gets the connection line. -->
                   <Grid Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="4"
                         Name="MatrixCaptureBinding" IsVisible="{Binding ShowsBinding}" IsHitTestVisible="False">
                     <skin:StatusLed IsOn="{Binding Channel.CaptureConnected}" VerticalAlignment="Center"
                                     AutomationProperties.AccessibilityView="Raw"/>
-                    <TextBlock Grid.Column="1" Text="{Binding Channel.BindingLabel}" Classes="hint" FontSize="11"
+                    <TextBlock Grid.Column="1" Text="{Binding Channel.BindingLabel}" Classes="hint" FontSize="{DynamicResource UiText.FontSize11}"
                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                   </Grid>
                   <Button Grid.Column="1" Grid.ColumnSpan="2" Grid.RowSpan="2" Name="MatrixBinding" Theme="{StaticResource MatrixBindingTarget}"
                           IsVisible="{Binding ShowsBinding}" Click="OnBinding"
                           AutomationProperties.Name="{Binding Channel.BindingChipName}" ToolTip.Tip="{Binding Channel.BindingTip}"/>
-                  <TextBlock Grid.Column="2" Grid.Row="1" Text="{Binding Channel.CaptureLabel}" Classes="hint" FontSize="11"
+                  <TextBlock Grid.Column="2" Grid.Row="1" Text="{Binding Channel.CaptureLabel}" Classes="hint" FontSize="{DynamicResource UiText.FontSize11}"
                              TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Channel.CaptureLabel}"
                              IsVisible="{Binding ShowsCaptureLabel}"/>
                   <!-- the microphone's switches behind one button at the end of the name column, wherever the
@@ -483,11 +670,11 @@
                        one is on, with the interface's phantom power lamp, lit while phantom power is on; under it
                        the input's gain, which reads the channel's volume while the volume fader moves -->
                   <Button Grid.Column="3" Name="MatrixProcessing" Classes="matrixProcessing fx" Classes.fxOn="{Binding ProcessingOn}"
-                          Padding="5,2" FontSize="11" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
-                          MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsProcessing}"
+                          Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                          MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsSwitchesButton}"
                           AutomationProperties.Name="{Binding ProcessingName}" ToolTip.Tip="{loc:Text Key=MatrixProcessingTip}">
                     <StackPanel Orientation="Horizontal" Spacing="4">
-                      <skin:StatusLed Name="MatrixPhantom" Kind="Power" IsOn="{Binding PhantomOn}" IsVisible="{Binding HasPhantom}"
+                      <skin:StatusLed Name="MatrixPhantom" Kind="Power" IsOn="{Binding PhantomOn}" Classes.phantomOff="{Binding !PhantomOn}"
                                       AutomationProperties.AccessibilityView="Raw"/>
                       <TextBlock Text="{loc:Text Key=MatrixProcessing}" VerticalAlignment="Center"/>
                     </StackPanel>
@@ -497,12 +684,19 @@
                       </Flyout>
                     </Button.Flyout>
                   </Button>
-                  <TextBlock Grid.Column="3" Grid.Row="1" Name="MatrixReadout" Text="{Binding Readout}" Classes="val" FontSize="11"
-                             HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowsReadout}"
-                             AutomationProperties.Name="{Binding ReadoutName}" ToolTip.Tip="{Binding ReadoutName}"/>
+                  <!-- a capture input whose only switch is Own clock: the switch itself, lit while it is on, no flyout -->
+                  <Button Grid.Column="3" Name="MatrixOwnClockButton" Classes="matrixProcessing fx" Classes.fxOn="{Binding Channel.OwnClock}"
+                          Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                          MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsOwnClockButton}" Click="OnToggleOwnClock"
+                          Content="{loc:Text Key=CaptureOwnClock}" AutomationProperties.Name="{Binding OwnClockName}" ToolTip.Tip="{Binding OwnClockTip}"/>
+                  <skin:LitText Grid.Column="3" Name="MatrixReadout" Text="{Binding Readout}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}"
+                                Classes.under="{Binding ShowsProcessing}" Classes.centred="{Binding !ShowsProcessing}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowsReadout}"
+                                AutomationProperties.Name="{Binding ReadoutName}" ToolTip.Tip="{Binding ReadoutName}"/>
                 </Grid>
               </Border>
-            <Border Width="{DynamicResource Ox.Matrix.CellWidth}" Padding="4,0" Name="MatrixSource">
+            <Border Width="{DynamicResource MatrixCellWidth}" Padding="4,0" Name="MatrixSource">
+              <Panel>
               <layout:StripPanel Spec="{Binding Spec}" Spacing="4" VerticalAlignment="Center">
                 <StackPanel layout:StripPanel.Part="meter" Orientation="Vertical" Spacing="1" VerticalAlignment="Center"
                             ToolTip.Tip="{loc:Text Key=ChannelMeterTip}">
@@ -519,6 +713,11 @@
                               Value="{Binding Unit.GainDb, Mode=TwoWay}" IsEnabled="{Binding !Unit.GainLocked, FallbackValue=False}"
                               AutomationProperties.Name="{Binding Unit.GainName}"/>
                     </layout:MeterFader>
+                    <!-- the gain lock at the end of the gain's line, as Line In's level lock is, while the head draws the interface's gain -->
+                    <ToggleButton Grid.Column="1" Name="MatrixUnitGainLock" Classes="lock" Content="{loc:Text Key=Lock}" IsChecked="{Binding Main.GainLocked, Mode=TwoWay}"
+                                  IsVisible="{Binding Unit.ShowGainLock, FallbackValue=False}"
+                                  Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                                  AutomationProperties.Name="{loc:Text Key=LockInputGain}" ToolTip.Tip="{loc:Text Key=GainLockTheDaemonRejectsEveryGainChange}"/>
                     <!-- an additional interface's gain, while this row carries that interface's input -->
                     <layout:MeterFader ShowsMeter="{Binding MeterUnderFader}" LeftLevel="{Binding Channel.MeterL}" RightLevel="{Binding Channel.MeterR}" Mono="{Binding Channel.MonoMeter}"
                                        LeftName="{Binding LeftLevelName}" RightName="{Binding RightLevelName}" VerticalAlignment="Center"
@@ -527,11 +726,21 @@
                               Value="{Binding ExtraUnit.GainDb, Mode=TwoWay}" IsEnabled="{Binding ExtraUnit.CanAdjustGain, FallbackValue=False}"
                               AutomationProperties.Name="{Binding ExtraUnit.GainName}"/>
                     </layout:MeterFader>
+                    <!-- a capture input's own gain, its source's volume, on a source OpenXLR does not drive; the range
+                         before the value, so the fader never clamps the gain to a range it is about to leave -->
+                    <layout:MeterFader ShowsMeter="{Binding MeterUnderFader}" LeftLevel="{Binding Channel.MeterL}" RightLevel="{Binding Channel.MeterR}" Mono="{Binding Channel.MonoMeter}"
+                                       LeftName="{Binding LeftLevelName}" RightName="{Binding RightLevelName}" VerticalAlignment="Center"
+                                       IsVisible="{Binding ShowsCaptureGain}">
+                      <Slider Name="MatrixCaptureGain" Classes="matrixFader" vm:FaderInput.Step="1"
+                              Minimum="{Binding Channel.CaptureGainMinDb}" Maximum="{Binding Channel.CaptureGainMaxDb}"
+                              Value="{Binding Channel.CaptureGainDb, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding Channel.CaptureGainName}" ToolTip.Tip="{Binding Channel.CaptureGainTip}"/>
+                    </layout:MeterFader>
                   </Grid>
                   <!-- the channel's own volume, under the gain where the row has one, the meter under it
                        otherwise; while the Wave XLR Pro's direct path carries this channel to the jacks, a
                        mark says it reaches the mixes only -->
-                  <Grid Name="MatrixVolumeLine" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsVisible="{Binding ShowsVolume}">
+                  <Grid Name="MatrixVolumeLine" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" IsVisible="{Binding ShowsVolume}">
                     <layout:MeterFader ShowsMeter="{Binding VolumeShowsMeter}" LeftLevel="{Binding Channel.MeterL}" RightLevel="{Binding Channel.MeterR}" Mono="{Binding Channel.MonoMeter}"
                                        LeftName="{Binding LeftLevelName}" RightName="{Binding RightLevelName}" VerticalAlignment="Center">
                       <Slider Name="MatrixVolume" Classes="matrixFader" vm:FaderInput.Step="0.01" Minimum="0" Maximum="1"
@@ -540,22 +749,32 @@
                               AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=ChannelVolumeName}}"
                               ToolTip.Tip="{Binding Channel.VolumeTip}"/>
                     </layout:MeterFader>
-                    <TextBlock Grid.Column="1" Name="MatrixVolumeNote" Text="&#x24D8;" Classes="h" FontSize="12" VerticalAlignment="Center"
+                    <TextBlock Grid.Column="1" Name="MatrixVolumeNote" Text="&#x24D8;" Classes="h" FontSize="{DynamicResource UiText.FontSize12}" VerticalAlignment="Center"
                                Cursor="Help" IsVisible="{Binding Channel.DirectMonitored}" ToolTip.Tip="{Binding Channel.VolumeTip}"
                                AutomationProperties.Name="{loc:Text Key=ChannelVolumeMixesOnly}"/>
+                    <!-- the link chip after the channel's volume, before the row's sends -->
+                    <ToggleButton Grid.Column="2" Name="MatrixLinkSends" Classes="linkChip" Content="{loc:Text Key=LinkSends}"
+                                  Padding="5,1" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
+                                  IsVisible="{Binding Channel.HasLinkedSends}" IsChecked="{Binding Channel.LinkedSends, Mode=TwoWay}"
+                                  AutomationProperties.Name="{Binding Channel.LinkedSendsName}" ToolTip.Tip="{loc:Text Key=LinkSendsTip}"/>
                   </Grid>
                 </StackPanel>
                 <Panel layout:StripPanel.Part="mute" VerticalAlignment="Center">
                   <ToggleButton Classes="mute mutemini matrixMute" IsVisible="{Binding CarriesUnit}" IsChecked="{Binding Unit.Mute, Mode=TwoWay}"
-                                IsEnabled="{Binding !Unit.PhantomSettling, FallbackValue=False}" Padding="5,2" FontSize="11" VerticalAlignment="Center"
+                                IsEnabled="{Binding !Unit.PhantomSettling, FallbackValue=False}" Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
                                 MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                                 AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=MixMuteName}}"
                                 ToolTip.Tip="{loc:Text Key=TheDeviceMutesThisInputForAbout13}"/>
                   <ToggleButton Name="MatrixExtraMute" Classes="mute mutemini matrixMute" IsChecked="{Binding ExtraUnit.Mute, Mode=TwoWay}"
-                                IsEnabled="{Binding ExtraUnit.CanMute, FallbackValue=False}" Padding="5,2" FontSize="11" VerticalAlignment="Center"
+                                IsEnabled="{Binding ExtraUnit.CanMute, FallbackValue=False}" Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
                                 MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding CarriesExtraUnit}"
                                 AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=MixMuteName}}"
                                 ToolTip.Tip="{loc:Text Key=TheDeviceMutesThisInputForAbout13}"/>
+                  <!-- a capture input's own mute, its source's, on a row that draws the source's gain -->
+                  <ToggleButton Name="MatrixCaptureMute" Classes="mute mutemini matrixMute" IsChecked="{Binding Channel.CaptureMuted, Mode=TwoWay}"
+                                Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
+                                MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsCaptureMute}"
+                                AutomationProperties.Name="{Binding Channel.CaptureMuteName}" ToolTip.Tip="{loc:Text Key=CaptureMuteTip}"/>
                 </Panel>
                 <!-- a capture input's plugin chain, the button an XLR row has, with the microphone's
                      EQ over it on a capture input the daemon reports one for, as on XLR 1.
@@ -564,17 +783,27 @@
                 <StackPanel layout:StripPanel.Part="effects" Name="MatrixCaptureEffectsPart" Spacing="2" VerticalAlignment="Center">
                   <Button Name="MatrixEq" Classes="matrixEq fx" Content="{loc:Text Key=Eq}"
                           Classes.fxOn="{Binding Channel.Eq.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Channel.Eq.IsFaulty, FallbackValue=False}"
-                          Padding="5,2" FontSize="11" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                          Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                           MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsEq}" Click="OnEq"
                           AutomationProperties.Name="{Binding Channel.Eq.ButtonName, FallbackValue=''}" ToolTip.Tip="{Binding Channel.Eq.ButtonTip, FallbackValue=''}"/>
                   <Button Name="MatrixCaptureInserts" Classes="matrixEffects fx" Content="{loc:Text Key=MatrixEffects}"
                           Classes.fxOn="{Binding Inserts.IsProcessing, FallbackValue=False}" Classes.fxOff="{Binding Inserts.IsOff, FallbackValue=False}"
-                          Padding="5,2" FontSize="11" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                          Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                           MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                           Click="OnXlrInserts" AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=InsertsTitle}}"
                           ToolTip.Tip="{loc:Text Key=InputChainHint}"/>
                 </StackPanel>
               </layout:StripPanel>
+              <!-- the channel's volume, while its fader moves and for a second after, where the row has no
+                   readout to show it in: a chip in the buttons' own face at the top of the column, as a send's
+                   level is over its cell, drawn over the head so the row keeps its height and widths -->
+              <Border Name="MatrixVolumeOverFader" Classes="matrixValueChip" HorizontalAlignment="Center" VerticalAlignment="Top"
+                      IsHitTestVisible="False" Padding="5,0" IsVisible="{Binding ShowsVolumeChip}"
+                      Background="{DynamicResource Ox.Control.Background}" BorderBrush="{DynamicResource Ox.Control.BorderBrush}"
+                      BorderThickness="{DynamicResource Ox.Control.BorderThickness}" CornerRadius="{DynamicResource Ox.Control.CornerRadius}">
+                <TextBlock Text="{Binding Channel.VolumeText}" FontSize="{DynamicResource UiText.FontSize11}" Foreground="{DynamicResource Ox.Control.Foreground}"/>
+              </Border>
+              </Panel>
             </Border>
           </DockPanel>
         </Border>
@@ -592,7 +821,7 @@
         <Border Classes="tile" Name="MatrixCorner" Background="Transparent" BorderBrush="Transparent">
           <StackPanel Orientation="Horizontal">
             <Panel Width="{DynamicResource Ox.Matrix.NameWidth}"/>
-            <Panel Width="{DynamicResource Ox.Matrix.CellWidth}"/>
+            <Panel Width="{DynamicResource MatrixCellWidth}"/>
           </StackPanel>
         </Border>
         <ItemsControl Name="MatrixColumns" ItemsSource="{Binding Columns}">
@@ -613,32 +842,116 @@
                     <layout:MeterFader layout:StripPanel.Part="master" ShowsMeter="{Binding Matrix.MeterUnderFader}"
                                        LeftLevel="{Binding Mix.MeterL}" RightLevel="{Binding Mix.MeterR}"
                                        LeftName="{loc:Text Key=LeftLevel}" RightName="{loc:Text Key=RightLevel}" VerticalAlignment="Center">
-                      <Slider Classes="matrixFader" vm:FaderInput.Step="0.01" Minimum="0" Maximum="{Binding Mix.VolumeRange.Maximum}"
+                      <Slider Name="MatrixMaster" Classes="matrixFader" vm:FaderInput.Step="0.01" Minimum="0" Maximum="{Binding Mix.VolumeRange.Maximum}"
+                              vm:FaderInput.IsAdjusting="{Binding VolumeAdjusting, Mode=OneWayToSource}"
                               Value="{Binding Mix.Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding MasterName}"/>
                     </layout:MeterFader>
                     <ToggleButton layout:StripPanel.Part="mute" Classes="mute mutemini matrixMute" IsChecked="{Binding Mix.Muted, Mode=TwoWay}"
-                                  Padding="5,2" FontSize="11" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                                  Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                                   AutomationProperties.Name="{Binding MuteName}" ToolTip.Tip="{Binding MuteName}"/>
-                    <Button layout:StripPanel.Part="effects" Classes="matrixEffects fx" Content="{loc:Text Key=MatrixEffects}"
-                            Classes.fxOn="{Binding Mix.Inserts.IsProcessing}" Classes.fxOff="{Binding Mix.Inserts.IsOff}"
-                            Padding="5,2" FontSize="11" VerticalAlignment="Center" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
-                            Click="OnMixInserts" AutomationProperties.Name="{Binding Mix.Inserts.ButtonText}"
-                            ToolTip.Tip="{loc:Text Key=StereoPluginsProcessingThisMixBeforeItReaches}"/>
+                    <!-- the mix's EQ over its plugin chain, in the order the signal meets them, one over
+                         the other as a microphone row has them, so the part keeps the chain's width -->
+                    <StackPanel layout:StripPanel.Part="effects" Name="MatrixMixEffectsPart" Spacing="2" VerticalAlignment="Center">
+                      <Button Name="MatrixMixEq" Classes="matrixEq fx" Content="{loc:Text Key=Eq}"
+                              Classes.fxOn="{Binding Mix.Eq.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Mix.Eq.IsFaulty, FallbackValue=False}"
+                              Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                              MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding Mix.HasEq}"
+                              IsEnabled="{Binding Mix.Eq.CanOpen, FallbackValue=False}" ToolTip.ShowOnDisabled="True" Click="OnMixEq"
+                              AutomationProperties.Name="{Binding Mix.Eq.ButtonName, FallbackValue=''}" ToolTip.Tip="{Binding Mix.Eq.ButtonTip, FallbackValue=''}"/>
+                      <Button Classes="matrixEffects fx" Content="{loc:Text Key=MatrixEffects}"
+                              Classes.fxOn="{Binding Mix.Inserts.IsProcessing}" Classes.fxOff="{Binding Mix.Inserts.IsOff}"
+                              Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                              MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                              Click="OnMixInserts" AutomationProperties.Name="{Binding Mix.Inserts.ButtonText}"
+                              ToolTip.Tip="{Binding Mix.Inserts.ButtonTip}"/>
+                    </StackPanel>
                   </layout:StripPanel>
                   <layout:StripPanel Spec="{Binding TextSpec}" Spacing="1">
                     <Grid layout:StripPanel.Part="identity" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
                       <vm:LayoutIconBlock Icon="{Binding Mix.Appearance.Icon}" Fallback="{Binding Mix.Appearance.DefaultIcon}" Classes="strip" Classes.layoutAccent="{Binding Mix.Appearance.HasColour}"
                                  VerticalAlignment="Center" IsVisible="{Binding ShowsIcon}"
                                  AutomationProperties.Name="{Binding Mix.Name}" ToolTip.Tip="{Binding Mix.Name}"/>
-                      <TextBlock Grid.Column="1" Text="{Binding Mix.Name}" Classes="strip" VerticalAlignment="Center"
-                                 TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowsName}" ToolTip.Tip="{Binding Mix.Name}"/>
-                      <Button Grid.Column="2" Classes="ghost reorderHandle" Classes.fixedPlace="{Binding HandleHidden}"
-                              Content="↔" Tag="{Binding Mix}"
-                              AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MoveItem}}"
-                              ToolTip.Tip="{loc:Text Key=DragOntoAnotherChannelYouCanEdit}"/>
+                      <skin:LitText Grid.Column="1" Text="{Binding Mix.Name}" Classes="strip" VerticalAlignment="Center"
+                                    TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowsName}" ToolTip.Tip="{Binding Mix.Name}"/>
+                      <!-- A monitor mix's dry switch, at the head's right edge as the FX button below sits
+                           at the strip's, and before the move handle while that shows: grey while off, green
+                           while on, and the volume in place of "Dry" while the master moves. -->
+                      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <!-- the dry switch again, before the maximizer's chip while that is on, so the chip
+                             and its amount hold the right edge; the same switch, one shown at a time -->
+                        <ToggleButton Name="MatrixDryChipLead" Classes="dryChip" Classes.showsVolume="{Binding ShowsVolumeChip}" Padding="5,0"
+                                      VerticalAlignment="Center" IsVisible="{Binding DryLeadsMaximizer}"
+                                      IsChecked="{Binding Mix.MonitorDry, Mode=TwoWay}" Content="{Binding DryChipText}"
+                                      FontSize="{DynamicResource UiText.FontSize11}"
+                                      AutomationProperties.Name="{Binding DryName}" ToolTip.Tip="{loc:Text Key=MonitorDryTip}"/>
+                        <!-- The Wave XLR Pro's maximizer while hardware mixing builds the mix on the unit, in
+                             the head beside the dry switch so the strip keeps its size: "Max", grey while off
+                             and green while on, the amount in its flyout. -->
+                        <Button Name="MatrixMixMaximizer" Classes="maxChip" Classes.on="{Binding Mix.MaximizerOn}" Padding="5,0"
+                                VerticalAlignment="Center" FontSize="{DynamicResource UiText.FontSize11}" IsVisible="{Binding Mix.ShowMaximizer}"
+                                IsEnabled="{Binding Mix.CanMaximize}" ToolTip.ShowOnDisabled="True"
+                                Content="{loc:Text Key=Maximizer}"
+                                AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MaximizerName}}" ToolTip.Tip="{Binding Mix.MaximizerTip}">
+                          <Button.Flyout>
+                            <Flyout Placement="Bottom">
+                              <StackPanel Name="MatrixMixMaximizerPanel" Width="240" Spacing="6">
+                                <TextBlock Text="{loc:Text Key=MaximizerTitle}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}"/>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                  <Slider Name="MatrixMixMaximizerAmount" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                                          TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding Mix.Maximizer, Mode=TwoWay}"
+                                          AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MaximizerName}}"/>
+                                  <skin:LitText Grid.Column="1" Text="{Binding Mix.MaximizerText}" Classes="val" VerticalAlignment="Center"/>
+                                </Grid>
+                                <skin:LitText Text="{Binding Mix.MaximizerReductionText}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}"/>
+                                <TextBlock Text="{loc:Text Key=MaximizerTip}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}" TextWrapping="Wrap"/>
+                              </StackPanel>
+                            </Flyout>
+                          </Button.Flyout>
+                        </Button>
+                        <ToggleButton Name="MatrixDryChip" Classes="dryChip" Classes.showsVolume="{Binding ShowsVolumeChip}" Padding="5,0"
+                                      VerticalAlignment="Center" IsVisible="{Binding DryTrailsMaximizer}"
+                                      IsChecked="{Binding Mix.MonitorDry, Mode=TwoWay}" Content="{Binding DryChipText}"
+                                      FontSize="{DynamicResource UiText.FontSize11}"
+                                      AutomationProperties.Name="{Binding DryName}" ToolTip.Tip="{loc:Text Key=MonitorDryTip}"/>
+                        <!-- the Aux mix's USB Aux port switch, where the interface has the port: a chip like the
+                             dry switch, grey while off and green while on -->
+                        <ToggleButton Name="MatrixAuxPortChip" Classes="dryChip" Padding="5,0" VerticalAlignment="Center"
+                                      IsVisible="{Binding Mix.ShowAuxPortToggle}" IsChecked="{Binding Mix.AuxPortEnabled, Mode=TwoWay}"
+                                      Content="{loc:Text Key=MatrixAuxPortChip}" FontSize="{DynamicResource UiText.FontSize11}"
+                                      AutomationProperties.Name="{loc:Text Key=ToUSBAuxPort}" ToolTip.Tip="{loc:Text Key=SendThisMixToTheSecondComputerOn}"/>
+                        <Button Name="MatrixColumnHandle" Classes="ghost reorderHandle" Classes.fixedPlace="{Binding HandleHidden}"
+                                Content="↔" Tag="{Binding Mix}"
+                                AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MoveItem}}"
+                                ToolTip.Tip="{loc:Text Key=DragOntoAnotherChannelYouCanEdit}"/>
+                      </StackPanel>
+                      <!-- the mix's volume while its master moves and for a second after, in the chip a send's
+                           level uses: opposite the name, drawn over the move handle and the end of a long name,
+                           so the head keeps its size -->
+                      <Border Grid.Column="1" Grid.ColumnSpan="2" Name="MatrixMasterChip" Classes="matrixValueChip" IsHitTestVisible="False" Padding="5,0"
+                              HorizontalAlignment="Right" VerticalAlignment="Center" IsVisible="{Binding ShowsVolumeOnlyChip}"
+                              Background="{DynamicResource Ox.Control.Background}" BorderBrush="{DynamicResource Ox.Control.BorderBrush}"
+                              BorderThickness="{DynamicResource Ox.Control.BorderThickness}" CornerRadius="{DynamicResource Ox.Control.CornerRadius}">
+                        <TextBlock Text="{Binding Mix.VolumeText}" FontSize="{DynamicResource UiText.FontSize11}" Foreground="{DynamicResource Ox.Control.Foreground}"/>
+                      </Border>
                     </Grid>
-                    <TextBlock layout:StripPanel.Part="outputs" Text="{Binding OutputsText}" Classes="hint" FontSize="11"
-                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding OutputsText}"/>
+                    <!-- what the mix plays to, and while the unit's maximizer is on its amount under the
+                         Max chip, which then stands last before the move handle -->
+                    <Grid layout:StripPanel.Part="outputs" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                      <TextBlock Text="{Binding OutputsText}" Classes="hint" FontSize="{DynamicResource UiText.FontSize11}"
+                                 TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding OutputsText}"/>
+                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                        <StackPanel.IsVisible>
+                          <MultiBinding Converter="{x:Static BoolConverters.And}">
+                            <Binding Path="Mix.ShowMaximizer"/>
+                            <Binding Path="Mix.MaximizerOn"/>
+                          </MultiBinding>
+                        </StackPanel.IsVisible>
+                        <TextBlock Name="MatrixMixMaximizerLevel" Text="{Binding Mix.MaximizerText}" Classes="hint" FontSize="{DynamicResource UiText.FontSize11}"
+                                   MinWidth="{Binding #MatrixMixMaximizer.Bounds.Width}" TextAlignment="Center"
+                                   AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MaximizerName}}"/>
+                        <Panel Width="{Binding #MatrixColumnHandle.Bounds.Width}" IsVisible="{Binding #MatrixColumnHandle.IsVisible}"/>
+                      </StackPanel>
+                    </Grid>
                   </layout:StripPanel>
                 </DockPanel>
               </Border>
@@ -671,7 +984,7 @@
                       <Panel>
                       <layout:StripPanel Spec="{Binding Spec}" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding HasSend}">
                         <ToggleButton layout:StripPanel.Part="mute" Classes="mute mutemini matrixMute" IsChecked="{Binding Send.Muted, Mode=TwoWay}"
-                                      Padding="5,2" FontSize="11" VerticalAlignment="Center"
+                                      Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
                                       MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                                       AutomationProperties.Name="{Binding MuteName}" ToolTip.Tip="{Binding MuteName}"/>
                         <layout:MeterFader layout:StripPanel.Part="fader" ShowsMeter="{Binding MeterUnderFader}"
@@ -681,8 +994,8 @@
                           <Slider Classes="matrixFader" vm:FaderInput.Step="0.01" vm:FaderInput.IsAdjusting="{Binding Adjusting, Mode=OneWayToSource}" Minimum="0" Maximum="1"
                                   Value="{Binding Send.Level, Mode=TwoWay}" AutomationProperties.Name="{Binding SendName}"/>
                         </layout:MeterFader>
-                        <TextBlock layout:StripPanel.Part="value" Text="{Binding Send.LevelText}" Classes="val" FontSize="11"
-                                   MinWidth="22" TextAlignment="Right" VerticalAlignment="Center"/>
+                        <skin:LitText layout:StripPanel.Part="value" Text="{Binding Send.LevelText}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}"
+                                      MinWidth="22" TextAlignment="Right" VerticalAlignment="Center"/>
                       </layout:StripPanel>
                       <!-- the send's level over the fader, where the skin puts it there: a chip in the
                            buttons' own face at the top of the cell, only while the fader is being moved -->
@@ -690,7 +1003,7 @@
                               IsHitTestVisible="False" Padding="5,0" IsVisible="{Binding ShowsValueChip}"
                               Background="{DynamicResource Ox.Control.Background}" BorderBrush="{DynamicResource Ox.Control.BorderBrush}"
                               BorderThickness="{DynamicResource Ox.Control.BorderThickness}" CornerRadius="{DynamicResource Ox.Control.CornerRadius}">
-                        <TextBlock Text="{Binding Send.LevelText}" FontSize="11" Foreground="{DynamicResource Ox.Control.Foreground}"/>
+                        <TextBlock Text="{Binding Send.LevelText}" FontSize="{DynamicResource UiText.FontSize11}" Foreground="{DynamicResource Ox.Control.Foreground}"/>
                       </Border>
                       </Panel>
                     </Border>

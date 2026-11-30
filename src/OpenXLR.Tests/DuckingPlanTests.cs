@@ -8,7 +8,7 @@ namespace OpenXLR.Tests;
 public sealed class DuckingPlanTests
 {
     internal static DuckingPlan Plan(string key = "xlr1", params string[] cells)
-        => new(key, cells.ToHashSet(StringComparer.Ordinal), -12, 12, 30, 200, true);
+        => new([key], cells.ToHashSet(StringComparer.Ordinal), -12, 12, 30, 200, true);
 
     [Fact]
     public void BusNamesCannotCollideWithLayoutIdsAndTheHelperUsesTheDuckBackend()
@@ -72,12 +72,13 @@ public sealed class DuckingPlanTests
         f.Mixer.SetDuckingPlan(Plan("xlr1", "music|monitor", "music|stream"));
         f.Mixer.SetChannelVolume("music", .5);
         f.Mixer.SetLevel("music", "stream", .8);
+        // The masters and the mix mute are on the mix sinks, not on the legs.
         f.Mixer.SetMixVolume("stream", .5);
-        Assert.Equal(((0.0, true), (.2, false)), f.Targets("music", "stream"));
+        Assert.Equal(((0.0, true), (.4, false)), f.Targets("music", "stream"));
         f.Mixer.SetMixVolume("monitor", .4);
         Assert.Equal(((0.0, true), (.5, false)), f.Targets("music", "monitor"));
         f.Mixer.SetMixMuted("stream", true);
-        Assert.Equal(((0.0, true), (.2, true)), f.Targets("music", "stream"));
+        Assert.Equal(((0.0, true), (.4, false)), f.Targets("music", "stream"));
         f.Mixer.SetChannelMuted("music", "monitor", true);
         Assert.True(f.Targets("music", "monitor").Bus.Muted);
         f.Mixer.SetExclusiveGroup(null, "Players", ["music", "chat"], _ => null);
@@ -86,7 +87,7 @@ public sealed class DuckingPlanTests
         Assert.True(f.Targets("music", "monitor").Bus.Muted);
         f.Mixer.DeleteExclusiveGroup("players", _ => null);
         f.Mixer.SetChannelMuted("music", "monitor", false);
-        f.Set("_hardwareMicChannel", "music");
+        f.Field<string?[]>("_hardwareMicChannels")[0] = "music";
         Assert.True(f.Targets("music", "monitor").Bus.Muted);
         Assert.False(f.Mixer.IsChannelMutedIn("music", "monitor"));
     }
@@ -150,18 +151,157 @@ public sealed class DuckingPlanTests
     }
 
     [Fact]
+    public void EachKeyIsOpenOnItsOwnBitAndAPausedMicrophoneClosesOnlyItsOwn()
+    {
+        using var f = new Sends();
+        f.Mixer.SetDuckingPlan(Plan("xlr1", "music|monitor") with { Keys = ["xlr1", "chat", "xlr2"] });
+        f.Mixer.SetChannelMuted("xlr2", "stream", false);
+        Assert.Equal(0b111, f.KeyMask);
+        // Chat silenced everywhere: its bit alone closes.
+        foreach (string mix in new[] { "monitor", "stream" }) f.Mixer.SetLevel("chat", mix, 0);
+        Assert.Equal(0b101, f.KeyMask);
+        // The microphone pause closes the microphones and leaves an application key.
+        foreach (string mix in new[] { "monitor", "stream" }) f.Mixer.SetLevel("chat", mix, 1);
+        f.Mixer.SetMonitorMuted(true);
+        f.Mixer.SetMonitorMuteMicrophones(true);
+        Assert.Equal(0b010, f.KeyMask);
+    }
+
+    [Fact]
+    public void APlanTakesOneToEightDistinctKeysInTheLayoutAndNoneOfThemDucked()
+    {
+        using var f = new Sends();
+        f.Mixer.SetDuckingPlan(Plan("xlr1", "music|monitor") with { Keys = ["xlr1", "chat"] });
+        Assert.Equal(["xlr1", "chat"], f.Field<DuckingPlan>("_duckPlan").Keys);
+        Assert.Throws<ArgumentException>(() => f.Mixer.SetDuckingPlan(Plan("xlr1", "music|monitor") with { Keys = [] }));
+        Assert.Throws<ArgumentException>(() => f.Mixer.SetDuckingPlan(Plan("xlr1", "music|monitor") with { Keys = ["xlr1", "xlr1"] }));
+        Assert.Throws<ArgumentException>(() => f.Mixer.SetDuckingPlan(Plan("xlr1", "music|monitor") with { Keys = ["xlr1", "gone"] }));
+        Assert.Throws<ArgumentException>(() => f.Mixer.SetDuckingPlan(Plan("xlr1", "chat|monitor") with { Keys = ["xlr1", "chat"] }));
+        Assert.Throws<ArgumentException>(() => f.Mixer.SetDuckingPlan(Plan("xlr1", "music|monitor")
+            with { Keys = [.. Enumerable.Range(0, DuckingSetup.MaxKeys + 1).Select(i => $"k{i}")] }));
+        // Pruning drops a deleted key and keeps the rest; the plan goes with the last.
+        DuckingPlan plan = Plan("xlr1", "music|monitor") with { Keys = ["xlr1", "music2"] };
+        MixerConfig config = MixerConfig.Default();
+        config = config with { Channels = [.. config.Channels, new("music2", "Music 2")] };
+        Assert.Equal(["xlr1"], plan.Prune(config.WithoutChannel("music2"))!.Keys);
+        MixerConfig noKeys = config.WithoutChannel("music2");
+        Assert.Null(plan.Prune(noKeys with { Channels = [.. noKeys.Channels.Where(c => c.Id != "xlr1")] }));
+    }
+
+    [Fact]
     public void AFailedInactiveLegWriteNeverOpensTheOtherPath()
     {
         using var f = new Sends();
         f.Mixer.SetDuckingPlan(Plan("xlr1", "music|monitor"));
         f.FailDirectMute = true;
         f.Clear();
+        // A leg the mixer has no record of writing, so its close is tried.
+        f.Field<System.Collections.IDictionary>("_legWritten").Clear();
         f.Mixer.SetLevel("music", "monitor", .4);
         Assert.DoesNotContain(f.CellWrites, s => s.StartsWith("set-sink-input-volume 32", StringComparison.Ordinal));
         Assert.Contains("music|monitor", f.Field<HashSet<string>>("_pendingCells"));
         f.FailDirectMute = false;
         f.Mixer.EnsureCellLevels();
         Assert.Contains("set-sink-input-volume 32 40%", f.CellWrites);
+    }
+
+    [Fact]
+    public void ASendWritesOnlyTheLevelOrMuteThatChanged()
+    {
+        using var f = new Sends();
+        f.Call("ReapplyMixLocked", "stream");   // every send into Stream written once
+        f.Clear();
+        f.Mixer.SetLevel("music", "stream", .5);
+        Assert.Equal(["set-sink-input-volume 31 50%"], f.CellWrites);
+        f.Clear();
+        f.Mixer.SetLevel("music", "stream", .5);
+        f.Mixer.SetLevel("music", "stream", .501);   // the same whole percent
+        Assert.Empty(f.CellWrites);
+        f.Mixer.SetLevel("music", "stream", .6);
+        Assert.Equal(["set-sink-input-volume 31 60%"], f.CellWrites);
+        f.Clear();
+        f.Mixer.SetChannelMuted("music", "stream", true);
+        Assert.Equal(["set-sink-input-mute 31 1"], f.CellWrites);
+        f.Clear();
+        // A master move on a recorded mix writes its sink and no send.
+        f.Mixer.SetMixVolume("stream", .5);
+        Assert.Empty(f.CellWrites);
+    }
+
+    [Fact]
+    public void ALegIsWrittenInFullAfterItsLegsAreFoundAgainOrAWriteFailed()
+    {
+        using var f = new Sends();
+        f.Mixer.SetLevel("music", "monitor", .4);
+        f.Clear();
+        // Finding the legs again forgets what was written to them.
+        f.Call("DiscoverLegsLocked");
+        f.Mixer.SetLevel("music", "monitor", .4);
+        Assert.Equal(["set-sink-input-volume 30 40%", "set-sink-input-mute 30 0"], f.CellWrites);
+        // A refused write forgets the leg: the next push writes its level too.
+        f.Mixer.SetChannelMuted("music", "monitor", true);
+        f.FailDirectMute = true;
+        f.Field<System.Collections.IDictionary>("_legWritten").Remove(30);
+        f.Mixer.SetChannelMuted("music", "monitor", true);
+        f.FailDirectMute = false;
+        f.Clear();
+        f.Mixer.SetChannelMuted("music", "monitor", true);
+        Assert.Equal(["set-sink-input-volume 30 40%", "set-sink-input-mute 30 1"], f.CellWrites);
+        f.Clear();
+        // The sweep found the leg moved from outside: every value goes again.
+        f.Call("ForgetLegWritesLocked", "music|monitor");
+        f.Call("ApplyCellLocked", "music", "monitor");
+        Assert.Equal(["set-sink-input-volume 30 40%", "set-sink-input-mute 30 1"], f.CellWrites);
+        f.Clear();
+        f.Mixer.ForgetGraph();
+        Assert.Empty(f.Field<System.Collections.IDictionary>("_legWritten"));
+    }
+
+    [Fact]
+    public void ARecordedMixMasterAndMuteAreOneWriteToItsSink()
+    {
+        using var f = new Sends();
+        f.Mixer.SetDuckingPlan(Plan("xlr1", "music|stream"));
+        f.Clear();
+        f.Mixer.SetMixVolume("stream", .5);
+        Assert.Equal(["set-sink-volume OpenXLR_mix_stream 50%"], f.Writes);
+        f.Clear();
+        f.Mixer.SetMixMuted("stream", true);
+        Assert.Equal(["set-sink-mute OpenXLR_mix_stream 1"], f.Writes);
+        f.Clear();
+        f.Mixer.SetMixVolume("stream", 2);   // a recorded mix stays within 100%
+        Assert.Equal(["set-sink-volume OpenXLR_mix_stream 100%"], f.Writes);
+        // An undo of a master is one write too.
+        f.Clear();
+        var outcomes = f.Mixer.ApplyScenePatch([new(new(SceneField.MixVolume, "stream"), 1.0, .5)]);
+        Assert.Equal([ScenePatchOutcome.Applied], outcomes);
+        Assert.Equal(["set-sink-volume OpenXLR_mix_stream 50%"], f.Writes);
+    }
+
+    [Fact]
+    public void TheSweepHoldsARecordedMixSinkAtItsMasterAndADuckBusAtFullLevel()
+    {
+        using var f = new Sends();
+        f.Mixer.SetMixVolume("stream", .8);
+        f.Mixer.SetMixMuted("stream", true);
+        f.Clear();
+        // The desktop moved the Stream sink, its duck bus and the Monitor sink.
+        IReadOnlyList<OwnSinkLevel> levels =
+        [
+            new("OpenXLR_mix_stream", .125, false) { DesktopVolume = .5 },
+            new("OpenXLR_mix_stream.duck", .125, false) { DesktopVolume = .5 },
+            new("OpenXLR_mix_monitor", .125, false) { DesktopVolume = .5 },
+        ];
+        var restored = (IReadOnlyList<string>)f.Call("EnsureOwnSinkLevelsLocked", levels, Array.Empty<OwnStageStream>())!;
+        Assert.Equal(["OpenXLR_mix_stream", "OpenXLR_mix_stream.duck"], restored);
+        Assert.Equal(["set-sink-volume OpenXLR_mix_stream 80%", "set-sink-mute OpenXLR_mix_stream 1",
+            "set-sink-volume OpenXLR_mix_stream.duck 100%"], f.Writes);
+        // A sink already on its master and mute is left alone.
+        f.Clear();
+        restored = (IReadOnlyList<string>)f.Call("EnsureOwnSinkLevelsLocked",
+            (IReadOnlyList<OwnSinkLevel>)[new("OpenXLR_mix_stream", .512, true) { DesktopVolume = .8 }], Array.Empty<OwnStageStream>())!;
+        Assert.Empty(restored);
+        Assert.Empty(f.Writes);
     }
 
     [Fact]
@@ -255,10 +395,11 @@ public sealed class DuckingPlanTests
         public bool FailDirectMute { set { if (value) File.WriteAllText(Path.Combine(_dir, "fail"), ""); else File.Delete(Path.Combine(_dir, "fail")); } }
         public T Field<T>(string name) => (T)typeof(Mixer).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Mixer)!;
         public void Set(string name, object value) => typeof(Mixer).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Mixer, value);
-        public bool KeyOpen => (bool)Call("DuckKeyOpenLocked")!;
+        public bool KeyOpen => KeyMask != 0;
+        public int KeyMask => (int)Call("DuckKeyOpenLocked")!;
         public ((double Level, bool Muted) Direct, (double Level, bool Muted) Bus) Targets(string channel, string mix)
             => (((double, bool), (double, bool)))Call("CellLegTargetsLocked", channel, mix, false)!;
-        private object? Call(string name, params object[] args)
+        public object? Call(string name, params object[] args)
             => typeof(Mixer).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(Mixer, args);
 
         public Sends()

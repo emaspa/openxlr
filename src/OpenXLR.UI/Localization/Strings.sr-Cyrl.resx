@@ -116,7 +116,7 @@
     <value>Тамно</value>
   </data>
   <data name="AppearanceDialogHint" xml:space="preserve">
-    <value>Прозор, терминалски миксер и Stream Deck тастери приказују икону и боју. Усмеравање и нивои се не мењају.</value>
+    <value>Интерфејс, терминалски миксер и Stream Deck тастери приказују икону и боју. Усмеравање и нивои се не мењају.</value>
   </data>
   <data name="AppearanceLight" xml:space="preserve">
     <value>Светло</value>
@@ -235,6 +235,15 @@
   <data name="CaptureConnectedPort" xml:space="preserve">
     <value>Повезано · порт {0}</value>
   </data>
+  <data name="CaptureGainName" xml:space="preserve">
+    <value>Појачање: {0}</value>
+  </data>
+  <data name="CaptureGainHardwareTip" xml:space="preserve">
+    <value>Сопствено појачање снимања уређаја, како га приказује његова ALSA контрола. Могу га мењати и други програми; канал их прати.</value>
+  </data>
+  <data name="CaptureGainSoftwareTip" xml:space="preserve">
+    <value>Ниво извора у PipeWire-у; на 0 dB звук пролази онакав какав га уређај шаље. Могу га мењати и други програми; канал их прати.</value>
+  </data>
   <data name="CaptureOfflinePair" xml:space="preserve">
     <value>Није повезано · пар {0}</value>
   </data>
@@ -344,6 +353,45 @@
   <data name="ColourPlaceholder" xml:space="preserve">
     <value>#RRGGBB или празно за боје теме</value>
   </data>
+  <data name="ColourNone" xml:space="preserve">
+    <value>Без боје</value>
+  </data>
+  <data name="ColourRed" xml:space="preserve">
+    <value>Црвена</value>
+  </data>
+  <data name="ColourOrange" xml:space="preserve">
+    <value>Наранџаста</value>
+  </data>
+  <data name="ColourYellow" xml:space="preserve">
+    <value>Жута</value>
+  </data>
+  <data name="ColourLime" xml:space="preserve">
+    <value>Светлозелена</value>
+  </data>
+  <data name="ColourGreen" xml:space="preserve">
+    <value>Зелена</value>
+  </data>
+  <data name="ColourTeal" xml:space="preserve">
+    <value>Плавозелена</value>
+  </data>
+  <data name="ColourCyan" xml:space="preserve">
+    <value>Цијан</value>
+  </data>
+  <data name="ColourBlue" xml:space="preserve">
+    <value>Плава</value>
+  </data>
+  <data name="ColourIndigo" xml:space="preserve">
+    <value>Индиго</value>
+  </data>
+  <data name="ColourPurple" xml:space="preserve">
+    <value>Љубичаста</value>
+  </data>
+  <data name="ColourPink" xml:space="preserve">
+    <value>Ружичаста</value>
+  </data>
+  <data name="ColourBrown" xml:space="preserve">
+    <value>Смеђа</value>
+  </data>
   <data name="CompactShowsOneChannelStripWithEvery" xml:space="preserve">
     <value>Сажети приказ показује једну траку канала са свим слањима. Мини приказ показује слање тог канала у један микс с главним нивоом микса и склања УЛАЗЕ, СЛУШАЛИЦЕ и АПЛИКАЦИЈЕ. Изабери канал и микс изнад подмиксера. Нивои и усмеравање се не мењају.</value>
   </data>
@@ -361,9 +409,6 @@
   </data>
   <data name="ConnectionLostUnconfirmed" xml:space="preserve">
     <value>Веза је прекинута; измена није потврђена.</value>
-  </data>
-  <data name="ContributorsAndCredits" xml:space="preserve">
-    <value>Сарадници и заслуге</value>
   </data>
   <data name="Controls" xml:space="preserve">
     <value>Контроле</value>
@@ -446,6 +491,9 @@
   <data name="DaemonRestartedSubmixerOn" xml:space="preserve">
     <value>Сервис је поново покренут с укљученим подмиксером.</value>
   </data>
+  <data name="DaemonStateUnreadableNote" xml:space="preserve">
+    <value>Сервис (v{0}) је послао стање које овај прозор (v{1}) не може да прочита; контроле приказују последње прочитано стање. Поново покрени сервис да користиш инсталирану верзију.</value>
+  </data>
   <data name="DaemonVersionNote" xml:space="preserve">
     <value>Сервис је v{0}; овај прозор је v{1}. Поново покрени сервис да користиш инсталирану верзију.</value>
   </data>
@@ -503,6 +551,9 @@
   <data name="DeletePreset" xml:space="preserve">
     <value>Обриши пресет</value>
   </data>
+  <data name="DeleteProfileTitle" xml:space="preserve">
+    <value>Обрисати профил?</value>
+  </data>
   <data name="DeleteThisProfile" xml:space="preserve">
     <value>Обриши овај профил</value>
   </data>
@@ -546,10 +597,10 @@
     <value>Усмеравање фокусиране апликације за OpenDeck је укључено. Изабери канале испод да доделиш пречице рачунара.</value>
   </data>
   <data name="DesktopKeysIntro" xml:space="preserve">
-    <value>Усмеравање фокусиране апликације користи KDE Plasma. Укључи га за OpenDeck тастере, па изабери канале испод да доделиш пречице кроз дијалог дозвола радне површине. Нека OpenXLR остане покренут, и у системској палети.</value>
+    <value>Усмеравање фокусиране апликације користи KDE Plasma, Sway, Hyprland, Niri, X11 или GNOME Shell. Укључи га за OpenDeck тастере, па изабери канале испод да доделиш пречице кроз дијалог дозвола радне површине. Нека OpenXLR остане покренут, и у системској палети.</value>
   </data>
   <data name="DesktopKeysNote" xml:space="preserve">
-    <value>Пречице за канале апликација, јачину и системски излаз, као и усмеравање фокусиране апликације за OpenDeck, које захтева KDE Plasma.</value>
+    <value>Пречице за канале апликација, јачину и системски излаз, као и усмеравање фокусиране апликације за OpenDeck, које захтева KDE Plasma, Sway, Hyprland, Niri, X11 или GNOME Shell.</value>
   </data>
   <data name="DesktopKeysTitle" xml:space="preserve">
     <value>Тастери радне површине OpenXLR-а</value>
@@ -574,6 +625,18 @@
   </data>
   <data name="DiagnosticsSavedTo" xml:space="preserve">
     <value>сачувано у {0}</value>
+  </data>
+  <data name="MarkGlitch" xml:space="preserve">
+    <value>Означи сметњу</value>
+  </data>
+  <data name="MarkGlitchHint" xml:space="preserve">
+    <value>Чуо си пуцкетање или прекид? Одмах га означи, овде или са Ctrl+G у главном прозору, па прикупи дијагностику: timeline.txt у архиви показује шта се променило у 30 секунди пре сваке ознаке.</value>
+  </data>
+  <data name="GlitchMarkedAt" xml:space="preserve">
+    <value>Сметња означена у {0}</value>
+  </data>
+  <data name="GlitchNotMarked" xml:space="preserve">
+    <value>Није означено: {0}</value>
   </data>
   <data name="DirectMonitorBlendLeftOnlyYourMicRight" xml:space="preserve">
     <value>Однос директног слушања: лево = само микрофон, десно = само звук рачунара</value>
@@ -761,8 +824,8 @@
   <data name="Forget" xml:space="preserve">
     <value>Заборави</value>
   </data>
-  <data name="ForReproducingABridgedPluginFailureForA" xml:space="preserve">
-    <value>За понављање грешке повезаног додатка ради пријаве проблема. Претрага постаје много спорија и прави велике дневнике. Укључи ово, притисни Претражи поново у ДОДАЦИМА, сачекај завршетак, прикупи дијагностику, па искључи. Претрага поново покушава с неуспелим пакетима; успешни непромењени пакети остају у кешу.</value>
+  <data name="ForReproducingAWindowsPluginFailureForA" xml:space="preserve">
+    <value>За понављање грешке Windows додатка ради пријаве проблема. Претрага постаје много спорија и прави велике дневнике. Укључи ово, притисни Претражи поново у ДОДАЦИМА, сачекај завршетак, прикупи дијагностику, па искључи. Претрага поново покушава с неуспелим пакетима; успешни непромењени пакети остају у кешу.</value>
   </data>
   <data name="FrontJack" xml:space="preserve">
     <value>Предњи прикључак</value>
@@ -796,9 +859,6 @@
   </data>
   <data name="HearingB" xml:space="preserve">
     <value>Слуша се B</value>
-  </data>
-  <data name="HearLiveMic" xml:space="preserve">
-    <value>Слушај микрофон уживо</value>
   </data>
   <data name="HiddenInTheMixer" xml:space="preserve">
     <value>скривено у миксеру</value>
@@ -953,14 +1013,32 @@
   <data name="LatencyUnknown" xml:space="preserve">
     <value>Кашњење: непознато. Изједначавање кашњења га рачуна као нулу.</value>
   </data>
+  <data name="LatencyReportedMeasured" xml:space="preserve">
+    <value>Кашњење: {0:0.##} ms пријављено, {1:0.#} ms измерено</value>
+  </data>
+  <data name="LatencyReportedMeasuring" xml:space="preserve">
+    <value>Кашњење: {0:0.##} ms пријављено, мери се</value>
+  </data>
+  <data name="LatencyUnreportedMeasured" xml:space="preserve">
+    <value>Кашњење: није пријављено, {0:0.#} ms измерено. Изједначавање кашњења га рачуна као нулу.</value>
+  </data>
+  <data name="LatencyUnreportedMeasuring" xml:space="preserve">
+    <value>Кашњење: није пријављено, мери се. Изједначавање кашњења га рачуна као нулу.</value>
+  </data>
   <data name="LeftLevel" xml:space="preserve">
     <value>Леви ниво</value>
   </data>
   <data name="LevelLock" xml:space="preserve">
     <value>Закључај ниво</value>
   </data>
-  <data name="LineInUsbAux" xml:space="preserve">
-    <value>Line In / USB Aux</value>
+  <data name="LineIn" xml:space="preserve">
+    <value>Line In</value>
+  </data>
+  <data name="LineInGain" xml:space="preserve">
+    <value>Line In појач.</value>
+  </data>
+  <data name="LineInJack" xml:space="preserve">
+    <value>Line In прикључак</value>
   </data>
   <data name="LoadPreset" xml:space="preserve">
     <value>Учитај пресет</value>
@@ -970,9 +1048,6 @@
   </data>
   <data name="Lock" xml:space="preserve">
     <value>Закљ.</value>
-  </data>
-  <data name="LoopSample" xml:space="preserve">
-    <value>Понављај узорак</value>
   </data>
   <data name="LowCut" xml:space="preserve">
     <value>Одсецање ниских</value>
@@ -1251,7 +1326,7 @@
     <value>Отвори изворни уређивач додатка</value>
   </data>
   <data name="OpenSourceControlSuiteForElgatoXLRInterfaces" xml:space="preserve">
-    <value>Отворени софтвер за контролу Elgato XLR интерфејса на Linux-у (Wave XLR Pro, XLR Dock, XLR Dock MK.2, Wave XLR, Wave XLR MK.2): хардверске контроле преко анализираних протокола, PipeWire подмиксер налик Wave Link-у с каналима по апликацији и виртуелним микрофонима, слушање на више излаза, наменски микс за други рачунар на USB Aux порту и OpenDeck додатак за Stream Deck контролу.</value>
+    <value>Отворени софтвер за контролу Elgato XLR интерфејса и USB микрофона на Linux-у (Wave XLR Pro, XLR Dock, XLR Dock MK.2, Wave XLR, Wave XLR MK.2, Wave:3, Wave:3 MK.2, Wave:1): хардверске контроле преко анализираних протокола, PipeWire подмиксер налик Wave Link-у с каналима по апликацији и виртуелним микрофонима, слушање на више излаза, наменски микс за други рачунар на USB Aux порту и OpenDeck додатак за Stream Deck контролу.</value>
   </data>
   <data name="OpenTheManualSectionOnInstallingPlugins" xml:space="preserve">
     <value>Отвори одељак упутства о инсталирању додатака</value>
@@ -1300,6 +1375,33 @@
   </data>
   <data name="Options" xml:space="preserve">
     <value>Опције</value>
+  </data>
+  <data name="OptionsTabGeneral" xml:space="preserve">
+    <value>Опште</value>
+  </data>
+  <data name="OptionsTabAudio" xml:space="preserve">
+    <value>Звук</value>
+  </data>
+  <data name="OptionsTabPlugins" xml:space="preserve">
+    <value>Додаци</value>
+  </data>
+  <data name="OptionsTabAppearance" xml:space="preserve">
+    <value>Изглед</value>
+  </data>
+  <data name="OptionsTabSupport" xml:space="preserve">
+    <value>Подршка</value>
+  </data>
+  <data name="LockActiveOutputVolume" xml:space="preserve">
+    <value>Закључај јачину активног излаза</value>
+  </data>
+  <data name="LockActiveOutputVolumeHint" xml:space="preserve">
+    <value>Држи један излаз на јачини коју сада има: Подраз. излаз изабран изнад, иначе подразумевани излаз радне површине. Ако је то OpenXLR уређај, држи се први излаз МОНИТОРА. Да закључаш други излаз, искључи закључавање па га поново укључи.</value>
+  </data>
+  <data name="OutputVolumeLockHolding" xml:space="preserve">
+    <value>{0}: јачина је закључана на {1:0}%.</value>
+  </data>
+  <data name="OutputVolumeLockSuspended" xml:space="preserve">
+    <value>{0} се миксује на уређају. Закључавање на {1:0}% наставља се када миксовање пређе на овај рачунар.</value>
   </data>
   <data name="OutputMixesHeading" xml:space="preserve">
     <value>ИЗЛАЗНИ МИКСЕВИ</value>
@@ -1436,6 +1538,8 @@
   <data name="ShowHiddenHint" xml:space="preserve">
     <value>Прикажи избледело канале и миксеве скривене у Уреди распоред, на њиховим местима. Раде као и обично; распоред се не мења.</value>
   </data>
+  <data name="RouteAppsByDefault" xml:space="preserve"><value>Аутоматски усмери апликације без доделе</value></data>
+  <data name="RouteAppsByDefaultHint" xml:space="preserve"><value>Искључи да би апликације остале на радној површини док им не доделиш канал. Сачуване доделе и даље важе. Апликације које користе OpenXLR као подразумевани системски излаз и даље могу да се чују кроз тај канал.</value></data>
   <data name="PreAssignAChannelToAnAppThat" xml:space="preserve">
     <value>Унапред додели канал апликацији која још није репродуковала звук. Идентитет се претпоставља из покретача; ако апликација при првој репродукцији пријави нешто друго, појављује се као нова ставка.</value>
   </data>
@@ -1508,12 +1612,18 @@
   <data name="PrimaryInterface" xml:space="preserve">
     <value>Главни интерфејс</value>
   </data>
+  <data name="ProfileDeleteMessage" xml:space="preserve">
+    <value>Обрисати профил "{0}" за овај уређај? Ово се не може поништити.</value>
+  </data>
   <data name="ProfileName" xml:space="preserve">
     <value>назив профила</value>
   </data>
   <data name="ProfileOverwriteMessage" xml:space="preserve">
     <value>Профил под називом "{0}" већ постоји за овај уређај.
 Чување га замењује тренутном сценом.</value>
+  </data>
+  <data name="ActiveProfileLabel" xml:space="preserve">
+    <value>({0})</value>
   </data>
   <data name="Profiles" xml:space="preserve">
     <value>Профили</value>
@@ -1550,9 +1660,6 @@
   </data>
   <data name="Record" xml:space="preserve">
     <value>Сними</value>
-  </data>
-  <data name="RecordUpToTenSecondsOfYour" xml:space="preserve">
-    <value>Сними до десет секунди микрофона, па понављај снимак кроз тренутне ефекте. Подешавај их док слушаш исти снимак.</value>
   </data>
   <data name="Refresh" xml:space="preserve">
     <value>Освежи</value>
@@ -1716,6 +1823,12 @@
   <data name="Running" xml:space="preserve">
     <value>покренуто</value>
   </data>
+  <data name="RunOnItsOwnBlock" xml:space="preserve">
+    <value>Покрени у сопственом блоку (додаје кашњење)</value>
+  </data>
+  <data name="RunOnItsOwnBlockTip" xml:space="preserve">
+    <value>За ефекат који не стиже да прати: звук сецка или интерфејс нестаје док ради. Ефекат тада обрађује 1024 узорка одједном у сопственој нити, што додаје фиксно кашњење, 32 ms при величини блока од 256. Промена поново покреће ефекат и на тренутак прекида његов звук.</value>
+  </data>
   <data name="RunThisInsertInItsOwnProcessWhich" xml:space="preserve">
     <value>Покрени овај ефекат у сопственом процесу, што омогућава отварање његовог уређивача. Промена поново гради ланац и накратко прекида звук.</value>
   </data>
@@ -1745,6 +1858,9 @@
   </data>
   <data name="SaveLoadImportAndExportPresetsFor" xml:space="preserve">
     <value>Сачувај, учитај, увези и извези пресете за овај додатак</value>
+  </data>
+  <data name="SaveOverThisProfile" xml:space="preserve">
+    <value>Сачувај тренутну сцену у овај профил</value>
   </data>
   <data name="SavePreset" xml:space="preserve">
     <value>Сачувај пресет</value>
@@ -1876,18 +1992,6 @@
   <data name="SoftClipGuardUnavailable" xml:space="preserve">
     <value>Софтверски ClipGuard није доступан</value>
   </data>
-  <data name="SoundCheck" xml:space="preserve">
-    <value>Sound Check</value>
-  </data>
-  <data name="SoundCheckEmpty" xml:space="preserve">
-    <value>Микрофон уживо. Нема снимљеног узорка</value>
-  </data>
-  <data name="SoundCheckLooping" xml:space="preserve">
-    <value>Понављање {0:0.0} секунди кроз активни ланац</value>
-  </data>
-  <data name="SoundCheckReady" xml:space="preserve">
-    <value>Микрофон уживо. {0:0.0} секунди спремно за понављање</value>
-  </data>
   <data name="SoundCheckRecording" xml:space="preserve">
     <value>Снимање: {0:0.0} / 10 секунди</value>
   </data>
@@ -1930,9 +2034,6 @@
   <data name="StopAndDiscard" xml:space="preserve">
     <value>Заустави и одбаци</value>
   </data>
-  <data name="StopOrCloseThisWindowToRestoreTheMicrophoneAndDiscardTheSampleTheSessi" xml:space="preserve">
-    <value>Заустави или затвори овај прозор да вратиш микрофон и одбациш узорак. Сесија се завршава и при промени извора, губитку уређаја, брисању канала, поновном покретању сервиса или после десет минута. Измене ефеката остају.</value>
-  </data>
   <data name="StoreA" xml:space="preserve">
     <value>Сачувај A</value>
   </data>
@@ -1962,6 +2063,9 @@
   </data>
   <data name="MixerWaitingForAudioServer" xml:space="preserve">
     <value>Миксер чека звучни сервер, који није одговорио при покретању сервиса. Појавиће се овде чим сервер одговори, без поновног покретања.</value>
+  </data>
+  <data name="MixerRebuildingAfterAudioServer" xml:space="preserve">
+    <value>Миксер се поново гради јер се звучни сервер поново покренуо или изгубио један од својих уређаја. Појавиће се овде чим сервер одговори, без поновног покретања.</value>
   </data>
   <data name="SubmixerIsOffTurnItOnInOptions" xml:space="preserve">
     <value>Подмиксер је искључен. Укључи га у Опцијама за канале по апликацији, миксеве, виртуелне микрофоне и ефекте; OpenXLR тренутно контролише само хардвер.</value>
@@ -1999,9 +2103,6 @@
   <data name="ThePluginOperation" xml:space="preserve">
     <value>радња додатка</value>
   </data>
-  <data name="TheRecordingStaysInMemoryItIsCapturedBeforeSoftwareEffectsButAfterTheI" xml:space="preserve">
-    <value>Снимак остаје у меморији. Снима се пре софтверских ефеката, али после појачања и хардверске обраде интерфејса.</value>
-  </data>
   <data name="TheRescan" xml:space="preserve">
     <value>поновна претрага</value>
   </data>
@@ -2015,7 +2116,7 @@
     <value>усклађивање</value>
   </data>
   <data name="MonitorOutputRoutingTip" xml:space="preserve">
-    <value>Означи сваки излаз који желиш да чујеш, па изабери један или више миксева поред сваког излаза. Миксеви се сабирају на постојећим нивоима. Бар један микс мора остати изабран; уклони ознаку излаза да га искључиш. Headphones 1/2 и Line Out на Wave XLR Pro деле један извор. Његов USB Aux порт прати засебни Aux микс. Системски подразумевани уређаји за апликације подешавају се у Опцијама.</value>
+    <value>Означи сваки излаз који желиш да чујеш, па изабери један или више миксева поред сваког излаза. Миксеви се сабирају на постојећим нивоима. Бар један микс мора остати изабран; уклони ознаку излаза да га искључиш. Headphones 1, Headphones 2 и Line Out на Wave XLR Pro могу сваки да пуштају свој извор. Његов USB Aux порт прати засебни Aux микс. Системски подразумевани уређаји за апликације подешавају се у Опцијама.</value>
   </data>
   <data name="TimeNotRecorded" xml:space="preserve">
     <value>време није забележено</value>
@@ -2028,6 +2129,9 @@
   </data>
   <data name="ToUSBAuxPort" xml:space="preserve">
     <value>Ка USB Aux порту</value>
+  </data>
+  <data name="MatrixAuxPortChip" xml:space="preserve">
+    <value>USB</value>
   </data>
   <data name="TrayOnly" xml:space="preserve">
     <value>Само системска палета</value>
@@ -2095,11 +2199,20 @@
   <data name="ChooseOutputMixes" xml:space="preserve">
     <value>Изабери један или више миксева за овај излаз.</value>
   </data>
+  <data name="MonitorIdleRelease" xml:space="preserve">
+    <value>Дозволи прелазак на други уређај у тишини</value>
+  </data>
+  <data name="MonitorIdleReleaseTip" xml:space="preserve">
+    <value>После 10 секунди тишине у миксевима овог излаза, OpenXLR уклања његову везу, па се ток слушалица зауставља и multipoint слушалице могу да пређу на други уређај, на пример телефон. Веза се враћа чим неки микс има звук, а први тренутак тог звука може да се изгуби док се слушалице поново повезују. Микс који носи твој микрофон никад није тих, па излаз остаје повезан.</value>
+  </data>
   <data name="WINDOW" xml:space="preserve">
     <value>ПРОЗОР</value>
   </data>
   <data name="WindowsPluginsChecking" xml:space="preserve">
-    <value>Windows додаци: провера yabridge-а…</value>
+    <value>Windows додаци: провера…</value>
+  </data>
+  <data name="YabridgeInstalledUnused" xml:space="preserve">
+    <value>yabridge {0} је инсталиран. Ниједан ефекат га не користи.</value>
   </data>
   <data name="WindowsPluginsNoAnswer" xml:space="preserve">
     <value>Windows додаци: сервис није одговорио.</value>
@@ -2173,11 +2286,161 @@
   <data name="MoreActions" xml:space="preserve">
     <value>Још радњи</value>
   </data>
+  <data name="Undo" xml:space="preserve">
+    <value>Опозови</value>
+  </data>
+  <data name="Redo" xml:space="preserve">
+    <value>Понови</value>
+  </data>
+  <data name="UndoStep" xml:space="preserve">
+    <value>Опозови: {0} (Ctrl+Z)</value>
+  </data>
+  <data name="RedoStep" xml:space="preserve">
+    <value>Понови: {0} (Ctrl+Shift+Z)</value>
+  </data>
+  <data name="NothingToUndo" xml:space="preserve">
+    <value>Нема шта да се опозове (Ctrl+Z)</value>
+  </data>
+  <data name="NothingToRedo" xml:space="preserve">
+    <value>Нема шта да се понови (Ctrl+Shift+Z)</value>
+  </data>
+  <data name="UndidStep" xml:space="preserve">
+    <value>Опозвано: {0}</value>
+  </data>
+  <data name="RedidStep" xml:space="preserve">
+    <value>Поновљено: {0}</value>
+  </data>
+  <data name="HistorySendLevel" xml:space="preserve">
+    <value>ниво за {0} у {1}</value>
+  </data>
+  <data name="HistoryChannelVolume" xml:space="preserve">
+    <value>јачина за {0}</value>
+  </data>
+  <data name="HistoryMixVolume" xml:space="preserve">
+    <value>јачина за {0}</value>
+  </data>
+  <data name="HistorySendMute" xml:space="preserve">
+    <value>утишавање за {0} у {1}</value>
+  </data>
+  <data name="HistoryMixMute" xml:space="preserve">
+    <value>утишавање за {0}</value>
+  </data>
+  <data name="HistoryExclusiveGroup" xml:space="preserve">
+    <value>пребацивање у {0}</value>
+  </data>
+  <data name="LinkSends" xml:space="preserve">
+    <value>Повежи</value>
+  </data>
+  <data name="LinkSendsName" xml:space="preserve">
+    <value>Повежи слања за {0}</value>
+  </data>
+  <data name="HistoryLinkedSends" xml:space="preserve">
+    <value>повезана слања за {0}</value>
+  </data>
+  <data name="LinkSendsTip" xml:space="preserve">
+    <value>Повезује слања овог канала: сваки микс добија исти ниво, а померање једног слања помера сва. Повезивање узима ниво првог микса. Утишавање остаје засебно за сваки микс.</value>
+  </data>
+  <data name="HistoryEq" xml:space="preserve">
+    <value>EQ за {0}</value>
+  </data>
+  <data name="HistoryMixEq" xml:space="preserve">
+    <value>EQ за {0}</value>
+  </data>
+  <data name="HistoryNoiseRemoval" xml:space="preserve">
+    <value>уклањање шума за {0}</value>
+  </data>
+  <data name="HistoryVoiceChanger" xml:space="preserve">
+    <value>мењач гласа за {0}</value>
+  </data>
+  <data name="HistoryCompressor" xml:space="preserve">
+    <value>компресор за {0}</value>
+  </data>
+  <data name="HistoryExpander" xml:space="preserve">
+    <value>експандер за {0}</value>
+  </data>
+  <data name="HistoryInsertParam" xml:space="preserve">
+    <value>подешавања за {0} у {1}</value>
+  </data>
+  <data name="HistoryInsertBypass" xml:space="preserve">
+    <value>заобилажење за {0} у {1}</value>
+  </data>
+  <data name="HistoryInsertName" xml:space="preserve">
+    <value>име за {0} у {1}</value>
+  </data>
+  <data name="HistoryInsertChain" xml:space="preserve">
+    <value>ефекти за {0}</value>
+  </data>
+  <data name="HistoryLowCut" xml:space="preserve">
+    <value>одсецање ниских за {0}</value>
+  </data>
+  <data name="HistoryClipGuard" xml:space="preserve">
+    <value>ClipGuard за {0}</value>
+  </data>
+  <data name="HistoryUnitGain" xml:space="preserve">
+    <value>појачање за {0}</value>
+  </data>
+  <data name="HistoryVoiceTune" xml:space="preserve">
+    <value>Voice Tune за {0}</value>
+  </data>
+  <data name="HistoryHeadphones" xml:space="preserve">
+    <value>јачина слушалица</value>
+  </data>
+  <data name="HistoryHeadphones2" xml:space="preserve">
+    <value>јачина слушалица 2</value>
+  </data>
+  <data name="HistoryCrossfade" xml:space="preserve">
+    <value>мешавина мик/PC</value>
+  </data>
+  <data name="HistoryLowImpedance" xml:space="preserve">
+    <value>импеданса слушалица</value>
+  </data>
+  <data name="HistoryAuxLevel" xml:space="preserve">
+    <value>ниво за USB Aux</value>
+  </data>
+  <data name="HistoryLineInGain" xml:space="preserve">
+    <value>појачање за Line In</value>
+  </data>
+  <data name="HistoryLineOutLevel" xml:space="preserve">
+    <value>ниво за Line Out</value>
+  </data>
+  <data name="LineOutLevelTip" xml:space="preserve">
+    <value>Ниво за Line Out на уређају Wave XLR Pro. На уређају нема контроле за њега, па се подешава овде.</value>
+  </data>
+  <data name="HistoryMonitorDry" xml:space="preserve">
+    <value>суви монитор у {0}</value>
+  </data>
+  <data name="HistoryDucking" xml:space="preserve">
+    <value>пригушивање</value>
+  </data>
+  <data name="HistoryMore" xml:space="preserve">
+    <value>{0} и још {1}</value>
+  </data>
+  <data name="HistoryUndoValues" xml:space="preserve">
+    <value>{0}: са {1} назад на {2}</value>
+  </data>
+  <data name="HistoryRedoValues" xml:space="preserve">
+    <value>{0}: са {1} на {2}</value>
+  </data>
+  <data name="HistoryThen" xml:space="preserve">
+    <value>Затим: {0}</value>
+  </data>
+  <data name="HistoryThenMore" xml:space="preserve">
+    <value>Затим: {0} и још {1}</value>
+  </data>
   <data name="BankPickerName" xml:space="preserve">
     <value>Микс приказан у банци {0}</value>
   </data>
   <data name="BankPickerTip" xml:space="preserve">
     <value>Микс који ова банка приказује. Сви миксеви су на листи; избор оног који приказује друга банка замењује та два. Избор се чува за ову тему и никада не мења редослед миксера.</value>
+  </data>
+  <data name="BankVolumeKeyName" xml:space="preserve">
+    <value>Јачине канала</value>
+  </data>
+  <data name="BankVolumeTip" xml:space="preserve">
+    <value>Приказује у овој банци сопствену јачину сваког канала, која заједно појачава или утишава сва слања канала. Избор се чува за ову тему.</value>
+  </data>
+  <data name="BankVolumeMeterTip" xml:space="preserve">
+    <value>Сопствени ниво канала, пре његове јачине</value>
   </data>
   <data name="BankSendName" xml:space="preserve">
     <value>Слање {0} ка {1}</value>
@@ -2201,10 +2464,10 @@
     <value>Сопствена јачина канала. Истовремено мења сва слања канала; свако слање задржава свој ниво и стање утишавања.</value>
   </data>
   <data name="ChannelVolumeDirectTip" xml:space="preserve">
-    <value>Сопствена јачина канала. Мења сваки микс у који се канал шаље. Слушалице чују овај микрофон преко путање интерфејса без кашњења, на коју јачина не утиче.</value>
+    <value>Сопствена јачина канала. Мења сваки микс у који се канал шаље. Слушалице чују овај микрофон преко путање интерфејса без кашњења, која прати јачину. Када укључиш ефекат, чују микрофон преко миксера, са ефектом.</value>
   </data>
   <data name="ChannelVolumeMixesOnly" xml:space="preserve">
-    <value>Јачина утиче само на миксеве, не на директно слушање</value>
+    <value>Директно слушање такође прати ову јачину</value>
   </data>
   <data name="MixFaderName" xml:space="preserve">
     <value>Главни ниво: {0}</value>
@@ -2214,6 +2477,21 @@
   </data>
   <data name="BankChoiceNotSaved" xml:space="preserve">
     <value>Избор банке важи до затварања прозора, али није сачуван: {0}</value>
+  </data>
+  <data name="PlaybackVolume" xml:space="preserve">
+    <value>Јачина репродукције</value>
+  </data>
+  <data name="AppPlaybackVolumeHint" xml:space="preserve">
+    <value>Промени ниво овог програма пре него што уђе у микс. Ниво прати контролу јачине радне површине, а Ресетуј враћа програм на пуну јачину.</value>
+  </data>
+  <data name="BrowserPlaybackVolumeHint" xml:space="preserve">
+    <value>Ово подешава цео прегледач. У Картицама се свака усмерена картица или веб-апликација подешава засебно.</value>
+  </data>
+  <data name="TabPlaybackVolumeHint" xml:space="preserve">
+    <value>Овај ниво важи када проширење усмери ову картицу.</value>
+  </data>
+  <data name="RememberTabPlaybackVolume" xml:space="preserve">
+    <value>Запамти јачину за овај веб-сајт</value>
   </data>
   <data name="ApplicationChannelName" xml:space="preserve">
     <value>Канал за {0}</value>
@@ -2225,7 +2503,7 @@
     <value>Ова тема задржава уобичајени распоред прозора.</value>
   </data>
   <data name="SkinLayoutSummary" xml:space="preserve">
-    <value>Ова тема распоређује прозор: {0}. Померања и избори банака чувају се по теми.</value>
+    <value>Ова тема распоређује интерфејс: {0}. Померања и избори банака чувају се по теми.</value>
   </data>
   <data name="LayoutPartColumn" xml:space="preserve">
     <value>одељци један испод другог</value>
@@ -2442,10 +2720,10 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
     <value>EQ</value>
   </data>
   <data name="EqButtonTip" xml:space="preserve">
-    <value>Четворопојасни EQ микрофона, на почетку улаза пре одсецања ниских, ClipGuard-а и додатака. Светли кад је укључен, црвено када не може да ради. Отвара уређивач.</value>
+    <value>EQ микрофона, на почетку улаза пре одсецања ниских, ClipGuard-а и додатака. Светли кад је укључен, црвено када не може да ради. Отвара уређивач.</value>
   </data>
   <data name="EqButtonTipCapture" xml:space="preserve">
-    <value>Четворопојасни EQ микрофона, на овом рачунару на почетку улаза пре додатака. Светли кад је укључен, црвено када не може да ради. Отвара уређивач.</value>
+    <value>EQ улаза, на овом рачунару на почетку улаза пре додатака. Светли кад је укључен, црвено када не може да ради. Отвара уређивач.</value>
   </data>
   <data name="EqButtonNameOn" xml:space="preserve">
     <value>EQ {0}, укључен</value>
@@ -2475,7 +2753,7 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
     <value>Копирај</value>
   </data>
   <data name="EqCopyTip" xml:space="preserve">
-    <value>Копирај овај EQ, његов прекидач и четири појаса за лепљење на други микрофон.</value>
+    <value>Копирај стање прекидача, појачање и појасеве за лепљење у други EQ.</value>
   </data>
   <data name="EqPaste" xml:space="preserve">
     <value>Налепи</value>
@@ -2487,10 +2765,85 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
     <value>Ресетуј</value>
   </data>
   <data name="EqResetTip" xml:space="preserve">
-    <value>Врати четири појаса на почетне вредности. Стање укључености EQ-а остаје исто.</value>
+    <value>Врати четири подразумевана појаса и постави појачање EQ-а на 0 dB. Стање укључености EQ-а остаје исто.</value>
   </data>
   <data name="EqResetConfirm" xml:space="preserve">
-    <value>Вратити четири појаса EQ-а {0} на почетне вредности? Стање укључености EQ-а остаје исто.</value>
+    <value>Вратити четири подразумевана појаса и поставити појачање EQ-а {0} на 0 dB? Стање укључености EQ-а остаје исто.</value>
+  </data>
+  <data name="EqProfileLabel" xml:space="preserve">
+    <value>Профил</value>
+  </data>
+  <data name="EqProfileChoose" xml:space="preserve">
+    <value>Изабери профил</value>
+  </data>
+  <data name="EqProfileListName" xml:space="preserve">
+    <value>Сачувани EQ профили</value>
+  </data>
+  <data name="EqProfileListTip" xml:space="preserve">
+    <value>Учитај појачање и појасеве профила и укључи EQ.</value>
+  </data>
+  <data name="EqProfileSaveTip" xml:space="preserve">
+    <value>Сачувај појачање и појасеве као EQ профил.</value>
+  </data>
+  <data name="EqProfileRenameTip" xml:space="preserve">
+    <value>Дај изабраном профилу друго име.</value>
+  </data>
+  <data name="EqProfileDeleteTip" xml:space="preserve">
+    <value>Обриши изабрани профил.</value>
+  </data>
+  <data name="EqProfileSaveTitle" xml:space="preserve">
+    <value>Сачувај EQ профил</value>
+  </data>
+  <data name="EqProfileRenameTitle" xml:space="preserve">
+    <value>Преименуј EQ профил {0}</value>
+  </data>
+  <data name="EqProfileNameHint" xml:space="preserve">
+    <value>До {0} знакова. Профил чува појасеве, не прекидач EQ-а, и учитава се на било ком микрофону.</value>
+  </data>
+  <data name="EqProfileReplaceTitle" xml:space="preserve">
+    <value>Замени EQ профил</value>
+  </data>
+  <data name="EqProfileReplaceConfirm" xml:space="preserve">
+    <value>EQ профил са именом {0} већ постоји. Заменити његово појачање и појасеве вредностима овог EQ-а?</value>
+  </data>
+  <data name="EqProfileReplace" xml:space="preserve">
+    <value>Замени</value>
+  </data>
+  <data name="EqProfileDeleteTitle" xml:space="preserve">
+    <value>Обриши EQ профил</value>
+  </data>
+  <data name="EqProfileDeleteConfirm" xml:space="preserve">
+    <value>Обрисати EQ профил {0}? Ово се не може поништити.</value>
+  </data>
+  <data name="EqProfileNameRule" xml:space="preserve">
+    <value>Име профила има од 1 до {0} знакова и нема контролних знакова.</value>
+  </data>
+  <data name="EqProfileNameExists" xml:space="preserve">
+    <value>EQ профил са именом {0} већ постоји.</value>
+  </data>
+  <data name="EqProfileMissing" xml:space="preserve">
+    <value>EQ профил са именом {0} више не постоји.</value>
+  </data>
+  <data name="EqProfileLimit" xml:space="preserve">
+    <value>OpenXLR чува до {0} EQ профила. Обриши један да сачуваш други.</value>
+  </data>
+  <data name="EqProfileBandsInvalid" xml:space="preserve">
+    <value>Овај EQ се не може сачувати: један појас је ван опсега EQ-а.</value>
+  </data>
+  <data name="EqProfileBandCount" xml:space="preserve">
+    <value>{0} има {1} појасева, а EQ овог микрофона прима од {2} до {3}.</value>
+  </data>
+  <data name="EqProfileFileTooLarge" xml:space="preserve">
+    <value>{0} је већи од 1 MiB и није прочитан.</value>
+  </data>
+  <data name="EqProfileFileDamaged" xml:space="preserve">
+    <value>{0} није датотека EQ профила коју OpenXLR може да прочита. Исправи је или премести; OpenXLR је не преписује.</value>
+  </data>
+  <data name="EqProfileFileUnreadable" xml:space="preserve">
+    <value>Неки профили у {1} нису могли да се прочитају ({0}) и нису на списку. Док се не исправе или уклоне, OpenXLR не чува измене у датотеци.</value>
+  </data>
+  <data name="EqProfileBuiltInName" xml:space="preserve">
+    <value>{0} (уграђен)</value>
   </data>
   <data name="EqColumnOn" xml:space="preserve">
     <value>Укљ.</value>
@@ -2537,6 +2890,12 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
   <data name="EqHardwareBadgeTipUnnamed" xml:space="preserve">
     <value>Овај EQ ради на процесору интерфејса, пре USB-а.</value>
   </data>
+  <data name="EqSoftwareBadge" xml:space="preserve">
+    <value>Софтверска обрада</value>
+  </data>
+  <data name="EqSoftwareBadgeTip" xml:space="preserve">
+    <value>Овај EQ ради на овом рачунару.</value>
+  </data>
   <data name="EqTheInterface" xml:space="preserve">
     <value>интерфејс</value>
   </data>
@@ -2559,7 +2918,7 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
     <value>Ради у софтверу по твом избору; {0} може да га покрене на свом процесору.</value>
   </data>
   <data name="EqButtonTipDevice" xml:space="preserve">
-    <value>Четворопојасни EQ микрофона, који ради на процесору уређаја {0} пре USB-а. Светли док је укључен. Отвара уређивач.</value>
+    <value>EQ микрофона, који ради на процесору уређаја {0} пре USB-а. Светли док је укључен. Отвара уређивач.</value>
   </data>
   <data name="EqStatusStarting" xml:space="preserve">
     <value>Укључен, покретање.</value>
@@ -2703,10 +3062,10 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
     <value>12 до 20 kHz: дах и отвореност. Блага висока полица додаје сјај.</value>
   </data>
   <data name="FlowEq" xml:space="preserve">
-    <value>Софтверски EQ, укључено {0} од 4 појаса</value>
+    <value>Софтверски EQ, укључено {0} од {1} појаса</value>
   </data>
   <data name="FlowEqDevice" xml:space="preserve">
-    <value>EQ на {1}, укључено {0} од 4 појаса</value>
+    <value>EQ на {1}, укључено {0} од {2} појаса</value>
   </data>
   <data name="CaptureSourcePair" xml:space="preserve">
     <value>{0}, пар {1}</value>
@@ -2729,9 +3088,6 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
   <data name="Ducking" xml:space="preserve">
     <value>Пригушивање</value>
   </data>
-  <data name="DuckingEnabled" xml:space="preserve">
-    <value>Смањи други звук док је окидачки микрофон гласан</value>
-  </data>
   <data name="DuckingSensitivity" xml:space="preserve">
     <value>Осетљивост</value>
   </data>
@@ -2750,23 +3106,17 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
   <data name="DuckingHigh" xml:space="preserve">
     <value>Високо</value>
   </data>
-  <data name="DuckingAmountLow" xml:space="preserve">
-    <value>Ниско, 6 dB</value>
-  </data>
-  <data name="DuckingAmountMedium" xml:space="preserve">
-    <value>Средње, 12 dB</value>
-  </data>
-  <data name="DuckingAmountHigh" xml:space="preserve">
-    <value>Високо, 24 dB</value>
-  </data>
   <data name="DuckingSlow" xml:space="preserve">
     <value>Споро</value>
   </data>
   <data name="DuckingFast" xml:space="preserve">
     <value>Брзо</value>
   </data>
-  <data name="DuckingHint" xml:space="preserve">
-    <value>Пригушивање смањује изабране канале у изабраним миксевима док је окидачки микрофон гласан. Извршава га овај рачунар, или Wave XLR Pro на свом процесору када подешавање одговара ономе што уређај може.</value>
+  <data name="DuckingDbfs" xml:space="preserve">
+    <value>{0} dBFS</value>
+  </data>
+  <data name="DuckingMarkTip" xml:space="preserve">
+    <value>{0}, {1}</value>
   </data>
   <data name="DuckingNotHeld" xml:space="preserve">
     <value>Уређај још не задржава ову поставку; OpenXLR је поново уписује за неколико секунди.</value>
@@ -2779,15 +3129,6 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
   </data>
   <data name="DuckingNotRunning" xml:space="preserve">
     <value>Ништа не извршава ово подешавање.</value>
-  </data>
-  <data name="DuckingButtonTip" xml:space="preserve">
-    <value>Смањи други звук док је микрофон гласан: окидач, канали, миксеви, пресети и место обраде.</value>
-  </data>
-  <data name="DuckingKey" xml:space="preserve">
-    <value>Окидачки микрофон</value>
-  </data>
-  <data name="DuckingKeyTip" xml:space="preserve">
-    <value>Микрофон чији глас смањује други звук. Његов ниво се никада не смањује.</value>
   </data>
   <data name="DuckingChannels" xml:space="preserve">
     <value>Смањи ове канале</value>
@@ -2813,26 +3154,11 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
   <data name="DuckingProcessingSoftware" xml:space="preserve">
     <value>Овом рачунару</value>
   </data>
-  <data name="DuckingProcessingDeviceTip" xml:space="preserve">
-    <value>Пригушуј на процесору уређаја {0}. Слуша XLR 1 како га уређај чује, пре USB-а, дакле пре софтверског EQ-а, ефеката и било ког гејта на овом рачунару. Гејт шума или потискивач на XLR 1 не спречава пригушивање због шума. Смањује готов микс на излазима уређаја, после свега на овом рачунару. Ако гејт на XLR 1 треба да спречи лажна окидања, изабери овај рачунар.</value>
-  </data>
-  <data name="DuckingProcessingSoftwareTip" xml:space="preserve">
-    <value>Пригушуј на овом рачунару. Окидач је микрофон после EQ-а, ефеката и Sound Check петље, пре његове јачине и слања, па гејт на њему спречава лажна окидања. Изабрани канали се смањују у сваком миксу, пре додатака и кашњења тог микса. Пригушивање уређаја је искључено.</value>
-  </data>
-  <data name="DuckingStatusOnUnit" xml:space="preserve">
-    <value>Укључено, ради на процесору уређаја {0}. Слуша XLR 1 пре USB-а, свих гејтова и додатака на овом рачунару, и смањује готов микс на излазима уређаја.</value>
-  </data>
-  <data name="DuckingStatusOnComputer" xml:space="preserve">
-    <value>Укључено, ради на овом рачунару. Слуша {0} после EQ-а, ефеката и Sound Check петље, и смањује изабране канале у сваком миксу, пре додатака тог микса.</value>
-  </data>
   <data name="DuckingMixerOff" xml:space="preserve">
     <value>Софтверски миксер је искључен, па пригушивање не ради. Укључи га у Опцијама, ЗВУК.</value>
   </data>
   <data name="DuckingNothingChosen" xml:space="preserve">
     <value>Укључено, али ништа се не смањује. Изабери бар један канал и један микс.</value>
-  </data>
-  <data name="DuckingDeviceKeyNotSupported" xml:space="preserve">
-    <value>{0} пригушује само са XLR 1 као окидачем.</value>
   </data>
   <data name="DuckingDeviceFailed" xml:space="preserve">
     <value>{0} није задржао уписано пригушивање. Искључи га па укључи да поново пробаш уређај.</value>
@@ -2968,5 +3294,1243 @@ Wave XLR Pro UCM профил и даље захтева ручно подеша
   </data>
   <data name="DesktopKeysConfigureUnsupported" xml:space="preserve">
     <value>Ова радна површина не може поново да отвори уређивач пречица. Промени доделе у подешавањима пречица радне површине.</value>
+  </data>
+  <data name="EqAddBand" xml:space="preserve"><value>Додај појас</value></data>
+  <data name="EqRemoveBandName" xml:space="preserve"><value>Уклони EQ појас {0}</value></data>
+  <data name="EqDeviceBandLimit" xml:space="preserve"><value>{0} подржава највише {1} EQ појаса. Овај EQ ради у софтверу док број појасева поново не стане на уређај.</value></data>
+  <data name="EqGlobalGain" xml:space="preserve"><value>Појачање EQ-а (dB)</value></data>
+  <data name="EqGlobalGainTip" xml:space="preserve"><value>Подеси ниво после свих појасева. EQ профил чува ово појачање заједно са појасевима.</value></data>
+  <data name="EqDeviceGlobalGainLimit" xml:space="preserve"><value>Појачање EQ-а различито од нуле захтева софтверску обраду. Постави појачање на 0 dB да би обрада на уређају била могућа.</value></data>
+  <data name="EqDeviceGainLimit" xml:space="preserve"><value>{0} прихвата појачање појаса од -{1} до +{1} dB. Овај EQ ради у софтверу док појачање сваког појаса поново не стане у тај опсег.</value></data>
+  <data name="EqRemoveBand" xml:space="preserve"><value>Уклони</value></data>
+  <data name="OlderDaemonCannotConnectNote" xml:space="preserve">
+    <value>Сервис покренут пре ажурирања и даље ради, а овај кориснички интерфејс (v{0}) не може да се повеже с њим. Поново покрени сервис да се повежеш.</value>
+  </data>
+  <data name="OlderDaemonRunning" xml:space="preserve">
+    <value>Ради старији сервис</value>
+  </data>
+  <data name="OlderDaemonRunningSentence" xml:space="preserve">
+    <value>Сервис покренут пре ажурирања и даље ради.</value>
+  </data>
+  <data name="MixerScale" xml:space="preserve">
+    <value>Величина миксера</value>
+  </data>
+  <data name="MixerScaleFit" xml:space="preserve">
+    <value>Уклопи у прозор</value>
+  </data>
+  <data name="MixerScalePercent" xml:space="preserve">
+    <value>{0}%</value>
+  </data>
+  <data name="MixerScaleHint" xml:space="preserve">
+    <value>Приказује миксер већим у овом прозору. Уклопи у прозор бира највећу величину која приказује све контроле без померања.</value>
+  </data>
+  <data name="MixerScaleNotSaved" xml:space="preserve">
+    <value>Величина миксера важи док се овај прозор не затвори, али није могла да се сачува: {0}</value>
+  </data>
+  <data name="MixerScaleCustom" xml:space="preserve">
+    <value>Прилагођено</value>
+  </data>
+  <data name="MixerScaleCustomName" xml:space="preserve">
+    <value>Прилагођена величина миксера у процентима</value>
+  </data>
+  <data name="MixerScaleCustomHint" xml:space="preserve">
+    <value>Било која величина од 100% до 300%. Упиши величину и притисни Enter или је мењај за 5% стрелицама.</value>
+  </data>
+  <data name="MixerScaleCustomUnit" xml:space="preserve">
+    <value>%</value>
+  </data>
+  <data name="StartupAudioService" xml:space="preserve">
+    <value>Звук ради као кориснички сервис ван апликације, па ове опције покрећу само апликацију.</value>
+  </data>
+  <data name="StartupAudioInTray" xml:space="preserve">
+    <value>Звук се покреће при пријави, с апликацијом у системској палети.</value>
+  </data>
+  <data name="FlatpakSetUpButton" xml:space="preserve">
+    <value>Подеси</value>
+  </data>
+  <data name="FlatpakRulesFailed" xml:space="preserve">
+    <value>Подешавање WirePlumber-а захтева пажњу: {0}</value>
+  </data>
+  <data name="DesktopKeysShortcutsUnavailable" xml:space="preserve">
+    <value>Ова радна површина не нуди глобалне пречице кроз дијалог дозвола. Усмеравање фокусиране апликације за OpenDeck остаје доступно.</value>
+  </data>
+  <data name="MicSetup" xml:space="preserve">
+    <value>Подешавање микрофона</value>
+  </data>
+  <data name="MicSetupButtonTip" xml:space="preserve">
+    <value>Подеси микрофон корак по корак: где стоји, његов ниво, снимак који чујеш сиров и обрађен, и његов EQ и додаци. Отвара се на XLR 1 или на првом микрофону у миксеру.</value>
+  </data>
+  <data name="MicSetupMicrophone" xml:space="preserve">
+    <value>Микрофон</value>
+  </data>
+  <data name="MicSetupMicrophoneName" xml:space="preserve">
+    <value>Микрофон за подешавање</value>
+  </data>
+  <data name="MicSetupMicrophoneTip" xml:space="preserve">
+    <value>Изабери микрофон за подешавање. Снимак или Чуј себе на приказаном микрофону прво се заустављају.</value>
+  </data>
+  <data name="MicSetupStepLevel" xml:space="preserve">
+    <value>Ниво</value>
+  </data>
+  <data name="MicSetupStepListen" xml:space="preserve">
+    <value>Слушање</value>
+  </data>
+  <data name="MicSetupIdle" xml:space="preserve">
+    <value>Микрофон уживо. Нема снимка</value>
+  </data>
+  <data name="MicSetupReady" xml:space="preserve">
+    <value>Микрофон уживо. Снимак ({0:0.0} s) спреман за петљу</value>
+  </data>
+  <data name="MicSetupLooping" xml:space="preserve">
+    <value>Петља: {0:0.0} s</value>
+  </data>
+  <data name="MicSetupLevelHint" xml:space="preserve">
+    <value>Говори као у етеру, на уобичајеној удаљености од микрофона. Подеси појачање тако да врхови гласа буду у појасу, а упозорење на преоптерећење остане угашено.</value>
+  </data>
+  <data name="MicSetupBeforeEffects" xml:space="preserve">
+    <value>Микрофон пре ефеката</value>
+  </data>
+  <data name="MicSetupPeak" xml:space="preserve">
+    <value>Врх {0:0} dBFS</value>
+  </data>
+  <data name="MicSetupPeakSilent" xml:space="preserve">
+    <value>Нема сигнала</value>
+  </data>
+  <data name="MicSetupTargetTip" xml:space="preserve">
+    <value>Врхови говора треба да буду у појасу, између -18 и -6 dBFS.</value>
+  </data>
+  <data name="MicSetupAverage" xml:space="preserve">
+    <value>Просечан ниво</value>
+  </data>
+  <data name="MicSetupClip" xml:space="preserve">
+    <value>Обриши упозорење</value>
+  </data>
+  <data name="MicSetupClipTip" xml:space="preserve">
+    <value>Брише упозорење до следећег преоптерећења.</value>
+  </data>
+  <data name="MicSetupClipLit" xml:space="preserve">
+    <value>Преоптерећење откривено</value>
+  </data>
+  <data name="MicSetupClipDark" xml:space="preserve">
+    <value>Нема преоптерећења</value>
+  </data>
+  <data name="MicSetupGain" xml:space="preserve">
+    <value>Улазно појачање (dB)</value>
+  </data>
+  <data name="MicSetupNoGain" xml:space="preserve">
+    <value>OpenXLR нема контролу појачања за овај микрофон. Подеси појачање на микрофону или на његовом интерфејсу.</value>
+  </data>
+  <data name="MicSetupSuggestGain" xml:space="preserve">
+    <value>Предложи појачање</value>
+  </data>
+  <data name="MicSetupSuggestHint" xml:space="preserve">
+    <value>Притисни Предложи појачање и говори пет секунди као у етеру. OpenXLR мери твој глас и предлаже појачање које га ставља у појас без изобличења. Ништа се не мења на интерфејсу док не прихватиш.</value>
+  </data>
+  <data name="MicSetupSuggestListening" xml:space="preserve">
+    <value>Слушам. Настави да говориш, преостало: {0:0} s.</value>
+  </data>
+  <data name="MicSetupSuggestMeasured" xml:space="preserve">
+    <value>Твој глас је у гласнијим деловима достизао {0:0.0} dBFS, а највиши врх био је {1:0.0} dBFS.</value>
+  </data>
+  <data name="MicSetupSuggestTooFew" xml:space="preserve">
+    <value>Мерач је послао премало очитавања за процену. Остави овај прозор отвореним и измери поново.</value>
+  </data>
+  <data name="MicSetupSuggestNoVoice" xml:space="preserve">
+    <value>Скоро ништа се не чује. Провери да ли је микрофон повезан и није утишан и да ли је фантомско напајање укључено ако му треба, па измери поново.</value>
+  </data>
+  <data name="MicSetupSuggestKeep" xml:space="preserve">
+    <value>Појачање од {0} dB већ ставља твој глас у појас. Задржи га.</value>
+  </data>
+  <data name="MicSetupSuggestKeepElsewhere" xml:space="preserve">
+    <value>Твој глас је већ у појасу.</value>
+  </data>
+  <data name="MicSetupSuggestChange" xml:space="preserve">
+    <value>Предложено појачање: {1} dB, сада {0} dB.</value>
+  </data>
+  <data name="MicSetupSuggestAtMaximum" xml:space="preserve">
+    <value>Чак и на највећем појачању интерфејса, {0} dB, твој глас остаје око {1:0} dB испод циља. Приђи ближе микрофону или користи микрофон јачег излаза.</value>
+  </data>
+  <data name="MicSetupSuggestAtMinimum" xml:space="preserve">
+    <value>Чак и на 0 dB твој глас је око {0:0} dB изнад циља. Удаљи се од микрофона или говори тише.</value>
+  </data>
+  <data name="MicSetupSuggestClipped" xml:space="preserve">
+    <value>Твој глас је изобличен, па је гласнији него што ово мерење показује. Смањи појачање, па измери поново.</value>
+  </data>
+  <data name="MicSetupSuggestElsewhere" xml:space="preserve">
+    <value>Промени појачање за око {0:+0;-0} dB, па измери поново.</value>
+  </data>
+  <data name="MicSetupSuggestLocked" xml:space="preserve">
+    <value>Закључавање појачања је укључено. Откључај га да прихватиш.</value>
+  </data>
+  <data name="MicSetupSuggestUnreachable" xml:space="preserve">
+    <value>OpenXLR тренутно не може да промени појачање овог интерфејса.</value>
+  </data>
+  <data name="MicSetupSuggestStale" xml:space="preserve">
+    <value>Појачање или микрофон су се променили. Измери поново.</value>
+  </data>
+  <data name="MicSetupSuggestSet" xml:space="preserve">
+    <value>Појачање је постављено на {0} dB. Измери поново за проверу.</value>
+  </data>
+  <data name="MicSetupAcceptGain" xml:space="preserve">
+    <value>Прихвати</value>
+  </data>
+  <data name="MicSetupDiscardGain" xml:space="preserve">
+    <value>Одбаци</value>
+  </data>
+  <data name="MicSetupListenHint" xml:space="preserve">
+    <value>Сними до десет секунди, па пусти снимак у петљи и мењај ефекте док слушаш исте речи. Снимак остаје у меморији и никад се не чува.</value>
+  </data>
+  <data name="MicSetupLoopTake" xml:space="preserve">
+    <value>Снимак у петљи</value>
+  </data>
+  <data name="MicSetupLiveMic" xml:space="preserve">
+    <value>Микрофон уживо</value>
+  </data>
+  <data name="MicSetupWaveform" xml:space="preserve">
+    <value>Таласни облик снимка</value>
+  </data>
+  <data name="MicSetupNoTake" xml:space="preserve">
+    <value>Још нема снимка. Сними један да видиш његов таласни облик.</value>
+  </data>
+  <data name="MicSetupCompare" xml:space="preserve">
+    <value>Слушај</value>
+  </data>
+  <data name="MicSetupProcessed" xml:space="preserve">
+    <value>Обрађено</value>
+  </data>
+  <data name="MicSetupRaw" xml:space="preserve">
+    <value>Сирово</value>
+  </data>
+  <data name="MicSetupCompareHint" xml:space="preserve">
+    <value>Сирово пушта микрофон без EQ-а, софтверске обраде и додатака. Додаци настављају да раде, па се промена чује одмах. Све што овај канал напаја чује промену, укључујући виртуелне микрофоне.</value>
+  </data>
+  <data name="MicSetupHearMyself" xml:space="preserve">
+    <value>Чуј себе у мониторском миксу док је овај прозор отворен</value>
+  </data>
+  <data name="MicSetupHearMyselfLatency" xml:space="preserve">
+    <value>Преко овог рачунара чујеш себе са кашњењем од око {0:0} ms: бафери звучног сервера и кашњење које пријављују додаци.</value>
+  </data>
+  <data name="MicSetupHearMyselfLatencyUnknown" xml:space="preserve">
+    <value>Преко овог рачунара чујеш себе с малим кашњењем: бафери звучног сервера и кашњење које пријављују додаци.</value>
+  </data>
+  <data name="MicSetupProDirect" xml:space="preserve">
+    <value>Путања без кашњења до слушалица на Wave XLR Pro искључена је током сесије, јер не може да преноси ефекте.</value>
+  </data>
+  <data name="MicSetupNotHeard" xml:space="preserve">
+    <value>Овај микрофон тренутно не стиже до твојих мониторских излаза. Укључи Чуј себе или га укључи у мониторском миксу.</value>
+  </data>
+  <data name="MicSetupClosingDiscards" xml:space="preserve">
+    <value>Затварање овог прозора завршава сесију и одбацује снимак. Чуј себе и Сирово се завршавају с њом; подешавања ефеката остају каква јесу.</value>
+  </data>
+  <data name="MicSetupStepPosition" xml:space="preserve">
+    <value>Положај</value>
+  </data>
+  <data name="MicSetupStepShape" xml:space="preserve">
+    <value>Обликовање</value>
+  </data>
+  <data name="MicSetupYourInterface" xml:space="preserve">
+    <value>твог интерфејса</value>
+  </data>
+  <data name="MicSetupPositionCapsule" xml:space="preserve">
+    <value>Овај микрофон је уграђена капсула {0}.</value>
+  </data>
+  <data name="MicSetupPositionXlr" xml:space="preserve">
+    <value>Овај микрофон је на улазу {1} {0}.</value>
+  </data>
+  <data name="MicSetupPositionNone" xml:space="preserve">
+    <value>OpenXLR не контролише уређај на ком је овај микрофон, па његово појачање и напајање подеси на том уређају.</value>
+  </data>
+  <data name="MicSetupPlacement" xml:space="preserve">
+    <value>Где стоји</value>
+  </data>
+  <data name="MicSetupTipCapsuleFront" xml:space="preserve">
+    <value>Говори у предњу страну микрофона, не у његов врх.</value>
+  </data>
+  <data name="MicSetupTipCapsuleRoom" xml:space="preserve">
+    <value>Капсула је кондензаторска и чује просторију више од динамичког микрофона. Држи је близу уста и даље од тастатура и вентилатора.</value>
+  </data>
+  <data name="MicSetupTipXlrAddress" xml:space="preserve">
+    <value>Неки микрофони примају звук с краја, а неки са стране. Упутство микрофона каже који; говори у тај део, не попреко.</value>
+  </data>
+  <data name="MicSetupTipXlrDistance" xml:space="preserve">
+    <value>Динамички микрофон обично ради близу уста. Кондензаторски може бити мало даље, с више просторије у звуку.</value>
+  </data>
+  <data name="MicSetupTipOtherDevice" xml:space="preserve">
+    <value>Говори у део микрофона који наводи његово упутство, не попреко.</value>
+  </data>
+  <data name="MicSetupTipDistance" xml:space="preserve">
+    <value>Држи исту удаљеност док говориш. Ближе даје више ниских и мање просторије; даље даје више просторије и мање ниских.</value>
+  </data>
+  <data name="MicSetupTipAngle" xml:space="preserve">
+    <value>Усмери га ка устима мало са стране, да ваздух гласова п и б прође поред њега уместо да га удари.</value>
+  </data>
+  <data name="MicSetupTipNoise" xml:space="preserve">
+    <value>На кардиоидном микрофону окрени његову задњу страну ка вентилаторима, тастатурама и другој буци.</value>
+  </data>
+  <data name="MicSetupPhantomPower" xml:space="preserve">
+    <value>Фантомско напајање</value>
+  </data>
+  <data name="MicSetupPhantomHint" xml:space="preserve">
+    <value>Кондензаторским микрофонима треба фантомско напајање (48 V); динамичким не треба, и на већину не утиче. Пре укључивања провери упутство микрофона с траком. Прво утишај слушалице, јер укључивање може да пукне.</value>
+  </data>
+  <data name="MicSetupPhantomName" xml:space="preserve">
+    <value>Фантомско напајање за овај микрофон</value>
+  </data>
+  <data name="MicSetupPhantomElsewhere" xml:space="preserve">
+    <value>OpenXLR не укључује фантомско напајање за овај микрофон. Ако му треба, укључи га на интерфејсу на који је прикључен.</value>
+  </data>
+  <data name="MicSetupShapeHint" xml:space="preserve">
+    <value>Пусти снимак у петљи у кораку Слушање, па га обликуј овде. Свака промена испод чује се одмах, на снимку или на микрофону уживо.</value>
+  </data>
+  <data name="MicSetupPresets" xml:space="preserve">
+    <value>Почетни пресети</value>
+  </data>
+  <data name="MicSetupPresetClear" xml:space="preserve">
+    <value>Јасно</value>
+  </data>
+  <data name="MicSetupPresetClearTip" xml:space="preserve">
+    <value>Одсецање ниских на 80 Hz, мало мање тупости око 300 Hz и благо истицање присутности и ваздуха.</value>
+  </data>
+  <data name="MicSetupPresetWarm" xml:space="preserve">
+    <value>Топло</value>
+  </data>
+  <data name="MicSetupPresetWarmTip" xml:space="preserve">
+    <value>Одсецање ниских на 60 Hz, више пуноће испод 200 Hz и мекши врх.</value>
+  </data>
+  <data name="MicSetupPresetBroadcast" xml:space="preserve">
+    <value>Радио</value>
+  </data>
+  <data name="MicSetupPresetBroadcastTip" xml:space="preserve">
+    <value>Одсецање ниских на 100 Hz, мање мутноће око 400 Hz и истицање око 4 kHz које глас гура напред.</value>
+  </data>
+  <data name="MicSetupPresetHint" xml:space="preserve">
+    <value>Пресет поставља четири појаса EQ-а и укључује EQ. То је почетна тачка: дотерај га на кривој испод.</value>
+  </data>
+  <data name="MicSetupPresetApplied" xml:space="preserve">
+    <value>Пресет {0} је на EQ-у. Опозови пресет враћа EQ који си имао пре њега.</value>
+  </data>
+  <data name="MicSetupPresetUndone" xml:space="preserve">
+    <value>EQ је враћен какав је био пре пресета.</value>
+  </data>
+  <data name="MicSetupUndoPreset" xml:space="preserve">
+    <value>Опозови пресет</value>
+  </data>
+  <data name="MicSetupUndoPresetTip" xml:space="preserve">
+    <value>Врати EQ какав је био пре последњег пресета. Измене направљене после тога такође се губе.</value>
+  </data>
+  <data name="MicSetupEq" xml:space="preserve">
+    <value>EQ</value>
+  </data>
+  <data name="MicSetupEqEditor" xml:space="preserve">
+    <value>Сви појасеви</value>
+  </data>
+  <data name="MicSetupEqEditorTip" xml:space="preserve">
+    <value>Отвори уређивач EQ-а, с редом поља за сваки појас</value>
+  </data>
+  <data name="MicSetupNoEq" xml:space="preserve">
+    <value>Сервис не пријављује EQ за овај микрофон.</value>
+  </data>
+  <data name="MicSetupFilters" xml:space="preserve">
+    <value>Одсецање ниских и ClipGuard</value>
+  </data>
+  <data name="MicSetupUnitLowCut" xml:space="preserve">
+    <value>Одсецање ниских на интерфејсу</value>
+  </data>
+  <data name="MicSetupUnitClipGuard" xml:space="preserve">
+    <value>ClipGuard на интерфејсу</value>
+  </data>
+  <data name="MicSetupUnitFiltersHint" xml:space="preserve">
+    <value>Одсецање ниских и ClipGuard самог интерфејса делују пре снимка, па се снимак у петљи с њима не мења. Користи Микрофон уживо да их чујеш.</value>
+  </data>
+  <data name="MicSetupSoftwareLowCut" xml:space="preserve">
+    <value>Софтверско одсецање ниских</value>
+  </data>
+  <data name="MicSetupSoftwareClipGuard" xml:space="preserve">
+    <value>Софтверски ClipGuard</value>
+  </data>
+  <data name="MicSetupSoftwareFiltersHint" xml:space="preserve">
+    <value>Софтверско одсецање ниских и ClipGuard раде на овом рачунару после EQ-а, па петља пролази кроз њих.</value>
+  </data>
+  <data name="MicSetupNoFilters" xml:space="preserve">
+    <value>Овај микрофон нема сопствено одсецање ниских ни ClipGuard. Тај посао обавља појас за одсецање ниских у EQ-у.</value>
+  </data>
+  <data name="MicSetupEffects" xml:space="preserve">
+    <value>Додаци</value>
+  </data>
+  <data name="MicSetupAddEffect" xml:space="preserve">
+    <value>Додај ефекат</value>
+  </data>
+  <data name="MicSetupAddEffectTip" xml:space="preserve">
+    <value>Додај додатак на крај ланца овог микрофона</value>
+  </data>
+  <data name="MicSetupBypassName" xml:space="preserve">
+    <value>Заобиђи {0}</value>
+  </data>
+  <data name="MicSetupEditor" xml:space="preserve">
+    <value>Уређивач</value>
+  </data>
+  <data name="MicSetupEditorName" xml:space="preserve">
+    <value>Отвори уређивач додатка {0}</value>
+  </data>
+  <data name="MicSetupRemoveName" xml:space="preserve">
+    <value>Уклони {0}</value>
+  </data>
+  <data name="MicSetupEffectsHint" xml:space="preserve">
+    <value>Заобиђи додатак да чујеш ланац без њега. Прозор ланца премешта, преименује и уклања додатке.</value>
+  </data>
+  <data name="NoiseRemoval" xml:space="preserve">
+    <value>Уклањање шума</value>
+  </data>
+  <data name="NoiseRemovalSwitch" xml:space="preserve">
+    <value>Укључено</value>
+  </data>
+  <data name="NoiseRemovalSwitchTip" xml:space="preserve">
+    <value>Укључи или искључи уклањање шума. Кад је искључено, мотор и јачина чувају вредности за следећи пут.</value>
+  </data>
+  <data name="NoiseRemovalSwitchName" xml:space="preserve">
+    <value>Уклањање шума на {0}</value>
+  </data>
+  <data name="NoiseRemovalHint" xml:space="preserve">
+    <value>Ради прво, пре EQ-а и додатака, па све после њега чује очишћен глас. Укључивање, искључивање или промена мотора утиша микрофон на око 10 ms.</value>
+  </data>
+  <data name="NoiseRemovalEngine" xml:space="preserve">
+    <value>Мотор</value>
+  </data>
+  <data name="NoiseRemovalRnNoise" xml:space="preserve">
+    <value>RNNoise</value>
+  </data>
+  <data name="NoiseRemovalRnNoiseTip" xml:space="preserve">
+    <value>Штеди процесор и најбоље ради на уједначеном шуму као што су шиштање, брујање и вентилатори. Додаје 30 ms кашњења.</value>
+  </data>
+  <data name="NoiseRemovalDeepFilterNet" xml:space="preserve">
+    <value>DeepFilterNet</value>
+  </data>
+  <data name="NoiseRemovalDeepFilterNetTip" xml:space="preserve">
+    <value>Чистији на тастатурама, променљивом шуму и мало одјека собе. Троши више процесора и додаје око 50 до 85 ms кашњења, више са већим PipeWire баферима.</value>
+  </data>
+  <data name="NoiseRemovalStrength" xml:space="preserve">
+    <value>Јачина</value>
+  </data>
+  <data name="NoiseRemovalStrengthName" xml:space="preserve">
+    <value>Јачина уклањања шума</value>
+  </data>
+  <data name="NoiseRemovalStrengthTip" xml:space="preserve">
+    <value>Највише колико се шум утиша. Смањи је ако ти глас звучи танко или водњикаво.</value>
+  </data>
+  <data name="NoiseRemovalStrengthValue" xml:space="preserve">
+    <value>{0} dB</value>
+  </data>
+  <data name="NoiseRemovalUnlimited" xml:space="preserve">
+    <value>Без ограничења</value>
+  </data>
+  <data name="NoiseRemovalStarting" xml:space="preserve">
+    <value>Покреће се.</value>
+  </data>
+  <data name="NoiseRemovalLoading" xml:space="preserve">
+    <value>DeepFilterNet учитава свој модел. Оно што је свирало наставља да свира док не буде спреман.</value>
+  </data>
+  <data name="NoiseRemovalRunning" xml:space="preserve">
+    <value>{0} ради и додаје {1} ms кашњења.</value>
+  </data>
+  <data name="NoiseRemovalNoDeepFilterNet" xml:space="preserve">
+    <value>Ова инсталација је направљена без DeepFilterNet-а, па се нуди само RNNoise.</value>
+  </data>
+  <data name="MicSetupNoNoise" xml:space="preserve">
+    <value>Демон не пријављује уклањање шума за овај микрофон.</value>
+  </data>
+  <data name="NoiseButton" xml:space="preserve">
+    <value>Уклони шум</value>
+  </data>
+  <data name="NoiseButtonTip" xml:space="preserve">
+    <value>Уклањање шума за овај микрофон: укључите га, изаберите механизам и подесите јачину.</value>
+  </data>
+  <data name="NoiseButtonNameOn" xml:space="preserve">
+    <value>Уклањање шума на {0}, укључено</value>
+  </data>
+  <data name="NoiseButtonNameOff" xml:space="preserve">
+    <value>Уклањање шума на {0}, искључено</value>
+  </data>
+  <data name="NoiseButtonNameUnavailable" xml:space="preserve">
+    <value>Уклањање шума на {0}, недоступно</value>
+  </data>
+  <data name="Soundboard" xml:space="preserve">
+    <value>Звучна табла</value>
+  </data>
+  <data name="SoundboardButtonTip" xml:space="preserve">
+    <value>Кратки клипови који се пуштају у SFX: тастери, њихови начини притиска, Заустави све и додавање клипова.</value>
+  </data>
+  <data name="SoundboardSwitch" xml:space="preserve">
+    <value>Звучна табла укључена</value>
+  </data>
+  <data name="SoundboardSwitchTip" xml:space="preserve">
+    <value>Искључено зауставља плејер и оставља клипове у библиотеци.</value>
+  </data>
+  <data name="SoundboardMasterHint" xml:space="preserve">
+    <value>Јачина канала {0} је мастер звучне табле. Клипови свирају кроз {0}, па његова утишавања и слања у сваки микс одлучују где се чују.</value>
+  </data>
+  <data name="SoundboardStopAll" xml:space="preserve">
+    <value>Заустави све</value>
+  </data>
+  <data name="SoundboardStopAllTip" xml:space="preserve">
+    <value>Постепено утишај сваки клип који свира.</value>
+  </data>
+  <data name="SoundboardAddFiles" xml:space="preserve">
+    <value>Додај клипове</value>
+  </data>
+  <data name="SoundboardAddFilesTip" xml:space="preserve">
+    <value>Копирај звучне фајлове у звучну таблу: WAV, FLAC, Ogg, Opus или MP3, до 30 секунди и 64 MiB сваки.</value>
+  </data>
+  <data name="SoundboardAddFolder" xml:space="preserve">
+    <value>Додај фасциклу</value>
+  </data>
+  <data name="SoundboardAddFolderTip" xml:space="preserve">
+    <value>Додај један по један сваки звучни фајл из фасцикле на страницу названу по фасцикли; подфасцикле се изостављају.</value>
+  </data>
+  <data name="SoundboardEmpty" xml:space="preserve">
+    <value>Још нема клипова. Додај WAV, FLAC, Ogg, Opus или MP3 фајл до 30 секунди.</value>
+  </data>
+  <data name="SoundboardNotReported" xml:space="preserve">
+    <value>Демон који сада ради нема звучну таблу. Поново га покрени након ажурирања OpenXLR-а.</value>
+  </data>
+  <data name="SoundboardImporting" xml:space="preserve">
+    <value>Додаје се клип {0} од {1}.</value>
+  </data>
+  <data name="SoundboardImported" xml:space="preserve">
+    <value>Додато {0} од {1} клипова.</value>
+  </data>
+  <data name="SoundboardFolderEmpty" xml:space="preserve">
+    <value>{0} нема звучни фајл који звучна табла може да пусти.</value>
+  </data>
+  <data name="SoundboardPickFiles" xml:space="preserve">
+    <value>Додај клипове у звучну таблу</value>
+  </data>
+  <data name="SoundboardPickFolder" xml:space="preserve">
+    <value>Додај фасциклу са клиповима</value>
+  </data>
+  <data name="SoundboardFileType" xml:space="preserve">
+    <value>Звучни фајлови</value>
+  </data>
+  <data name="SoundClipModeOverlap" xml:space="preserve">
+    <value>Преклапање</value>
+  </data>
+  <data name="SoundClipModeRestart" xml:space="preserve">
+    <value>Изнова</value>
+  </data>
+  <data name="SoundClipModeToggle" xml:space="preserve">
+    <value>Наизменично</value>
+  </data>
+  <data name="SoundClipModeHold" xml:space="preserve">
+    <value>Држање</value>
+  </data>
+  <data name="SoundClipModeOverlapHint" xml:space="preserve">
+    <value>Сваки притисак поново пушта клип преко оних који још свирају.</value>
+  </data>
+  <data name="SoundClipModeRestartHint" xml:space="preserve">
+    <value>Сваки притисак покреће клип изнова од почетка.</value>
+  </data>
+  <data name="SoundClipModeToggleHint" xml:space="preserve">
+    <value>Један притисак пушта клип, следећи га зауставља.</value>
+  </data>
+  <data name="SoundClipModeHoldHint" xml:space="preserve">
+    <value>Клип свира док је тастер притиснут и стаје кад се пусти.</value>
+  </data>
+  <data name="SoundClipLoading" xml:space="preserve">
+    <value>Учитава се</value>
+  </data>
+  <data name="SoundClipDetail" xml:space="preserve">
+    <value>{0:0.0} s, {1}</value>
+  </data>
+  <data name="SoundClipDetailLoop" xml:space="preserve">
+    <value>{0:0.0} s, {1}, у петљи</value>
+  </data>
+  <data name="SoundClipAuditioning" xml:space="preserve">
+    <value>Преслушава се у мониторском миксу</value>
+  </data>
+  <data name="SoundPadName" xml:space="preserve">
+    <value>Клип {0}, {1}</value>
+  </data>
+  <data name="SoundPadNamePlaying" xml:space="preserve">
+    <value>Клип {0}, {1}, свира</value>
+  </data>
+  <data name="SoundPadNameAuditioning" xml:space="preserve">
+    <value>Клип {0}, {1}, преслушава се</value>
+  </data>
+  <data name="SoundClipGainTip" xml:space="preserve">
+    <value>Појачање {0}%</value>
+  </data>
+  <data name="SoundClipMenuName" xml:space="preserve">
+    <value>Опције за {0}</value>
+  </data>
+  <data name="SoundClipMenuTip" xml:space="preserve">
+    <value>Уреди, заустави, премести или обриши овај клип</value>
+  </data>
+  <data name="SoundClipEdit" xml:space="preserve">
+    <value>Уреди</value>
+  </data>
+  <data name="SoundClipStop" xml:space="preserve">
+    <value>Заустави</value>
+  </data>
+  <data name="SoundClipAudition" xml:space="preserve">
+    <value>Преслушај у мониторском миксу</value>
+  </data>
+  <data name="SoundClipStopAudition" xml:space="preserve">
+    <value>Заустави преслушавање</value>
+  </data>
+  <data name="SoundClipMoveEarlier" xml:space="preserve">
+    <value>Помери раније</value>
+  </data>
+  <data name="SoundClipMoveLater" xml:space="preserve">
+    <value>Помери касније</value>
+  </data>
+  <data name="SoundClipDeleted" xml:space="preserve">
+    <value>{0} је обрисан из звучне табле.</value>
+  </data>
+  <data name="SoundClipDeleteTitle" xml:space="preserve">
+    <value>Обриши клип</value>
+  </data>
+  <data name="SoundClipDeleteMessage" xml:space="preserve">
+    <value>Обрисати {0} из звучне табле? OpenXLR брише своју копију; фајл из ког си га додао остаје где јесте.</value>
+  </data>
+  <data name="SoundClipEditTitle" xml:space="preserve">
+    <value>Уреди {0}</value>
+  </data>
+  <data name="SoundClipName" xml:space="preserve">
+    <value>Име</value>
+  </data>
+  <data name="SoundClipNameHint" xml:space="preserve">
+    <value>Име клипа има од 1 до 60 знакова.</value>
+  </data>
+  <data name="SoundClipGain" xml:space="preserve">
+    <value>Појачање</value>
+  </data>
+  <data name="SoundClipGainHint" xml:space="preserve">
+    <value>Сопствени ниво клипа, пре SFX фејдера. Промена одмах стиже до клипа који свира.</value>
+  </data>
+  <data name="SoundClipMode" xml:space="preserve">
+    <value>Притисак</value>
+  </data>
+  <data name="SoundClipLoop" xml:space="preserve">
+    <value>Почни изнова на крају док се не заустави</value>
+  </data>
+  <data name="SoundClipColourPlaceholder" xml:space="preserve">
+    <value>#RRGGBB или празно за ниједну</value>
+  </data>
+  <data name="SoundboardMixerOff" xml:space="preserve">
+    <value>Софтверски миксер не ради, па звучна табла не може да свира. Њени тастери се враћају са миксером.</value>
+  </data>
+  <data name="SoundboardCancelImport" xml:space="preserve">
+    <value>Откажи</value>
+  </data>
+  <data name="SoundboardCancelImportTip" xml:space="preserve">
+    <value>Престани са додавањем клипова после фајла који се сада додаје.</value>
+  </data>
+  <data name="SoundboardImportStopped" xml:space="preserve">
+    <value>{0} фајлова није додато: увоз је заустављен.</value>
+  </data>
+  <data name="SoundboardImportFull" xml:space="preserve">
+    <value>{0} фајлова је изостављено: звучна табла држи највише {1} клипова.</value>
+  </data>
+  <data name="SoundboardFileUnreadable" xml:space="preserve">
+    <value>{0} није могуће прочитати: радно окружење није дало путању до њега на овом рачунару.</value>
+  </data>
+  <data name="KeyPlayClip" xml:space="preserve">
+    <value>Пусти клип {0}</value>
+  </data>
+  <data name="KeyStopClips" xml:space="preserve">
+    <value>Заустави све клипове</value>
+  </data>
+  <data name="AddStopClipsKey" xml:space="preserve">
+    <value>Додај тастер који зауставља све клипове</value>
+  </data>
+  <data name="SoundboardKeysNote" xml:space="preserve">
+    <value>Сваки клип звучне табле који означиш добија сопствени тастер, назван по клипу. Клип у режиму Држање свира док је тастер притиснут ако радна површина јавља отпуштање тастера, као што то раде Plasma, GNOME и Hyprland; другде свира као Преклапање. На Plasma-и га завршава отпуштање било ког тастера или притисак друге пречице, а прозор који преузима тастатуру, као виртуелна машина или удаљена радна површина, може да прогута отпуштање.</value>
+  </data>
+  <data name="ClipKeyUnavailable" xml:space="preserve">
+    <value>Пусти клип {0} (демон га сада не пријављује)</value>
+  </data>
+  <data name="DesktopKeyClipNoRelease" xml:space="preserve">
+    <value>{0} је пуштен као Преклапање: ова радна површина не јавља отпуштање тастера, па клип у режиму Држање не може да се заврши тастером.</value>
+  </data>
+  <data name="DesktopKeysBindUnanswered" xml:space="preserve">
+    <value>радна површина није одговорила на нову листу тастера. Раније додељени тастери и даље раде.</value>
+  </data>
+  <data name="SoundboardMainPage" xml:space="preserve">
+    <value>Главна</value>
+  </data>
+  <data name="SoundboardPages" xml:space="preserve">
+    <value>Странице</value>
+  </data>
+  <data name="SoundboardPageMenu" xml:space="preserve">
+    <value>Мени странице</value>
+  </data>
+  <data name="SoundboardPageMenuTip" xml:space="preserve">
+    <value>Преименуј приказану страницу или премести њене клипове на главну страницу.</value>
+  </data>
+  <data name="SoundboardRenamePage" xml:space="preserve">
+    <value>Преименуј страницу</value>
+  </data>
+  <data name="SoundboardRenamePageTitle" xml:space="preserve">
+    <value>Преименуј {0}</value>
+  </data>
+  <data name="SoundboardRenamePageHint" xml:space="preserve">
+    <value>До 40 знакова. Име друге странице спаја клипове на тој страници.</value>
+  </data>
+  <data name="SoundboardRemovePage" xml:space="preserve">
+    <value>Премести њене клипове на {0}</value>
+  </data>
+  <data name="SoundboardExportLibrary" xml:space="preserve">
+    <value>Извези библиотеку</value>
+  </data>
+  <data name="SoundboardExportLibraryTip" xml:space="preserve">
+    <value>Сачувај све клипове и њихова подешавања у један zip фајл, за чување или увоз на други рачунар са истим ознакама.</value>
+  </data>
+  <data name="SoundboardImportLibrary" xml:space="preserve">
+    <value>Увези библиотеку</value>
+  </data>
+  <data name="SoundboardImportLibraryTip" xml:space="preserve">
+    <value>Додај клипове из zip фајла библиотеке или њима замени клипове овде. Сваки фајл се проверава као код додавања клипова.</value>
+  </data>
+  <data name="SoundboardRestoreStarter" xml:space="preserve">
+    <value>Врати почетне звукове</value>
+  </data>
+  <data name="SoundboardRestoreStarterTip" xml:space="preserve">
+    <value>Поново додај почетне звукове којих више нема на звучној табли, на њихову страницу Starter. Клипови овде остају, а почетни звук који си преименовао или преместио рачуна се као присутан.</value>
+  </data>
+  <data name="SoundboardPickExport" xml:space="preserve">
+    <value>Извези библиотеку звучне табле</value>
+  </data>
+  <data name="SoundboardPickImport" xml:space="preserve">
+    <value>Увези библиотеку звучне табле</value>
+  </data>
+  <data name="SoundboardArchiveType" xml:space="preserve">
+    <value>Библиотека звучне табле</value>
+  </data>
+  <data name="SoundboardExporting" xml:space="preserve">
+    <value>Библиотека се извози.</value>
+  </data>
+  <data name="SoundboardImportingLibrary" xml:space="preserve">
+    <value>Библиотека се увози. Сваки клип се проверава при доласку.</value>
+  </data>
+  <data name="SoundboardRestoringStarter" xml:space="preserve">
+    <value>Поново се додају почетни звукови који недостају. Сваки клип се проверава при доласку.</value>
+  </data>
+  <data name="SoundboardTransferNoAnswer" xml:space="preserve">
+    <value>Нема одговора од демона. Провери звучну таблу пре новог покушаја.</value>
+  </data>
+  <data name="SoundboardImportAdd" xml:space="preserve">
+    <value>Додај</value>
+  </data>
+  <data name="SoundboardImportReplace" xml:space="preserve">
+    <value>Замени</value>
+  </data>
+  <data name="SoundboardImportModeMessage" xml:space="preserve">
+    <value>Додати клипове из {0} уз {1} клипова овде или их заменити? Замена брише клипове овде и задржава ознаке из фајла, па тастери везани за те ознаке пуштају увезене клипове. Ништа се не замењује ако се сваки клип из фајла не може увести овде.</value>
+  </data>
+  <data name="SoundboardDropHint" xml:space="preserve">
+    <value>Испусти звучне фајлове да их додаш на {0}. Звучни фајлови из фасцикле иду на страницу названу по фасцикли.</value>
+  </data>
+  <data name="SoundClipPage" xml:space="preserve">
+    <value>Страница</value>
+  </data>
+  <data name="SoundClipPageHint" xml:space="preserve">
+    <value>Празно ставља клип на {0}. Име које ниједна страница још нема прави нову страницу. Клип премештен на страницу иде на њен крај.</value>
+  </data>
+  <data name="SoundClipPageInvalid" xml:space="preserve">
+    <value>Име странице има највише 40 знакова, ниједан контролни знак и није сама цртица.</value>
+  </data>
+  <data name="SoundboardExportNeedsZip" xml:space="preserve">
+    <value>Изабери име фајла које се завршава на .zip: библиотека се чува као zip фајл.</value>
+  </data>
+  <data name="VoiceChanger" xml:space="preserve">
+    <value>Мењач гласа</value>
+  </data>
+  <data name="VoiceChangerButtonTip" xml:space="preserve">
+    <value>Дајте микрофону други глас: робот, радио, чудовиште или сопствену висину и формант.</value>
+  </data>
+  <data name="VoiceChangerMicrophone" xml:space="preserve">
+    <value>Микрофон</value>
+  </data>
+  <data name="VoiceChangerMicrophoneTip" xml:space="preserve">
+    <value>Микрофон на који се гласови примењују. Сваки микрофон чува свој глас.</value>
+  </data>
+  <data name="VoiceChangerMonitorNote" xml:space="preserve">
+    <value>Интерфејси са директним мониторингом, као што су Wave XLR Pro и MK.2 уређаји, шаљу ваш сопствени глас на излазе за слушалице. Промењени глас чујете кроз монитор микс.</value>
+  </data>
+  <data name="VoiceTileSelected" xml:space="preserve">
+    <value>{0}, укључено</value>
+  </data>
+  <data name="VoiceShiftValue" xml:space="preserve">
+    <value>{0} полутонова</value>
+  </data>
+  <data name="VoiceStarting" xml:space="preserve">
+    <value>Глас се покреће.</value>
+  </data>
+  <data name="VoiceRunning" xml:space="preserve">
+    <value>Глас додаје {0} ms кашњења.</value>
+  </data>
+  <data name="VoicePitch" xml:space="preserve">
+    <value>Висина</value>
+  </data>
+  <data name="VoicePitchTip" xml:space="preserve">
+    <value>Колико прилагођени глас помера висину тона, у полутоновима.</value>
+  </data>
+  <data name="VoiceFormant" xml:space="preserve">
+    <value>Формант</value>
+  </data>
+  <data name="VoiceFormantTip" xml:space="preserve">
+    <value>Колико прилагођени глас помера форманте, који одређују колико глас звучи велико, у полутоновима.</value>
+  </data>
+  <data name="VoiceOff" xml:space="preserve">
+    <value>Искључено</value>
+  </data>
+  <data name="VoiceOffHint" xml:space="preserve">
+    <value>Ваш сопствени глас</value>
+  </data>
+  <data name="VoiceCustom" xml:space="preserve">
+    <value>Прилагођено</value>
+  </data>
+  <data name="VoiceCustomHint" xml:space="preserve">
+    <value>Ваша висина и формант</value>
+  </data>
+  <data name="VoiceDeep" xml:space="preserve">
+    <value>Дубок</value>
+  </data>
+  <data name="VoiceDeepHint" xml:space="preserve">
+    <value>Нижи и тамнији</value>
+  </data>
+  <data name="VoiceHigh" xml:space="preserve">
+    <value>Висок</value>
+  </data>
+  <data name="VoiceHighHint" xml:space="preserve">
+    <value>Виши и светлији</value>
+  </data>
+  <data name="VoiceRobot" xml:space="preserve">
+    <value>Робот</value>
+  </data>
+  <data name="VoiceRobotHint" xml:space="preserve">
+    <value>Метални и звонак</value>
+  </data>
+  <data name="VoiceRadio" xml:space="preserve">
+    <value>Радио</value>
+  </data>
+  <data name="VoiceRadioHint" xml:space="preserve">
+    <value>Узак и мало храпав</value>
+  </data>
+  <data name="VoiceAlien" xml:space="preserve">
+    <value>Ванземаљац</value>
+  </data>
+  <data name="VoiceAlienHint" xml:space="preserve">
+    <value>Висок, звонак и таласаст</value>
+  </data>
+  <data name="VoiceDracula" xml:space="preserve">
+    <value>Дракула</value>
+  </data>
+  <data name="VoiceDraculaHint" xml:space="preserve">
+    <value>Дубок, у дворани замка</value>
+  </data>
+  <data name="VoiceFrankenstein" xml:space="preserve">
+    <value>Франкенштајн</value>
+  </data>
+  <data name="VoiceFrankensteinHint" xml:space="preserve">
+    <value>Веома дубок, са режањем</value>
+  </data>
+  <data name="VoiceMummy" xml:space="preserve">
+    <value>Мумија</value>
+  </data>
+  <data name="VoiceMummyHint" xml:space="preserve">
+    <value>Храпав, у дугој гробници</value>
+  </data>
+  <data name="VoiceWerewolf" xml:space="preserve">
+    <value>Вукодлак</value>
+  </data>
+  <data name="VoiceWerewolfHint" xml:space="preserve">
+    <value>Дубок и груб</value>
+  </data>
+  <data name="VoiceWitch" xml:space="preserve">
+    <value>Вештица</value>
+  </data>
+  <data name="VoiceWitchHint" xml:space="preserve">
+    <value>Висок, са подрхтавањем</value>
+  </data>
+  <data name="Dynamics" xml:space="preserve">
+    <value>Динамика</value>
+  </data>
+  <data name="DynamicsButtonTip" xml:space="preserve">
+    <value>Експандер и компресор овог микрофона, који раде на овом рачунару</value>
+  </data>
+  <data name="DynamicsButtonNameOn" xml:space="preserve">
+    <value>Динамика за {0}, укључена</value>
+  </data>
+  <data name="DynamicsButtonNameOff" xml:space="preserve">
+    <value>Динамика за {0}, искључена</value>
+  </data>
+  <data name="DynamicsButtonNameUnavailable" xml:space="preserve">
+    <value>Динамика за {0}, не може да ради</value>
+  </data>
+  <data name="DynamicsHeading" xml:space="preserve">
+    <value>Динамика на овом рачунару</value>
+  </data>
+  <data name="DynamicsHint" xml:space="preserve">
+    <value>Експандер утишава микрофон између речи, а компресор уједначава гласан и тих говор. Оба раде овде у софтверу и нису прекидачи Компресор и Експандер на самом уређају.</value>
+  </data>
+  <data name="DynamicsSwitch" xml:space="preserve">
+    <value>Укључено</value>
+  </data>
+  <data name="DynamicsSwitchTip" xml:space="preserve">
+    <value>Укључите или искључите. Ради на овом рачунару, у обради микрофона.</value>
+  </data>
+  <data name="DynamicsSwitchName" xml:space="preserve">
+    <value>Прекидач {0}, {1}</value>
+  </data>
+  <data name="DynamicsOpen" xml:space="preserve">
+    <value>Отвори</value>
+  </data>
+  <data name="DynamicsOpenTip" xml:space="preserve">
+    <value>Отворите његов прозор, са нивоима, прагом и осталим подешавањима</value>
+  </data>
+  <data name="DynamicsOpenName" xml:space="preserve">
+    <value>Отвори прозор {0} за {1}</value>
+  </data>
+  <data name="CompressorWindowTitle" xml:space="preserve">
+    <value>Компресор за {0}</value>
+  </data>
+  <data name="ExpanderWindowTitle" xml:space="preserve">
+    <value>Експандер за {0}</value>
+  </data>
+  <data name="DynamicsSubtitle" xml:space="preserve">
+    <value>{0}, ради на овом рачунару</value>
+  </data>
+  <data name="DynamicsSettings" xml:space="preserve">
+    <value>Подешавања</value>
+  </data>
+  <data name="DynamicsSettingsTip" xml:space="preserve">
+    <value>Прикажите или сакријте однос, напад, отпуштање и остала подешавања</value>
+  </data>
+  <data name="DynamicsInput" xml:space="preserve">
+    <value>Улаз</value>
+  </data>
+  <data name="DynamicsThreshold" xml:space="preserve">
+    <value>Праг</value>
+  </data>
+  <data name="DynamicsReduction" xml:space="preserve">
+    <value>Смањење појачања</value>
+  </data>
+  <data name="DynamicsMakeup" xml:space="preserve">
+    <value>Надокнада појачања</value>
+  </data>
+  <data name="DynamicsOutput" xml:space="preserve">
+    <value>Излаз</value>
+  </data>
+  <data name="DynamicsDecibels" xml:space="preserve">
+    <value>{0} dB</value>
+  </data>
+  <data name="DynamicsMilliseconds" xml:space="preserve">
+    <value>{0} ms</value>
+  </data>
+  <data name="DynamicsRatioValue" xml:space="preserve">
+    <value>{0}:1</value>
+  </data>
+  <data name="DynamicsSilent" xml:space="preserve">
+    <value>-∞ dB</value>
+  </data>
+  <data name="DynamicsInputName" xml:space="preserve">
+    <value>Ниво улаза {0}</value>
+  </data>
+  <data name="DynamicsReductionName" xml:space="preserve">
+    <value>Смањење појачања {0}</value>
+  </data>
+  <data name="DynamicsOutputName" xml:space="preserve">
+    <value>Ниво излаза {0}</value>
+  </data>
+  <data name="DynamicsNoHost" xml:space="preserve">
+    <value>Компресору и експандеру треба OpenXLR-ов изворни домаћин за додатке, који ова инсталација не садржи.</value>
+  </data>
+  <data name="DynamicsNoLevels" xml:space="preserve">
+    <value>Чека се ниво микрофона.</value>
+  </data>
+  <data name="CompressorThresholdTip" xml:space="preserve">
+    <value>Ниво изнад ког се глас утишава. Превуците линију или њену ручицу, или користите тастере са стрелицама.</value>
+  </data>
+  <data name="ExpanderThresholdTip" xml:space="preserve">
+    <value>Ниво испод ког се микрофон утишава. Превуците линију или њену ручицу, или користите тастере са стрелицама.</value>
+  </data>
+  <data name="DynamicsMakeupTip" xml:space="preserve">
+    <value>Појачање после компресора, које враћа уједначени глас на јачину</value>
+  </data>
+  <data name="DynamicsRatio" xml:space="preserve">
+    <value>Однос</value>
+  </data>
+  <data name="CompressorRatioTip" xml:space="preserve">
+    <value>Колико снажно компресује: при 3:1, 3 dB изнад прага излази као 1 dB</value>
+  </data>
+  <data name="ExpanderRatioTip" xml:space="preserve">
+    <value>Колико снажно утишава: при 3:1, 1 dB испод прага излази 3 dB испод њега</value>
+  </data>
+  <data name="DynamicsAttack" xml:space="preserve">
+    <value>Напад</value>
+  </data>
+  <data name="CompressorAttackTip" xml:space="preserve">
+    <value>Колико брзо утишава гласнији глас</value>
+  </data>
+  <data name="ExpanderAttackTip" xml:space="preserve">
+    <value>Колико брзо се отвара када се глас врати</value>
+  </data>
+  <data name="DynamicsRelease" xml:space="preserve">
+    <value>Отпуштање</value>
+  </data>
+  <data name="CompressorReleaseTip" xml:space="preserve">
+    <value>Колико брзо попушта када је глас тиши</value>
+  </data>
+  <data name="ExpanderReleaseTip" xml:space="preserve">
+    <value>Колико брзо се затвара када прође задржавање</value>
+  </data>
+  <data name="DynamicsKnee" xml:space="preserve">
+    <value>Колено</value>
+  </data>
+  <data name="DynamicsKneeTip" xml:space="preserve">
+    <value>Колико благо почиње око прага; 0 dB почиње одмах</value>
+  </data>
+  <data name="DynamicsRange" xml:space="preserve">
+    <value>Опсег</value>
+  </data>
+  <data name="DynamicsRangeTip" xml:space="preserve">
+    <value>Највише за колико утишава микрофон</value>
+  </data>
+  <data name="DynamicsHold" xml:space="preserve">
+    <value>Задржавање</value>
+  </data>
+  <data name="DynamicsHoldTip" xml:space="preserve">
+    <value>Колико чека пошто глас престане пре него што се затвори</value>
+  </data>
+  <data name="DynamicsNoReading" xml:space="preserve">
+    <value>-</value>
+  </data>
+  <data name="DynamicsRawInput" xml:space="preserve">
+    <value>Обрада микрофона на овом рачунару не ради, па Улаз приказује сирови микрофон, пре уклањања шума и свега осталог. Смањење појачања и Излаз се приказују када обрада проради.</value>
+  </data>
+  <data name="ExpanderInputPoint" xml:space="preserve">
+    <value>Улаз је микрофон после уклањања шума, где га експандер чује.</value>
+  </data>
+  <data name="CompressorInputPoint" xml:space="preserve">
+    <value>Улаз је микрофон после уклањања шума, експандера и EQ-а, где га компресор чује.</value>
+  </data>
+  <data name="HardwareMixingLabel" xml:space="preserve">
+    <value>Миксеви на излазима Pro уређаја</value>
+  </data>
+  <data name="HardwareMixingUnit" xml:space="preserve">
+    <value>Овај уређај</value>
+  </data>
+  <data name="HardwareMixingComputer" xml:space="preserve">
+    <value>Овај рачунар</value>
+  </data>
+  <data name="HardwareMixingUnitTip" xml:space="preserve">
+    <value>Wave XLR Pro прави миксеве које пуштају његови прикључци за слушалице и Line Out, а његови улази стижу до њих без кашњења. Експериментално.</value>
+  </data>
+  <data name="HardwareMixingComputerTip" xml:space="preserve">
+    <value>Овај рачунар прави сваки микс, а прикључци пуштају оно што он шаље.</value>
+  </data>
+  <data name="HardwareMixingHint" xml:space="preserve">
+    <value>Експериментално. Уз Овај уређај сваки канал иде једном до Wave XLR Pro, а уређај га миксује за своје прикључке. Stream, Chat и остали излази остају на овом рачунару.</value>
+  </data>
+  <data name="HardwareMixingWaiting" xml:space="preserve">
+    <value>Wave XLR Pro ће направити миксеве чим буде спреман.</value>
+  </data>
+  <data name="HardwareMixingBadge" xml:space="preserve">
+    <value>На уређају</value>
+  </data>
+  <data name="HardwareMixingBadgeTip" xml:space="preserve">
+    <value>Wave XLR Pro прави миксеве које пуштају његови прикључци. Овај рачунар, под Звук у Опцијама, враћа их назад.</value>
+  </data>
+  <data name="HardwareMixingConfirmTitle" xml:space="preserve">
+    <value>Миксуј на Wave XLR Pro</value>
+  </data>
+  <data name="HardwareMixingConfirmIntro" xml:space="preserve">
+    <value>Wave XLR Pro ће правити миксеве које пуштају његови прикључци за слушалице и Line Out. Сваки канал му стиже на сопственом USB пару, а улази уређаја стижу до тих миксева без кашњења. Stream, Chat и сваки микс који пушта други излаз остају на овом рачунару. Ово је експериментално.</value>
+  </data>
+  <data name="HardwareMixingConfirmLosses" xml:space="preserve">
+    <value>Шта се мења са овим распоредом</value>
+  </data>
+  <data name="HardwareMixingConfirmNoLosses" xml:space="preserve">
+    <value>Ништа у овом распореду не престаје да ради.</value>
+  </data>
+  <data name="HardwareMixingJackDrop" xml:space="preserve">
+    <value>{0} се прво утиша за {1} dB, да ништа не постане гласније.</value>
+  </data>
+  <data name="HardwareMixingConfirmLeave" xml:space="preserve">
+    <value>Овај рачунар, у Опцијама, враћа уређај какав је био и прикључке на њихове нивое.</value>
+  </data>
+  <data name="HardwareMixingConfirmSwitch" xml:space="preserve">
+    <value>Миксуј на уређају</value>
+  </data>
+  <data name="HardwareMixingConfirmWaits" xml:space="preserve">
+    <value>Почиње чим се ово реши: {0}</value>
+  </data>
+  <data name="HardwareMixingChecking" xml:space="preserve">
+    <value>Провера овог распореда са сервисом.</value>
+  </data>
+  <data name="HardwareMixingCheckFailed" xml:space="preserve">
+    <value>Сервис није одговорио на проверу, па ништа није наведено. Затвори ово и покушај поново.</value>
+  </data>
+  <data name="HardwareMixingJackHp1" xml:space="preserve">
+    <value>Headphones 1</value>
+  </data>
+  <data name="HardwareMixingJackHp2" xml:space="preserve">
+    <value>Headphones 2</value>
+  </data>
+  <data name="HardwareMixingJackLineOut" xml:space="preserve">
+    <value>Line Out</value>
+  </data>
+  <data name="HardwareMixingUnitCard" xml:space="preserve">
+    <value>Wave XLR Pro</value>
+  </data>
+  <data name="FlowUnitMixes" xml:space="preserve">
+    <value>Прави {0}</value>
+  </data>
+  <data name="MinimizeWindow" xml:space="preserve">
+    <value>Умањи</value>
+  </data>
+  <data name="MaximizeWindow" xml:space="preserve">
+    <value>Увећај</value>
+  </data>
+  <data name="RestoreWindow" xml:space="preserve">
+    <value>Врати</value>
+  </data>
+  <data name="LockInputGain" xml:space="preserve">
+    <value>Закључај улазно појачање</value>
+  </data>
+  <data name="MicSetupGainLocked" xml:space="preserve">
+    <value>Улазно појачање је закључано.</value>
+  </data>
+  <data name="AddMicMuteKey" xml:space="preserve">
+    <value>Додај тастер који искључује и укључује звук микрофона</value>
+  </data>
+  <data name="AddPushToTalkKey" xml:space="preserve">
+    <value>Додај тастер за говор на притисак: микрофони су укључени само док је притиснут</value>
+  </data>
+  <data name="PushToTalkNote" xml:space="preserve">
+    <value>Подешавање говора на притисак искључује звук микрофона означених испод, као и сваки почетак рада корисничког интерфејса; тастер их укључује док је притиснут и искључује када се отпусти. На Plasma-и их раније искључује отпуштање било ког тастера или притисак друге пречице. Ако се држање заврши са сесијом пречица, везом са демоном или корисничким интерфејсом, звук им се такође искључује.</value>
+  </data>
+  <data name="PushToTalkUnavailableNote" xml:space="preserve">
+    <value>Говор на притисак захтева радну површину која јавља отпуштање тастера, као што то раде KDE Plasma, GNOME и Hyprland. Ова радна површина то још није јавила: притисни и отпусти неки други OpenXLR тастер, па поново отвори овај прозор.</value>
+  </data>
+  <data name="MicKeysNote" xml:space="preserve">
+    <value>Оба тастера за микрофон делују на микрофоне означене овде, или на XLR 1 ако ниједан није означен. Притисак тастера за искључивање звука искључује све док је бар један укључен, а укључује све када је сваки искључен.</value>
+  </data>
+  <data name="MicKeyUnavailable" xml:space="preserve">
+    <value>{0} (демон га сада не пријављује)</value>
+  </data>
+  <data name="KeyToggleMicMute" xml:space="preserve">
+    <value>Укључи или искључи звук микрофона</value>
+  </data>
+  <data name="KeyPushToTalk" xml:space="preserve">
+    <value>Говор на притисак</value>
+  </data>
+  <data name="MicKeyNoMicrophones" xml:space="preserve">
+    <value>Ниједном од изабраних микрофона сада не може да се искључи звук: демон их не пријављује или њихов интерфејс није повезан.</value>
+  </data>
+  <data name="MicKeyMuted" xml:space="preserve">
+    <value>Микрофони без звука: {0}.</value>
+  </data>
+  <data name="MicKeyUnmuted" xml:space="preserve">
+    <value>Микрофони укључени: {0}.</value>
+  </data>
+  <data name="MicKeyNotReported" xml:space="preserve">
+    <value>Сада се не пријављују: {0}.</value>
+  </data>
+  <data name="MicKeyRefused" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="PushToTalkOpen" xml:space="preserve">
+    <value>Говор на притисак: {0} укључен док је тастер притиснут.</value>
+  </data>
+  <data name="PushToTalkClosed" xml:space="preserve">
+    <value>Говор на притисак: {0} без звука.</value>
+  </data>
+  <data name="PushToTalkNoRelease" xml:space="preserve">
+    <value>Говор на притисак је оставио микрофоне без звука: ова радна површина још није јавила отпуштање тастера. Отпусти тастер и притисни га поново.</value>
+  </data>
+  <data name="PushToTalkCloseFailed" xml:space="preserve">
+    <value>Говор на притисак није могао поново да искључи звук микрофона. {0}</value>
+  </data>
+  <data name="PushToTalkDaemonLost" xml:space="preserve">
+    <value>Веза са демоном је прекинута током говора на притисак. OpenXLR поново искључује звук микрофона чим се демон врати.</value>
+  </data>
+  <data name="MicSetupExpanderHint" xml:space="preserve">
+    <value>Утишава микрофон док не говориш, па соба нестаје између твојих речи. Долази после уклањања шума и пре EQ-а.</value>
+  </data>
+  <data name="MicSetupRoomHint" xml:space="preserve">
+    <value>Прво подеси појачање изнад и уклањање шума у кораку Обликовање. Затим притисни Измери шум собе и ћути пет секунди, са собом као у етеру: вентилатори, рачунар и прозори као и обично. OpenXLR чита ниво који експандер чује и предлаже праг мало изнад њега. Ништа се не мења док га не примениш, а каснија промена појачања или уклањања шума значи ново мерење.</value>
+  </data>
+  <data name="MicSetupMeasureRoom" xml:space="preserve">
+    <value>Измери шум собе</value>
+  </data>
+  <data name="MicSetupApplyRoom" xml:space="preserve">
+    <value>Примени праг</value>
+  </data>
+  <data name="MicSetupNoExpander" xml:space="preserve">
+    <value>Демон не пријављује експандер за овај микрофон.</value>
+  </data>
+  <data name="MicSetupRoomListening" xml:space="preserve">
+    <value>Слушам собу. Ћути, преостало: {0:0} s.</value>
+  </data>
+  <data name="MicSetupRoomMeasured" xml:space="preserve">
+    <value>Шум собе је у најгласнијим тренуцима достигао {0:0} dBFS, тамо где експандер слуша.</value>
+  </data>
+  <data name="MicSetupRoomMeasuredRaw" xml:space="preserve">
+    <value>Шум собе је у најгласнијим тренуцима достигао {0:0} dBFS, пре уклањања шума, па га експандер чује тише.</value>
+  </data>
+  <data name="MicSetupRoomMeasuredFloor" xml:space="preserve">
+    <value>Соба је остала испод {0:0} dBFS, дна мерача.</value>
+  </data>
+  <data name="MicSetupRoomNotHeard" xml:space="preserve">
+    <value>Ништа се не чује. Провери да ли је микрофон повезан, да није утишан и да ли га овај канал снима, па измери поново.</value>
+  </data>
+  <data name="MicSetupRoomFloor" xml:space="preserve">
+    <value>Ништа није стигло до мерача, који почиње од -60 dBFS. Соба је можда веома тиха, или се микрофон не чује. Прво измери свој глас са Предложи појачање у кораку Ниво, па поново измери собу.</value>
+  </data>
+  <data name="MicSetupRoomTalking" xml:space="preserve">
+    <value>Ниво се превише мењао за тиху собу: неко је говорио или се чуло нешто гласно. Праг одавде би могао да сече твој глас, па ћути и измери поново.</value>
+  </data>
+  <data name="MicSetupRoomSet" xml:space="preserve">
+    <value>Предложени праг: {0} dB, мало изнад шума собе.</value>
+  </data>
+  <data name="MicSetupRoomQuiet" xml:space="preserve">
+    <value>Соба је веома тиха, па експандер нема много шта да уклони. Предложени праг: {0} dB.</value>
+  </data>
+  <data name="MicSetupRoomLoud" xml:space="preserve">
+    <value>Соба је скоро гласна као твој глас. {0} dB је највиши праг који још пропушта твоје тише речи, па експандер може да уклони само део шума. Приђи ближе микрофону и смањи појачање у истој мери, или пробај уклањање шума, па измери поново.</value>
+  </data>
+  <data name="MicSetupRoomVoiceTooQuiet" xml:space="preserve">
+    <value>При овом појачању твој глас је превише тих да би га експандер разликовао од собе. Повећај појачање у кораку Ниво, па измери поново.</value>
+  </data>
+  <data name="MicSetupRoomNoVoice" xml:space="preserve">
+    <value>У кораку Ниво није измерен глас, па се праг држи само испод нивоа ком тежи Предложи појачање. Покрени Предложи појачање да га провериш на свом гласу.</value>
+  </data>
+  <data name="MicSetupRoomApplied" xml:space="preserve">
+    <value>Експандер укључен, праг {0} dB. Ако промениш појачање или уклањање шума, поново измери собу.</value>
+  </data>
+  <data name="MicSetupRoomStale" xml:space="preserve">
+    <value>Појачање, уклањање шума или микрофон су се променили од мерења собе. Измери поново.</value>
+  </data>
+  <data name="MicSetupRoomSession" xml:space="preserve">
+    <value>Сесија подешавања микрофона је у току. Прво је заустави у кораку Слушање: снимак или твој глас у мониторима нису соба.</value>
+  </data>
+  <data name="MicSetupRoomGated" xml:space="preserve">
+    <value>Експандер на уређају {0} је укључен, а мерач овог микрофона чита после њега. Искључи експандер, измери, па примени праг.</value>
+  </data>
+  <data name="MicSetupRoomInterrupted" xml:space="preserve">
+    <value>Почела је сесија подешавања микрофона, па је мерење заустављено. Измери поново кад се заврши.</value>
+  </data>
+  <data name="MicSetupShapeExpanderHint" xml:space="preserve">
+    <value>Измери шум собе у кораку Ниво поставља праг мало изнад твоје собе.</value>
+  </data>
+  <data name="AddGlitchKey" xml:space="preserve">
+    <value>Додај тастер који означава сметњу за архиву дијагностике</value>
+  </data>
+  <data name="KeyMarkGlitch" xml:space="preserve">
+    <value>Означи сметњу за архиву дијагностике</value>
+  </data>
+  <data name="GlitchKeyNote" xml:space="preserve">
+    <value>Тастер за сметњу означава тренутак као Ctrl+G, и док је кориснички интерфејс скривен у системској палети. Затим прикупи дијагностику: timeline.txt у архиви показује шта се променило у 30 секунди пре сваке ознаке.</value>
   </data>
 </root>

@@ -35,8 +35,9 @@ public sealed class InProcessUsbTransport : IUsbTransport
             LibUsb.libusb_close(_handle);
             _handle = IntPtr.Zero;
             // No logger here, and the helper's loop must not see an exception:
-            // say why on stderr (the journal, when libusb runs in the daemon
-            // itself) and report the device as not opened.
+            // say why on stderr (the daemon forwards the helper's to its log,
+            // and in the daemon itself it is the journal) and report the
+            // device as not opened.
             Console.Error.WriteLine($"usb: claiming interface {LibUsb.VendorInterface} failed: {LibUsb.StrError(claim)}");
             return false;
         }
@@ -60,6 +61,24 @@ public sealed class InProcessUsbTransport : IUsbTransport
         try
         {
             return LibUsb.ControlTransfer(_handle, bmRequestType, bRequest, wValue, wIndex, data, wLength, timeoutMs);
+        }
+        catch (UsbHungException)
+        {
+            _handle = IntPtr.Zero;   // never closed: the stuck native call may still touch it
+            throw;
+        }
+    }
+
+    /// <summary>How long a reset may take before it counts as stuck; libusb has no timeout of its own for it.</summary>
+    private const uint ResetTimeoutMs = 5000;
+
+    public int Reset()
+    {
+        if (_handle == IntPtr.Zero) throw new InvalidOperationException("USB device not open");
+        IntPtr handle = _handle;
+        try
+        {
+            return LibUsb.Guarded(() => LibUsb.libusb_reset_device(handle), ResetTimeoutMs, "libusb_reset_device");
         }
         catch (UsbHungException)
         {

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
@@ -17,8 +18,9 @@ namespace OpenXLR.Core;
 /// the file modes: everything under the configuration directory is private
 /// to the user (0700 directories, 0600 files), since profiles and the app
 /// registry describe what runs on the machine. Writes are atomic: a
-/// temporary file next to the target, then a rename, so a crash mid-write
-/// never leaves a truncated file behind.
+/// temporary file next to the target, synced to disk, then a rename and a
+/// sync of the directory, so neither a crash mid-write nor a power loss
+/// right after one leaves a truncated file behind.
 ///
 /// Compiled into the daemon through OpenXLR.Core and into the window and the
 /// terminal mixer as a linked source file (internal, in that application's own
@@ -52,30 +54,38 @@ public static class OpenXlrPaths
         Environment.GetEnvironmentVariable("XDG_STATE_HOME") is { Length: > 0 } state
             ? state : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "state"), "openxlr");
 
+    /// <summary>
+    /// Data the daemon keeps that is neither a preference nor a log, such as
+    /// the soundboard's clips: $XDG_DATA_HOME/openxlr when that is set and
+    /// non-empty, else ~/.local/share/openxlr.
+    /// </summary>
+    public static string DataDir => Path.Combine(
+        Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } data
+            ? data : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share"), "openxlr");
+
     /// <summary>A file directly under the configuration directory.</summary>
     public static string ConfigFile(string name) => Path.Combine(ConfigDir, name);
 
     /// <summary>
-    /// The control API token: written by the daemon at every start, read by
-    /// each client before it connects. Under the runtime directory (tmpfs,
-    /// per login session, gone at logout) when the session has one, else
-    /// under the configuration directory; private either way.
+    /// The private runtime directory, or the configuration directory on a
+    /// headless session without XDG_RUNTIME_DIR.
     /// </summary>
-    public static string TokenPath =>
+    public static string RuntimeDir =>
         Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } run
-            ? Path.Combine(run, "openxlr", "token")
-            : ConfigFile("token");
+            ? Path.Combine(run, "openxlr") : ConfigDir;
 
-    /// <summary>The current token, or null when the daemon has not written one.</summary>
-    public static string? ReadToken()
-    {
-        try
-        {
-            string t = File.ReadAllText(TokenPath).Trim();
-            return t.Length == 0 ? null : t;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-    }
+    /// <summary>The control API, authenticated by Linux peer credentials.</summary>
+    public static string ControlSocketPath => Path.Combine(RuntimeDir, "control.sock");
+
+    /// <summary>
+    /// The daemon's single-instance lock. Every release since the lock was
+    /// added keeps it at this path, so a client can tell that a daemon from
+    /// before the control socket is still running.
+    /// </summary>
+    public static string DaemonLockPath => Path.Combine(RuntimeDir, "daemon.lock");
+
+    /// <summary>The API token that releases before the control socket wrote; only removed now.</summary>
+    public static string LegacyTokenPath => Path.Combine(RuntimeDir, "token");
 
     /// <summary>
     /// Create a directory under the configuration directory, private to the
@@ -111,6 +121,68 @@ public static class OpenXlrPaths
     }
 
     /// <summary>
+    /// Create or check a directory that holds a socket, such as the runtime
+    /// directory with the daemon's control socket and lock. It has to be a
+    /// real directory, not a symbolic link, owned by this user with mode
+    /// 0700; one of ours with a looser mode is tightened, anything else is
+    /// refused with an <see cref="IOException"/> that says why. Its parent
+    /// (XDG_RUNTIME_DIR, or the configuration home without one) has to belong
+    /// to this user or to root and must not be writable by other users unless
+    /// it is sticky, so nobody else can swap the directory after the check.
+    /// That matters when XDG_RUNTIME_DIR is shared or wrongly set: in a
+    /// container, under sudo -E, or pointed at /tmp.
+    /// </summary>
+    public static void EnsurePrivateRuntimeDir(string directory)
+    {
+        if (!OperatingSystem.IsLinux()) { EnsurePrivateDir(directory); return; }
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        string parent = Path.GetDirectoryName(full) ?? throw new IOException($"The runtime directory {full} has no parent.");
+        RequireSafeParent(full, parent, allowMissing: true);
+        // Checked before anything is created or tightened, so the mode change
+        // below never reaches through a link or into another user's directory.
+        RequirePrivateDirectory(full, allowMissing: true, exactMode: false);
+        EnsurePrivateDir(full);
+        RequireSafeParent(full, parent, allowMissing: false);
+        RequirePrivateDirectory(full, allowMissing: false, exactMode: true);
+    }
+
+    private static void RequirePrivateDirectory(string directory, bool allowMissing, bool exactMode)
+    {
+        if (RegularFile.Inspect(directory, noFollow: true) is not { } status)
+        {
+            if (allowMissing) return;
+            throw new IOException($"The runtime directory {directory} could not be created.");
+        }
+        if ((status.Mode & 0xf000) == 0xa000)
+            throw new IOException($"The runtime directory {directory} is a symbolic link, not a directory.");
+        if ((status.Mode & 0xf000) != 0x4000)
+            throw new IOException($"The runtime directory {directory} is not a directory.");
+        uint user = UnixPeerCredentials.User;
+        if (status.User != user)
+            throw new IOException($"The runtime directory {directory} belongs to user {status.User}, not to this user ({user}).");
+        if (exactMode && (status.Mode & 0xfff) != (int)PrivateDir)
+            throw new IOException($"The runtime directory {directory} has mode {Convert.ToString(status.Mode & 0xfff, 8)}, not 700.");
+    }
+
+    private static void RequireSafeParent(string directory, string parent, bool allowMissing)
+    {
+        // The parent may itself be a link (/var/run to /run); what it leads to counts.
+        if (RegularFile.Inspect(parent) is not { } status)
+        {
+            if (allowMissing) return;
+            throw new IOException($"The parent of the runtime directory {directory} is missing.");
+        }
+        uint user = UnixPeerCredentials.User;
+        if ((status.Mode & 0xf000) != 0x4000)
+            throw new IOException($"The parent of the runtime directory {directory} is not a directory.");
+        if (status.User != user && status.User != 0)
+            throw new IOException($"The parent of the runtime directory {directory}, {parent}, belongs to user {status.User}; set XDG_RUNTIME_DIR to this user's own runtime directory.");
+        // Writable by everyone and not sticky: anyone could rename the directory away.
+        if ((status.Mode & 0x2) != 0 && (status.Mode & 0x200) == 0)
+            throw new IOException($"The parent of the runtime directory {directory}, {parent}, is writable by every user; set XDG_RUNTIME_DIR to this user's own runtime directory.");
+    }
+
+    /// <summary>
     /// Write text atomically, creating its directory. Private permissions are
     /// the default. Startup files in desktop-owned directories opt out so the
     /// directory keeps its permissions and the file follows the process umask.
@@ -142,9 +214,15 @@ public static class OpenXlrPaths
             {
                 stream.Write(bytes);
                 if (!OperatingSystem.IsWindows() && fileMode is { } mode) File.SetUnixFileMode(stream.SafeFileHandle, mode);
+                // The data reaches the disk before the rename can. Without it a
+                // file system that orders metadata ahead of data (XFS, F2FS)
+                // can come back from a power loss with the new name on an
+                // empty file.
+                stream.Flush(flushToDisk: true);
             }
             File.Move(tmp, path, overwrite: true);
             published = true;
+            SyncDirectory(dir);
         }
         finally
         {
@@ -157,6 +235,31 @@ public static class OpenXlrPaths
             }
         }
     }
+
+    /// <summary>
+    /// Make a rename in the directory durable. Best effort: the file is
+    /// already complete under one name or the other, so a directory that
+    /// cannot be opened or synced only loses which of the two survives.
+    /// </summary>
+    private static void SyncDirectory(string dir)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        // O_RDONLY | O_CLOEXEC, the same values on x86-64 and arm64. .NET
+        // refuses to open a directory, so the descriptor comes from libc.
+        int fd = LibcOpen(dir, 0x80000);
+        if (fd < 0) return;
+        _ = LibcFsync(fd);
+        _ = LibcClose(fd);
+    }
+
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int LibcOpen([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
+
+    [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
+    private static extern int LibcFsync(int fd);
+
+    [DllImport("libc", EntryPoint = "close", SetLastError = true)]
+    private static extern int LibcClose(int fd);
 
     /// <summary>Serialize a value and write it as a private file atomically.</summary>
     public static void WriteAtomicJson<T>(string path, T value, JsonSerializerOptions options)

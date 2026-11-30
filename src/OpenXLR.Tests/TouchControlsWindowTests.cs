@@ -175,11 +175,13 @@ internal static class TouchControlsWindowTests
                 $"{skin}: an insert action escaped its row: {control.Bounds}, row {row.Bounds.Size}");
         }
 
-        foreach (Border strip in main.GetVisualDescendants().OfType<Border>()
-            .Where(b => b.Classes.Contains("tile") && b.IsEffectivelyVisible))
+        double maximum = (double)main.FindResource("Ox.Mixer.TileMaxWidth")!;
+        foreach (Border strip in main.GetVisualDescendants().OfType<Border>().Where(b => b.IsEffectivelyVisible))
         {
-            if (strip.DataContext is ChannelViewModel) Assert.Equal(180, strip.Bounds.Width);
-            else if (strip.DataContext is MixViewModel) Assert.Equal(280, strip.Bounds.Width);
+            // Touch sizing supplies the base widths. A wide layout can give
+            // the same tiles more room without reducing any touch target.
+            if (strip.Name == "ClassicChannelTile") Assert.InRange(strip.Bounds.Width, 180, Math.Max(180, maximum));
+            else if (strip.Name == "ClassicMasterTile") Assert.InRange(strip.Bounds.Width, 280, Math.Max(280, maximum));
         }
     }
 
@@ -367,15 +369,15 @@ internal static class TouchControlsWindowTests
         Dispatcher.UIThread.MainLoop(stop.Token);
     }
 
+    /// <summary>
+    /// Resize as the user would and wait until the X server has answered. A
+    /// fixed wait let a slow server apply the size after the fader had been
+    /// scrolled into view at the old width: a skin whose sections scroll
+    /// sideways then had the fader past the window's edge, and the drag
+    /// pressed nothing.
+    /// </summary>
     private static void Layout(Window window, double width, double height)
-    {
-        window.PlatformImpl!.GetType().GetMethod("Resize", [typeof(Size), typeof(WindowResizeReason)])!
-            .Invoke(window.PlatformImpl, [new Size(width, height), WindowResizeReason.User]);
-        using var stop = new CancellationTokenSource();
-        DispatcherTimer.RunOnce(stop.Cancel, TimeSpan.FromMilliseconds(60));
-        Dispatcher.UIThread.MainLoop(stop.Token);
-        Pump(window);
-    }
+        => WindowLayoutTests.Layout(window, width, height);
 
     private static void Pump(Window window) { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
 }

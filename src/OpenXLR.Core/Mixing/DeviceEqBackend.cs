@@ -40,6 +40,40 @@ public interface IDeviceEqPort
 
     /// <summary>Where the last post to this input stands.</summary>
     DeviceEqStatus Status(string unit, int input);
+
+    /// <summary>
+    /// No microphone holds this input's EQ any more: what was posted to it is
+    /// forgotten, and nothing is written back over a change made elsewhere.
+    /// </summary>
+    void ForgetEq(string unit, int input) { }
+
+    /// <summary>
+    /// The compressor and expander this input should hold, as <see cref="Post"/>
+    /// for the EQ; a value with no settings names the two switches alone.
+    /// </summary>
+    void PostDynamics(string unit, int input, DeviceDynamics dynamics, string owner) { }
+
+    /// <summary>Where the last compressor and expander post to this input stands.</summary>
+    DeviceDynamicsStatus DynamicsStatus(string unit, int input) => DeviceDynamicsStatus.None;
+
+    /// <summary>The compressor and expander the input held at the last read, raw; null when not known.</summary>
+    DeviceDynamics? HeldDynamics(string unit, int input) => null;
+
+    /// <summary>
+    /// No microphone holds this input's compressor and expander any more:
+    /// what was posted to it is forgotten, nothing is written back over a
+    /// change made elsewhere, and the unit's own switches are its controls
+    /// again once no input of it is held.
+    /// </summary>
+    void ForgetDynamics(string unit, int input) { }
+
+    /// <summary>
+    /// The unit's own meters, for the levels of the compressor and expander
+    /// it runs on this input. Asking keeps them read for a second; null
+    /// while none is read yet, after a read that failed, on a unit that does
+    /// not report them, or when this unit is not driven. Never waits for USB.
+    /// </summary>
+    Mk2MeterReading? DynamicsMeters(string unit, int input) => null;
 }
 
 /// <summary>
@@ -56,6 +90,43 @@ public sealed record UnitEqSupport(string Name, string? Firmware, bool Ready, st
 
     /// <summary>The first firmware the model runs the EQ on, as major.minor.patch.</summary>
     public string MinimumFirmware { get; init; } = WaveFxEq.Format(WaveFxEq.Mk2EqFirmware);
+
+    /// <summary>The widest band gain, in dB either way, the unit's EQ is written.</summary>
+    public double MaxGain { get; init; } = WaveFxEq.DefaultMaxGainDb;
+
+    /// <summary>
+    /// Whether the unit can hold <paramref name="eq"/>: zero overall gain, no more bands than it
+    /// has, and every band's gain within <see cref="MaxGain"/>. A gain is held
+    /// to it whatever the band's type, since the unit stores every band's gain.
+    /// </summary>
+    public bool Holds(MicEq eq)
+        => eq.GainDb == 0 && eq.Bands.Count is >= MicEq.MinimumBands and <= WaveFxEq.Bands
+            && eq.Bands.All(b => Math.Abs(b.Gain) <= MaxGain);
+
+    /// <summary>
+    /// Whether the unit runs the microphone compressor and expander now, and
+    /// why not; null on a model without them, whose microphones run them in
+    /// software.
+    /// </summary>
+    public DeviceEqSupport? Dynamics { get; init; }
+
+    /// <summary>
+    /// Whether the unit reports the levels of the compressor and expander it
+    /// runs (<see cref="DeviceCapabilities.DynamicsMeters"/>), which
+    /// <see cref="IDeviceEqPort.DynamicsMeters"/> then gives.
+    /// </summary>
+    public bool DynamicsLevels { get; init; }
+
+    /// <summary>
+    /// The inputs whose capture the unit sends raw, before its processing,
+    /// bit 0 for input 1 and bit 1 for input 2. The computer does not hear
+    /// the unit's EQ, compressor or expander on such an input, so its
+    /// microphone runs them in software.
+    /// </summary>
+    public int RawCaptureInputs { get; init; }
+
+    /// <summary>Whether the unit sends input <paramref name="input"/> (1 or 2) raw.</summary>
+    public bool RawCaptures(int input) => input is >= 1 and <= 31 && (RawCaptureInputs & 1 << input - 1) != 0;
 }
 
 /// <summary>One input of one unit, by the unit's instance id and the input's number (1 or 2).</summary>
@@ -84,7 +155,14 @@ public static class DeviceEqMapping
     private static int StepOf(double q) => (int)Math.Round((MicEq.QLog10(q) + 1) / MicEq.QLog10Step, MidpointRounding.AwayFromZero);
 
     /// <summary>A microphone's EQ as its unit holds it.</summary>
-    public static DeviceEq ToDevice(MicEq eq) => new(eq.Enabled, [.. eq.Bands.Select(ToDevice)]);
+    public static DeviceEq ToDevice(MicEq eq)
+    {
+        if (eq.GainDb != 0) throw new ArgumentException("The device EQ has no overall gain control.", nameof(eq));
+        if (MicEq.Check(eq) is not null || eq.Bands.Count > WaveFxEq.Bands)
+            throw new ArgumentException("The device EQ supports one to four bands.", nameof(eq));
+        return new(eq.Enabled, [.. eq.Bands.Select(ToDevice),
+            .. Enumerable.Repeat(ToDevice(new EqBand()), WaveFxEq.Bands - eq.Bands.Count)]);
+    }
 
     /// <summary>One band as its unit holds it.</summary>
     public static DeviceEqBand ToDevice(EqBand band)

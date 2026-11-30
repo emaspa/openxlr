@@ -46,19 +46,35 @@ public sealed class WindowLayoutTests
                 ((DaemonClient)typeof(MainWindow).GetField("_client", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .GetValue(main)!).DisposeAsync().AsTask().GetAwaiter().GetResult();
                 Dispatcher.UIThread.RunJobs();
+                if (Environment.GetEnvironmentVariable("OPENXLR_MIXER_FIT_SIZES") is { Length: > 0 } sizes)
+                {
+                    MixerPopOutWindowTests.CheckPixelSizes(main, sizes);
+                    return;
+                }
+                OutputControlsWindowTests.Check();
                 ProfileSliderWindowTests.Check();
+                ProfileRowWindowTests.Check();
                 EditorRulesReconnectWindowTests.Check();
+                OptionsInteractionWindowTests.Check();
+                HardwareMixingWindowTests.Check();
                 UserMonitorWindowTests.Check();
                 MonitorOutputPickerWindowTests.Check();
                 MonitorMicrophonePauseWindowTests.Check();
                 InputBindingWindowTests.Check();
                 InputBindingWindowTests.CheckDrivenUnit();
                 DuckingWindowTests.Check();
+                SoundboardWindowTests.Check();
+                VoiceChangerWindowTests.Check();
+                DynamicsWindowTests.Check();
                 InputBindingWindowTests.CheckCaptureInputs();
                 CaptureInputWindowTests.ThreeCaptureInputsFitClassicWidths();
                 VolumeRangeWindowTests.Check();
                 LocalizationRenderingTests.Check();
                 BrowserTabsWindowTests.Check();
+                OlderDaemonWindowTests.Check();
+                DaemonGoneWindowTests.Check();
+                HistoryButtonsWindowTests.Check();
+                MixControlParityWindowTests.Check();
                 var vm = new MainViewModel(new DaemonClient());
                 main.DataContext = vm;
                 typeof(MainViewModel).GetMethod("ApplyMixer", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -80,6 +96,11 @@ public sealed class WindowLayoutTests
                     vm.ActiveApps.Add(app);
                 }
                 ApplicationIconWindowTests.Assign(vm.Apps);
+                // Both sides of the undo history, so the header's pair is shown and has to fit the row.
+                vm.History.Apply(JsonNode.Parse("""
+                    {"undo":{"step":2,"kind":"mixVolume","mix":"mix0","count":1,"label":"Monitor 0 volume"},
+                     "redo":{"step":1,"kind":"mixMute","mix":"mix1","count":1,"label":"Monitor 1 mute"},"undoSteps":1,"redoSteps":1,"note":null}
+                    """));
                 main.DataContext = null;
                 main.DataContext = vm;
                 main.Show();
@@ -153,9 +174,13 @@ public sealed class WindowLayoutTests
                     Assert.Equal(10, names.Length);
                     foreach (var name in names)
                     {
-                        AssertInside(name, (Control)name.Parent!);
+                        // the name sits in its chip, which a skin may draw as a badge
+                        var chip = Assert.IsType<Border>(name.Parent);
+                        Assert.Contains("insertChip", chip.Classes);
+                        AssertInside(name, chip);
+                        AssertInside(chip, (Control)chip.Parent!);
                         AssertInside(name, main);
-                        AssertNoOverlap(((Grid)name.Parent!).Children.Where(c => c.IsVisible).ToArray());
+                        AssertNoOverlap(((Grid)chip.Parent!).Children.Where(c => c.IsVisible).ToArray());
                     }
 
                     // The SUBMIXER header introduces the channel tiles; only the
@@ -170,7 +195,7 @@ public sealed class WindowLayoutTests
                         < outputHeading.TranslatePoint(default, main)!.Value.Y);
 
                     var masters = main.GetVisualDescendants().OfType<Border>()
-                        .Where(b => b.DataContext is MixViewModel && b.Width == 232).ToArray();
+                        .Where(b => b.DataContext is MixViewModel && b.Name == "ClassicMasterTile").ToArray();
                     Assert.Equal(8, masters.Length);
                     AssertNoOverlap(masters);
                     foreach (var master in masters)
@@ -191,22 +216,24 @@ public sealed class WindowLayoutTests
                     var appCards = appRows.GetVisualDescendants().OfType<Border>()
                         .Where(b => b.DataContext is AppStreamViewModel && b.Padding == new Thickness(8, 6)).ToArray();
                     Assert.Equal(6, appCards.Length);
-                    var appWrap = appRows.GetVisualDescendants().OfType<WrapPanel>().Single();
-                    foreach (var appCard in appCards) Assert.Equal(4, appCard.Margin.Right);
-                    // Font metrics differ across desktops. A chip stays on
-                    // the preceding row exactly when its measured width fits.
+                    var appWrap = Assert.IsType<OpenXLR.UI.Layout.TileColumnsPanel>(appRows.ItemsPanelRoot);
+                    AssertNoOverlap(appCards);
+                    Assert.All(appCards, card => Assert.Equal(4, card.Margin.Right));
+                    // Wrapping uses natural widths before the row receives spare space.
+                    double used = appWrap.Children[0].DesiredSize.Width;
                     for (int i = 1; i < appCards.Length; i++)
                     {
-                        var previous = appCards[i - 1];
-                        var current = appCards[i];
-                        var before = previous.TranslatePoint(default, appWrap)!.Value;
-                        var here = current.TranslatePoint(default, appWrap)!.Value;
-                        double end = before.X + previous.Bounds.Width + previous.Margin.Right
-                            + current.Margin.Left + current.Bounds.Width + current.Margin.Right;
-                        if (end <= appWrap.Bounds.Width)
-                            Assert.Equal(before.Y, here.Y);
-                        else
-                            Assert.True(here.Y > before.Y, "An app wider than the remaining space did not wrap.");
+                        Point before = appCards[i - 1].TranslatePoint(default, appWrap)!.Value;
+                        Point here = appCards[i].TranslatePoint(default, appWrap)!.Value;
+                        double natural = appWrap.Children[i].DesiredSize.Width;
+                        if (here.Y > before.Y + .5)
+                        {
+                            Assert.True(used + natural > appWrap.Bounds.Width - .5);
+                            Assert.Equal(0, here.X, .5);
+                            used = 0;
+                        }
+                        else Assert.True(here.X >= before.X + appCards[i - 1].Bounds.Width - .5);
+                        used += natural;
                     }
                     var appHeader = (StackPanel)main.FindControl<Expander>("ApplicationsTile")!.Header!;
                     var heading = appHeader.Children.OfType<TextBlock>().Single();
@@ -236,6 +263,8 @@ public sealed class WindowLayoutTests
                     page.Offset = default;
                 }
 
+                ApplicationIconWindowTests.CheckManage(vm);
+
                 var insert = vm.Inserts.Items[0];
                 var controls = new InsertControlsWindow { DataContext = insert };
                 windows.Add(controls);
@@ -248,9 +277,10 @@ public sealed class WindowLayoutTests
                     Assert.True(title.TranslatePoint(default, controls)!.Value.Y + title.Bounds.Height <=
                                 actions.TranslatePoint(default, controls)!.Value.Y);
                     var buttons = actions.Children.Where(c => c.IsVisible).ToArray();
-                    Assert.Equal(6, buttons.Length);
+                    Assert.Equal(7, buttons.Length);
+                    Assert.Contains(controls.FindControl<Avalonia.Controls.Primitives.ToggleButton>("PluginOwnBlock"), buttons);
                     Assert.Single(controls.GetVisualDescendants().OfType<Slider>());
-                    // In one row the six actions need more than 420 px, so
+                    // In one row the seven actions need more than 420 px, so
                     // there they have to wrap rather than run off the window.
                     foreach (var button in buttons)
                     {
@@ -261,6 +291,21 @@ public sealed class WindowLayoutTests
                     AssertNoOverlap(((Grid)slider.Parent!).Children.Where(c => c.IsVisible).ToArray());
                     Capture(controls, "plugin-" + width);
                 }
+                // In the native host the latency line carries the measured
+                // delay too. Its longest form wraps inside the narrowest window.
+                insert.ApplyFromDaemon(JsonNode.Parse("""{"nativeHost":true}""")!, null, true);
+                insert.LatencyMilliseconds = null;
+                insert.MeasuredLatencyMilliseconds = 47.98;
+                Layout(controls, 420, 560);
+                var latency = controls.FindControl<TextBlock>("PluginLatency")!;
+                Assert.Equal(Localizer.Format("LatencyUnreportedMeasured", 47.98), latency.Text);
+                Assert.True(latency.IsVisible);
+                AssertInside(latency, controls);
+                Capture(controls, "plugin-latency-420");
+                insert.LatencyMilliseconds = 0;
+                insert.MeasuredLatencyMilliseconds = null;
+                Assert.Equal(Localizer.Format("LatencyReportedMeasuring", 0.0), latency.Text);
+                insert.ApplyFromDaemon(JsonNode.Parse("{}")!, null, false);
                 Assert.False(controls.FindControl<Button>("ManageNativeEditors")!.IsVisible);
                 insert.ApplyFromDaemon(JsonNode.Parse("""{"nativeHost":true}""")!, null, true, true, "This editor is blocked by its compatibility rule.");
                 Layout(controls, 420, 560);
@@ -288,17 +333,18 @@ public sealed class WindowLayoutTests
                 foreach (var actions in chain.GetVisualDescendants().OfType<WrapPanel>())
                 {
                     Assert.NotEmpty(actions.Children);
-                    foreach (var button in actions.Children)
+                    // Plugin UI shows only for an effect whose editor the host can open.
+                    foreach (var button in actions.Children.Where(c => c.IsVisible))
                     {
                         AssertInside(button, actions);
                         AssertInside(button, chain);
                     }
                 }
                 AssertInside(chain.FindControl<Button>("EffectWorkflow")!, chain);
-                var soundCheckButton = chain.GetVisualDescendants().OfType<Button>()
-                    .Single(b => b.Content as string == Localizer.Text("SoundCheck"));
-                Assert.True(soundCheckButton.IsVisible);
-                AssertInside(soundCheckButton, chain);
+                var micSetupButton = chain.GetVisualDescendants().OfType<Button>()
+                    .Single(b => b.Content as string == Localizer.Text("MicSetup"));
+                Assert.True(micSetupButton.IsVisible);
+                AssertInside(micSetupButton, chain);
                 Capture(chain, "chain-440");
 
                 var workflow = new EffectWorkflowWindow { DataContext = vm.Inserts };
@@ -313,15 +359,37 @@ public sealed class WindowLayoutTests
                 Assert.True(((ScrollViewer)workflow.Content!).Bounds.Height > 50);
                 Capture(workflow, "effect-workflow-minimum");
 
-                var soundCheck = new SoundCheckWindow { DataContext = vm.Inserts.SoundCheck };
-                windows.Add(soundCheck);
-                soundCheck.Show();
-                Layout(soundCheck, soundCheck.MinWidth, soundCheck.MinHeight);
-                var soundActions = soundCheck.GetVisualDescendants().OfType<WrapPanel>().Single();
-                AssertNoOverlap(soundActions.Children.ToArray());
-                foreach (var action in soundActions.Children) AssertInside(action, soundActions);
-                Assert.True(soundCheck.GetVisualDescendants().OfType<ScrollViewer>().Single().Bounds.Height > 50);
-                Capture(soundCheck, "sound-check-minimum");
+                // Mic setup at its smallest, on each step: the step bar, the
+                // actions and the switches wrap inside the window, and the
+                // scrolled part keeps room to read. The step is shown first,
+                // so the window has grown for it before the user shrinks it.
+                var micSetupModel = vm.Inserts.MicSetup;
+                var micSetup = new MicSetupWindow { DataContext = micSetupModel };
+                windows.Add(micSetup);
+                micSetup.Show();
+                foreach (MicSetupStep step in Enum.GetValues<MicSetupStep>())
+                {
+                    micSetupModel.Step = step;
+                    Settle(micSetup);
+                    Layout(micSetup, micSetup.MinWidth, micSetup.MinHeight);
+                    Assert.Equal(micSetup.MinHeight, micSetup.ClientSize.Height, 0.5);
+                    foreach (var panel in micSetup.GetVisualDescendants().OfType<WrapPanel>().Where(p => p.IsEffectivelyVisible))
+                    {
+                        Control[] children = [.. panel.Children.Where(c => c.IsVisible)];
+                        AssertNoOverlap(children);
+                        foreach (var child in children) { AssertInside(child, panel); AssertInside(child, micSetup); }
+                    }
+                    foreach (string name in new[] { "MicSetupSteps", "MicSetupClose" })
+                        AssertInside(micSetup.FindControl<Control>(name)!, micSetup);
+                    // Shape's preset undo, add effect and each plugin's bypass, editor and remove keep to the window's width.
+                    if (step == MicSetupStep.Shape)
+                        foreach (Control control in micSetup.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible
+                                     && c.Name is "MicSetupUndoPreset" or "MicSetupAddEffect" or "MicSetupBypass" or "MicSetupInsertEditor" or "MicSetupRemoveInsert"))
+                            AssertInside(control, micSetup);
+                    Assert.True(micSetup.GetVisualDescendants().OfType<ScrollViewer>().Single().Bounds.Height > 50);
+                    Capture(micSetup, $"mic-setup-{step.ToString().ToLowerInvariant()}-minimum");
+                }
+                micSetupModel.Step = MicSetupStep.Level;
 
                 vm.Inputs.Add(new AudioDeviceItem("test_source", "Second microphone", false));
                 vm.Inputs.Add(new AudioDeviceItem("OpenXLR_stream", "Own mix", true));
@@ -391,6 +459,7 @@ public sealed class WindowLayoutTests
 
                 for (int i = 0; i < 32; i++) vm.Channels.Add(new ChannelViewModel(new DaemonClient(), "key-channel" + i, "Shortcut channel " + i, []));
                 vm.Outputs.Add(new AudioDeviceItem("long-output", "Very long headphone and speaker output description for narrow desktop windows", false));
+                vm.Soundboard.Apply(SoundboardViewModelTests.Board(), vm.Channels);
                 using var keys = new DesktopKeys(new DaemonClient());
                 var keyWindow = new DesktopKeysWindow(keys, vm);
                 windows.Add(keyWindow);
@@ -404,33 +473,48 @@ public sealed class WindowLayoutTests
                 Assert.True(keyScroll.Extent.Width <= keyScroll.Viewport.Width + 1);
                 Assert.Contains(keyWindow.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == Localizer.Text("CurrentSystemDefaultOutput"));
                 Assert.DoesNotContain(keyWindow.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.StartsWith("AudioDeviceItem {") == true);
+                Assert.Contains(keyWindow.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == Localizer.Format("KeyPlayClip", "Drum roll"));
+                Assert.Contains(keyWindow.GetVisualDescendants().OfType<CheckBox>(), b => Equals(b.Content, Localizer.Text("AddStopClipsKey")));
+                Assert.Contains(keyWindow.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == Localizer.Text("AddMicMuteKey"));
+                Assert.Contains(keyWindow.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == Localizer.Text("AddPushToTalkKey"));
+                Assert.Contains(keyWindow.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == Localizer.Text("AddGlitchKey"));
                 Capture(keyWindow, "desktop-output-keys-360");
                 keyWindow.Close();
 
                 new UiSettings { StartMinimized = true, MinimizeToTray = true }.Save();
                 var optionsVm = new OptionsViewModel(new DaemonClient(), vm);
+                OptionsWindow.ForgetLastTab();
                 var options = new OptionsWindow { DataContext = optionsVm };
                 windows.Add(options);
                 options.Show();
-                Layout(options, 980, 800);
-                // The cards grow as features land, and the window sizes itself
-                // to them. On a tall screen that produced a window the height
-                // of the monitor, so the cap is what the scroll region needs to
-                // do anything at all: it is the one that has to hold.
-                var cards = options.GetVisualDescendants().OfType<ScrollViewer>()
-                    .First(v => v.GetVisualDescendants().OfType<Grid>().Any(g => g.ColumnDefinitions.Count == 3));
-                Assert.True(cards.Extent.Height > OptionsWindow.Comfortable - 200,
-                    $"the cards are {cards.Extent.Height} tall, so this no longer tests a capped window");
-                Layout(options, 980, OptionsWindow.Comfortable);
-                Assert.True(cards.Viewport.Height < cards.Extent.Height,
-                    $"at the cap the cards ({cards.Extent.Height}) must not all fit the viewport ({cards.Viewport.Height})");
-                Assert.True(cards.VerticalScrollBarVisibility == Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-                    "the capped page must be able to show a scrollbar");
-                Layout(options, 980, 800);
-                MainWindowLabelTests.CheckFixedColumnLabels(options, Localizer.Text("DefaultInput"),
-                    Localizer.Text("DefaultOutput"), Localizer.Text("MixerView"));
-                MainWindowLabelTests.CheckFixedColumnTranslations(options, "DefaultInput", "DefaultOutput", "MixerView");
+                Settle(options);
+                // The window opens at its own size, which is the size every
+                // tab has to fit, on the tab a new run opens on.
+                Avalonia.Platform.Screen screen = options.Screens.ScreenFromWindow(options)!;
+                Size fitted = OptionsWindow.FitTo(screen.WorkingArea.Size.ToSize(screen.Scaling));
+                Assert.Equal(fitted, options.ClientSize);
+                Assert.True(options.ClientSize.Height * screen.Scaling <= screen.WorkingArea.Height,
+                    $"Options is {options.ClientSize} on a screen of {screen.WorkingArea} at {screen.Scaling}");
+                Assert.Equal(OptionsTab.General, options.SelectedTab);
+                OptionsTabsWindowTests.Check(options);
+                CheckTextSize(main, options);
+                var deepTrace = options.FindControl<CheckBox>("DeepDiagnostics")!;
+                Assert.False(deepTrace.IsChecked);
+                Assert.Equal(Localizer.Text("DeepDiagnostics"), Assert.IsType<TextBlock>(deepTrace.Content).Text);
+                // Every page scrolls inside the window when it has more than
+                // the window has room for: the window never grows to fit one.
+                foreach (OptionsTab tab in Enum.GetValues<OptionsTab>())
+                    Assert.Equal(Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                        OptionsTabsWindowTests.Page(options, tab).VerticalScrollBarVisibility);
+                OptionsTabsWindowTests.Show(options, OptionsTab.Audio);
+                MainWindowLabelTests.CheckFixedColumnLabels(options, Localizer.Text("DefaultInput"), Localizer.Text("DefaultOutput"));
+                MainWindowLabelTests.CheckFixedColumnTranslations(options, "DefaultInput", "DefaultOutput");
+                OptionsTabsWindowTests.Show(options, OptionsTab.Appearance);
+                MainWindowLabelTests.CheckFixedColumnLabels(options, Localizer.Text("MixerView"));
+                MainWindowLabelTests.CheckFixedColumnTranslations(options, "MixerView");
+                OptionsTabsWindowTests.Show(options, OptionsTab.Plugins);
                 LocalizationRenderingTests.CheckPluginActions(options);
+                OptionsTabsWindowTests.Show(options, OptionsTab.General);
                 Assert.Equal(Localizer.Text("DesktopKeys"), options.FindControl<Button>("DesktopKeysButton")!.Content);
                 var launch = options.FindControl<ComboBox>("LaunchBehavior")!;
                 var close = options.FindControl<ComboBox>("CloseBehavior")!;
@@ -443,8 +527,10 @@ public sealed class WindowLayoutTests
                     AssertInside(picker, options);
                     AssertNoOverlap(((Grid)picker.Parent!).Children.Where(c => c.IsVisible).ToArray());
                 }
-                foreach (string heading in new[] { "ATLOGIN", "WINDOW", "AUDIO" }.Select(Localizer.Text))
+                foreach (string heading in new[] { "ATLOGIN", "WINDOW" }.Select(Localizer.Text))
                     Assert.Single(options.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == heading);
+                Capture(options, "options-startup");
+                OptionsTabsWindowTests.Show(options, OptionsTab.Audio);
                 var notes = options.FindControl<StackPanel>("SoftwareMixerNotes")!;
                 var audioHeading = options.GetVisualDescendants().OfType<TextBlock>()
                     .Single(t => t.Text == Localizer.Text("AUDIO"));
@@ -463,7 +549,6 @@ public sealed class WindowLayoutTests
                 Assert.False(UiSettings.Load().StartMinimized);
                 Assert.False(UiSettings.Load().MinimizeToTray);
                 Assert.False(vm.MinimizeToTray);
-                Capture(options, "options-startup");
 
                 optionsVm.ApplyPluginSetup(new JsonObject
                 {
@@ -478,7 +563,8 @@ public sealed class WindowLayoutTests
                         ["path"] = "/plugins/Skipped.vst3", ["reason"] = "timed out", ["failedAt"] = "2026-09-17T10:00:00Z",
                     }),
                 });
-                Layout(options, 980, 800);
+                OptionsTabsWindowTests.Show(options, OptionsTab.Plugins);
+                Settle(options);
                 var skippedPlugins = options.FindControl<StackPanel>("SkippedPlugins")!;
                 Assert.Contains(skippedPlugins.GetVisualDescendants().OfType<TextBlock>(),
                     b => b.Text == Localizer.Format("SkippedBundlesAfterFailedScan", 1));
@@ -491,13 +577,14 @@ public sealed class WindowLayoutTests
                 Assert.Single(options.GetVisualDescendants().OfType<Button>(),
                     b => b.IsEffectivelyVisible && Equals(b.Content, Localizer.Text("MemoryLockSetup")));
                 memoryWarning.BringIntoView();
-                Layout(options, 980, 800);
+                Settle(options);
                 Capture(options, "options-plugin-runtime");
+                OptionsTabsWindowTests.Show(options, OptionsTab.Support);
                 var trace = options.FindControl<CheckBox>("WineTrace")!;
                 Assert.True(trace.IsChecked);
                 Assert.True(trace.IsEnabled);
                 trace.BringIntoView();
-                Layout(options, 980, 800);
+                Settle(options);
                 AssertInside(trace, (Control)trace.Parent!);
                 optionsVm.ApplyPluginSetup(JsonNode.Parse("""{"wineTrace":false}"""));
                 Assert.False(trace.IsChecked);
@@ -509,10 +596,72 @@ public sealed class WindowLayoutTests
                 Assert.Null(trace.IsChecked);
                 Assert.False(trace.IsEnabled);
                 optionsVm.ApplyPluginSetup(JsonNode.Parse("{}"));
-                Layout(options, 980, 800);
+                OptionsTabsWindowTests.Show(options, OptionsTab.Plugins);
+                Settle(options);
                 Assert.False(memoryWarning.IsEffectivelyVisible);
                 Assert.Null(trace.IsChecked);
                 Assert.False(trace.IsEnabled);
+
+                // The built-in host as the default, with the companion installed
+                // and nothing on it: no sync, no Wine offer, no memory-lock
+                // warning, and the host picker explains itself in a tooltip.
+                var sync = options.FindControl<Button>("SyncWindows")!;
+                var hostPicker = options.FindControl<ComboBox>("WindowsHostDefaultPicker")!;
+                JsonNode HostSetup(string standard, int onYabridge)
+                {
+                    JsonNode setup = JsonNode.Parse("""
+                        {"yabridge":"5.1.1.54-2","wine":true,"bridgeProvider":"openxlr","windowsHostInstalled":true,
+                         "windowsPluginDirectory":"~/.local/share/openxlr/yabridge","windowsDirectories":["/a"],"wineFolders":["/w/VST3"]}
+                        """)!;
+                    setup["windowsHostDefault"] = standard;
+                    setup["yabridgeInserts"] = onYabridge;
+                    setup["memoryLockNote"] = OpenXLR.Core.Mixing.PluginMemoryLock.Note(8388608, 8388608, true);
+                    return setup;
+                }
+                optionsVm.ApplyPluginSetup(HostSetup("openxlr", 0));
+                Settle(options);
+                Assert.False(sync.IsVisible);
+                Assert.False(options.FindControl<Button>("BridgeWine")!.IsVisible);
+                Assert.False(memoryWarning.IsEffectivelyVisible);
+                Assert.True(hostPicker.IsEffectivelyVisible);
+                Assert.Equal(Localizer.Text("WindowsHostDefaultHint"), ToolTip.GetTip(hostPicker) as string);
+                var shown = options.GetVisualDescendants().OfType<TextBlock>().Where(b => b.IsEffectivelyVisible).Select(b => b.Text ?? "").ToList();
+                Assert.DoesNotContain(Localizer.Text("WindowsHostDefaultHint"), shown);
+                Assert.DoesNotContain(shown, text => text.Contains(Localizer.Text("OneFolderBridged"), StringComparison.Ordinal)
+                    || text.Contains(Localizer.Format("WindowsPluginWrappersIn", "~/.local/share/openxlr/yabridge"), StringComparison.Ordinal));
+                Assert.Contains(shown, text => text.EndsWith(Localizer.Format("YabridgeInstalledUnused", "5.1.1.54-2"), StringComparison.Ordinal));
+                hostPicker.BringIntoView();
+                Settle(options);
+                Capture(options, "options-plugins-yabridge-unused");
+                // An insert on yabridge brings its controls back, but not the
+                // Wine offer: a new folder goes to the host, never to yabridge.
+                optionsVm.ApplyPluginSetup(HostSetup("openxlr", 1));
+                Settle(options);
+                Assert.True(sync.IsVisible);
+                Assert.False(options.FindControl<Button>("BridgeWine")!.IsVisible);
+                Assert.True(memoryWarning.IsEffectivelyVisible);
+                var withYabridge = new PluginFoldersWindow { DataContext = optionsVm };
+                windows.Add(withYabridge);
+                withYabridge.Show();
+                Layout(withYabridge, 720, 820);
+                Assert.True(withYabridge.FindControl<StackPanel>("YabridgeFolders")!.IsVisible);
+                Assert.False(withYabridge.FindControl<Button>("AddFolder")!.IsVisible);
+                Assert.True(withYabridge.FindControl<Button>("RemoveFolder")!.IsVisible);
+                withYabridge.Close();
+                // And with no yabridge there is no host to switch to.
+                optionsVm.ApplyPluginSetup(JsonNode.Parse("""{"wine":true,"windowsHostInstalled":true,"windowsHostDefault":"openxlr"}"""));
+                Settle(options);
+                Assert.False(sync.IsVisible);
+                Assert.False(hostPicker.IsEffectivelyVisible);
+                var hostOnly = new PluginFoldersWindow { DataContext = optionsVm };
+                windows.Add(hostOnly);
+                hostOnly.Show();
+                Layout(hostOnly, 720, 820);
+                Assert.False(hostOnly.FindControl<StackPanel>("YabridgeFolders")!.IsVisible);
+                Assert.False(hostOnly.FindControl<ListBox>("FolderList")!.IsEffectivelyVisible);
+                Capture(hostOnly, "plugin-folders-host-only");
+                hostOnly.Close();
+                optionsVm.ApplyPluginSetup(JsonNode.Parse("{}"));
 
                 var focusedRules = new NativeEditorRulesWindow(new DaemonClient(), "vst3", "ABCDEF019182FAEB4D616E75466C7665");
                 windows.Add(focusedRules);
@@ -604,12 +753,15 @@ public sealed class WindowLayoutTests
                 AssertLiveLayoutOrder(main, vm);
                 EffectWorkflowWindowTests.CheckControlOwnership(main, vm.Inserts.Client);
                 PluginCatalogueUiTests.CheckStaleReplies();
+                WindowsHostChoiceWindowTests.Check();
                 FaderInputWindowTests.Check(main);
-                SoundCheckWindowTests.CheckPendingClose();
+                MicSetupWindowTests.CheckPendingClose();
+                MicSetupWindowTests.CheckFits();
                 AssertLayoutAppearance(main, vm);
                 SkinLayoutWindowTests.Check();
                 MixerViewWindowTests.Check();
                 ChannelTileAlignmentWindowTests.Check();
+                LinkedSendsWindowTests.Check();
                 MixerPopOutWindowTests.Check(main);
                 // The arrange check opens its own window, with a real pointer
                 // on it; nothing else may sit in front.
@@ -632,6 +784,70 @@ public sealed class WindowLayoutTests
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
+    private static void CheckTextSize(MainWindow main, OptionsWindow options)
+    {
+        var picker = options.FindControl<ComboBox>("TextSizePicker")!;
+        var title = main.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("title") && t.Text == "OpenXLR");
+        var action = main.FindControl<Button>("ManageApps")!;
+        var desktopKeys = options.FindControl<Button>("DesktopKeysButton")!;
+        var appName = main.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "Google Chrome" && t.IsEffectivelyVisible);
+        var normal = (Title: title.FontSize, Action: action.FontSize, Button: desktopKeys.FontSize, AppName: appName.FontSize);
+        Assert.Equal(2, picker.SelectedIndex);
+        int[] percentages = [80, 90, 100, 110, 120];
+        for (int i = 0; i < percentages.Length; i++)
+        {
+            int percent = percentages[i];
+            double scale = percent / 100d;
+            picker.SelectedIndex = i;
+            Layout(main, i == 4 ? 640 : 1280, 900);
+            Settle(options);
+            Assert.Equal(percent, UiSettings.Load().TextSizePercent);
+            Assert.Equal(normal.Title * scale, title.FontSize, 0.01);
+            Assert.Equal(normal.Action * scale, action.FontSize, 0.01);
+            Assert.Equal(normal.Button * scale, desktopKeys.FontSize, 0.01);
+            Assert.Equal(normal.AppName * scale, appName.FontSize, 0.01);
+            Assert.Equal(Math.Ceiling(90d * percent / 100), (double)main.FindResource("UiText.Width90")!);
+            Assert.Equal(Math.Ceiling(110d * percent / 100), (double)main.FindResource("UiText.Width110")!);
+            AssertInside(action, main);
+            if (percent == 120)
+            {
+                MainWindowLabelTests.Check(main);
+                MainWindowLabelTests.CheckAutoColumnTranslations(main, "XLR1Gain", "XLR2Gain", "Devices", "Volume", "USBAuxIn", "MicPC", "Inserts");
+                OptionsTabsWindowTests.Show(options, OptionsTab.General);
+                MainWindowLabelTests.CheckAutoColumnTranslations(options, "OnLaunch", "WhenClosing");
+                OptionsTabsWindowTests.CheckTranslations(options);
+                OptionsTabsWindowTests.Show(options, OptionsTab.Audio);
+                MainWindowLabelTests.CheckAutoColumnTranslations(options, "DefaultOutput", "DefaultInput");
+                OptionsTabsWindowTests.Show(options, OptionsTab.Appearance);
+                MainWindowLabelTests.CheckAutoColumnTranslations(options, "MixerView", "Skin", "Mode", "TextSize", "Controls", "Language");
+                // The input rows' labels hold a channel name, so they keep a
+                // width, and that width grows with the text.
+                foreach (string row in new[] { "Xlr1Binding", "Xlr2Binding" })
+                    Assert.Equal((double)main.FindResource("UiText.Width90")!,
+                        main.FindControl<Grid>(row)!.Children.OfType<TextBlock>().First().Width);
+            }
+            if (percent is 80 or 120)
+            {
+                Capture(main, $"text-size-main-{percent}");
+                foreach (OptionsTab tab in Enum.GetValues<OptionsTab>())
+                {
+                    OptionsTabsWindowTests.Show(options, tab);
+                    Capture(options, $"text-size-options-{percent}-{tab.ToString().ToLowerInvariant()}");
+                }
+                OptionsTabsWindowTests.Show(options, OptionsTab.Appearance);
+            }
+        }
+        PinMaterial(UiSettings.Load());
+        OpenXLR.UI.Skinning.SkinService.Initialize();
+        Assert.Equal(120, OpenXLR.UI.Skinning.SkinService.TextSizePercent);
+        picker.SelectedIndex = 2;
+        Settle(options);
+        Assert.Equal(normal.Title, title.FontSize);
+        Assert.Equal(normal.Action, action.FontSize);
+        Assert.Equal(normal.Button, desktopKeys.FontSize);
+        Assert.Equal(normal.AppName, appName.FontSize);
+    }
+
     private static void AssertLiveLayoutOrder(MainWindow main, MainViewModel model)
     {
         LiveLayoutOrderTests.Apply(model, ["game", "music"], ["monitor", "stream", "chat"]);
@@ -639,7 +855,7 @@ public sealed class WindowLayoutTests
         LiveLayoutOrderTests.Apply(model, ["music", "game"], ["monitor", "chat", "stream"]);
         Layout(main, 1040, 900);
         var channels = main.GetVisualDescendants().OfType<Border>()
-            .Where(b => b.DataContext is ChannelViewModel && b.Width == 132)
+            .Where(b => b.DataContext is ChannelViewModel && b.Name == "ClassicChannelTile")
             .OrderBy(b => b.TranslatePoint(default, main)!.Value.X).ToArray();
         Assert.Equal(["music", "game"], channels.Select(b => ((ChannelViewModel)b.DataContext!).Id));
         foreach (var channel in channels)
@@ -674,7 +890,7 @@ public sealed class WindowLayoutTests
         LiveLayoutOrderTests.Apply(model, ["music", "game"], ["monitor", "chat", "stream"]);
         Layout(main, 1040, 900);
         var mixes = main.GetVisualDescendants().OfType<Border>()
-            .Where(b => b.DataContext is MixViewModel && b.Width == 232)
+            .Where(b => b.DataContext is MixViewModel && b.Name == "ClassicMasterTile")
             .OrderBy(b => b.TranslatePoint(default, main)!.Value.Y)
             .ThenBy(b => b.TranslatePoint(default, main)!.Value.X).ToArray();
         Assert.Equal(["monitor", "chat", "stream"], mixes.Select(b => ((MixViewModel)b.DataContext!).Id));
@@ -694,7 +910,7 @@ public sealed class WindowLayoutTests
             """)]);
         Layout(main, 1040, 900);
         var strips = main.GetVisualDescendants().OfType<Border>()
-            .Where(b => b.DataContext is ChannelViewModel && b.Width == 132).ToArray();
+            .Where(b => b.DataContext is ChannelViewModel && b.Name == "ClassicChannelTile").ToArray();
         Assert.False(strips.Single(b => ((ChannelViewModel)b.DataContext!).Id == "game").IsVisible);
         Border music = strips.Single(b => ((ChannelViewModel)b.DataContext!).Id == "music");
         Assert.True(music.IsVisible);
@@ -715,7 +931,7 @@ public sealed class WindowLayoutTests
         Assert.False(strips.Single(b => ((ChannelViewModel)b.DataContext!).Id == "sfx")
             .GetVisualDescendants().OfType<LayoutIconBlock>().Single().IsVisible);
         LayoutIconBlock stream = main.GetVisualDescendants().OfType<Border>()
-            .Single(b => b.DataContext is MixViewModel { Id: "stream" } && b.Width == 232).GetVisualDescendants().OfType<LayoutIconBlock>().Single();
+            .Single(b => b.DataContext is MixViewModel { Id: "stream" } && b.Name == "ClassicMasterTile").GetVisualDescendants().OfType<LayoutIconBlock>().Single();
         Assert.True(stream.IsVisible && stream.DrawsPath);
         // The headphone jacks wear their icon before their label, in their colour; without one, the headset.
         LayoutIconBlock phones1 = main.FindControl<Grid>("Phones1Label")!.GetVisualDescendants().OfType<LayoutIconBlock>().Single();
@@ -725,7 +941,7 @@ public sealed class WindowLayoutTests
         Assert.Equal("headset", main.FindControl<Grid>("Phones2Label")!.GetVisualDescendants().OfType<LayoutIconBlock>().Single().Shown);
         // Every built-in drawing is one Avalonia accepts.
         Assert.All(OpenXLR.UI.LayoutIcons.BuiltIn, icon => Assert.NotNull(LayoutIconRegistry.Geometry(icon.Name)));
-        Border mix = main.GetVisualDescendants().OfType<Border>().Single(b => b.DataContext is MixViewModel { Id: "monitor" } && b.Width == 232);
+        Border mix = main.GetVisualDescendants().OfType<Border>().Single(b => b.DataContext is MixViewModel { Id: "monitor" } && b.Name == "ClassicMasterTile");
         TextBlock mixName = mix.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Monitor A");
         Assert.Equal(Avalonia.Media.Color.Parse("#12ABCD"), ((Avalonia.Media.ISolidColorBrush)mixName.Foreground!).Color);
         Capture(main, "layout-appearance-1040");
@@ -800,7 +1016,25 @@ public sealed class WindowLayoutTests
             Assert.Equal(item is not string, hide is not null);
             if (hide is not null)
                 Assert.Equal(Localizer.Text(item is MixViewModel ? "HideMix" : "HideChannelStrip"), hide.Content);
-            ((TextBox)Named("AppearanceColour")).Text = "red";
+            // The swatches fill the field and follow it: a typed palette value rings its swatch.
+            var colourField = (TextBox)Named("AppearanceColour");
+            Button[] swatches = [.. ((Panel)Named("AppearanceSwatches")).Children.OfType<Button>()];
+            Assert.Equal(OpenXLR.UI.LayoutColours.Palette.Count + 1, swatches.Length);
+            Assert.All(swatches, b => Assert.False(string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetName(b))));
+            Assert.All(swatches, b => AssertInside(b, dialog));
+            swatches[3].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(OpenXLR.UI.LayoutColours.Palette[2].Hex, colourField.Text);
+            Assert.True(Ring(swatches[3]));
+            Layout(dialog, 440, 360);
+            Capture(dialog, "layout-appearance-swatches-" + (item is ChannelViewModel ? "channel" : item is string ? "output" : "mix"));
+            colourField.Text = OpenXLR.UI.LayoutColours.Palette[0].Hex.ToLowerInvariant();
+            Assert.True(Ring(swatches[1]));
+            Assert.False(Ring(swatches[3]));
+            swatches[0].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("", colourField.Text);
+            Assert.True(Ring(swatches[0]));
+            colourField.Text = "red";
+            Assert.DoesNotContain(swatches, Ring);
             Named("AppearanceSave").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
             Assert.True(dialog.IsVisible);   // a colour that is not #RRGGBB is not sent
@@ -812,7 +1046,10 @@ public sealed class WindowLayoutTests
         }
     }
 
-    private static void AddInsert(InsertsViewModel owner)
+    /// <summary>Whether a colour swatch wears the ring that marks it as the field's value.</summary>
+    internal static bool Ring(Button swatch) => ((Panel)swatch.Content!).Children.OfType<Border>().Last().IsVisible;
+
+    internal static void AddInsert(InsertsViewModel owner)
     {
         const string uri = "http://lsp-plug.in/plugins/lv2/graphic_equalizer_x16_mono";
         owner.PluginChoices.Add(new(uri, "LSP Graphic Equalizer x16 Mono", "EQ",
@@ -846,9 +1083,19 @@ public sealed class WindowLayoutTests
     internal static void Layout(Window window, double width, double height)
     {
         var asked = new Size(width, height);
-        IntPtr display = XServer.DisplayOf(window);
         window.PlatformImpl!.GetType().GetMethod("Resize", [typeof(Size), typeof(WindowResizeReason)])!
             .Invoke(window.PlatformImpl, [asked, WindowResizeReason.User]);
+        Settle(window, $"after asking for {asked}");
+    }
+
+    /// <summary>
+    /// Lay the window out at the size it takes for itself, as <see cref="Layout"/>
+    /// does after a resize: until the server has answered every request and
+    /// the window asks for nothing more.
+    /// </summary>
+    internal static void Settle(Window window, string? why = null)
+    {
+        IntPtr display = XServer.DisplayOf(window);
         using var stop = new CancellationTokenSource();
         bool waiting = true, settled = false;
         // A round trip brings every answer the server owes into the client's
@@ -872,7 +1119,7 @@ public sealed class WindowLayoutTests
             Dispatcher.UIThread.MainLoop(stop.Token);
         }
         finally { waiting = false; }
-        Assert.True(settled, $"{window.GetType().Name} is {window.ClientSize} and wants {window.DesiredSize} after asking for {asked}.");
+        Assert.True(settled, $"{window.GetType().Name} is {window.ClientSize} and wants {window.DesiredSize} {why}.");
         window.UpdateLayout();
     }
 
@@ -913,7 +1160,10 @@ public sealed class WindowLayoutTests
         Assert.True(mute.IsEffectivelyVisible);
         Assert.Equal(Localizer.Text("MuteMonitoring"), AutomationProperties.GetName(mute));
         Assert.Equal(Localizer.Text("Mute"), mute.Content);
-        Assert.True(mute.Bounds.Width > 40, $"Monitoring mute shrank to {mute.Bounds.Width}.");
+        // Never squeezed below what its lettering needs; a condensed typeface
+        // (the Hi-Fi skins') letters Mute narrower than the default does.
+        Assert.True(mute.Bounds.Width > 32 && mute.Bounds.Width >= mute.DesiredSize.Width - 0.5,
+            $"Monitoring mute shrank to {mute.Bounds.Width} of the {mute.DesiredSize.Width} it needs.");
         AssertInside(mute, main.FindControl<Expander>("MonitorTile")!);
     }
 
@@ -959,8 +1209,10 @@ public sealed class WindowLayoutTests
                 var first = new Rect(controls[i].TranslatePoint(default, root)!.Value, controls[i].Bounds.Size);
                 var second = new Rect(controls[j].TranslatePoint(default, root)!.Value, controls[j].Bounds.Size);
                 var intersection = first.Intersect(second);
-                Assert.True(intersection.Width <= 0 || intersection.Height <= 0,
-                    $"{controls[i].GetType().Name} overlaps {controls[j].GetType().Name}.");
+                // Fractional display scales can transform touching edges a
+                // floating-point rounding error apart. Still reject subpixel overlaps.
+                Assert.True(intersection.Width <= 0.000001 || intersection.Height <= 0.000001,
+                    $"{Describe(controls[i])} at {first} overlaps {Describe(controls[j])} at {second}.");
             }
     }
 

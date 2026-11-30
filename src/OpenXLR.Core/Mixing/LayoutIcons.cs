@@ -34,7 +34,7 @@ public static class LayoutDefaultIcons
     /// <param name="xlrJack">False while the interface's input is a capsule rather than an XLR jack.</param>
     public static string ForChannel(string id, bool hardware, string? captureSource, string? boundSource = null, bool xlrJack = true,
         int? captureMonoChannel = null) =>
-        hardware ? (id == "aux" ? "jack"
+        hardware ? (id is "aux" or "line" ? "jack"
             : boundSource is not null ? (boundSource.StartsWith("bluez_input.", StringComparison.Ordinal) ? "headset" : "microphone")
             : xlrJack ? "mic" : "microphone")
         : captureSource is not null ? (captureSource.StartsWith("bluez_input.", StringComparison.Ordinal) ? "headset"
@@ -110,6 +110,7 @@ public static class LayoutIcons
         new("apps", "■", "M5 3h3.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1 -2 2h-3.5a2 2 0 0 1 -2 -2v-3.5a2 2 0 0 1 2 -2z M15.5 3h3.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1 -2 2h-3.5a2 2 0 0 1 -2 -2v-3.5a2 2 0 0 1 2 -2z M5 13.5h3.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1 -2 2h-3.5a2 2 0 0 1 -2 -2v-3.5a2 2 0 0 1 2 -2z M15.5 13.5h3.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1 -2 2h-3.5a2 2 0 0 1 -2 -2v-3.5a2 2 0 0 1 2 -2z"),
         new("burst", "✦", "M12 1.5L13.72 7.84L19.42 4.58L16.16 10.28L22.5 12L16.16 13.72L19.42 19.42L13.72 16.16L12 22.5L10.28 16.16L4.58 19.42L7.84 13.72L1.5 12L7.84 10.28L4.58 4.58L10.28 7.84z"),
         new("monitor", "▣", "M4 3h16a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2z M4 5v9h16v-9z M10.5 16h3v3h-3z M8 19h8a1 1 0 0 1 1 1v0a1 1 0 0 1 -1 1h-8a1 1 0 0 1 -1 -1v0a1 1 0 0 1 1 -1z"),
+        new("dollar", "$", "M16.33 5.88A5 4.75 0 1 0 12 13L12 11A3 2.75 0 1 1 14.6 6.88z M12 11A5 4.75 0 1 1 7.67 18.12L9.4 17.12A3 2.75 0 1 0 12 13z M11 1.5h2v2h-2z M11 20.5h2v2h-2z"),
     ];
 
     /// <summary>The built-in icon of that name, or null.</summary>

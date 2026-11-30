@@ -1,3 +1,4 @@
+using OpenXLR.Core.Devices;
 using OpenXLR.Core.Mixing;
 
 namespace OpenXLR.Daemon;
@@ -37,6 +38,10 @@ internal sealed class DeviceDuckingPort : IDaemonDuckingPort
     public void Post(string unit, ProDuckingTarget target, string owner) => _primary.PostDucking(unit, target, owner);
 
     public DeviceDuckingStatus Status(string unit) => _primary.DuckingStatus(unit);
+
+    public double? Reduction(string unit) => _primary.UnitDuckReduction(unit);
+
+    public ProMeterReading? Meters(string unit) => _primary.UnitMeters(unit);
 
     public (string Unit, UnitDuckingSupport Support)? Primary() => _primary.PublishedDuckingSupport;
 }

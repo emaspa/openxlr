@@ -16,6 +16,10 @@ namespace OpenXLR.UI;
 /// </summary>
 public sealed record UiSettings
 {
+    /// <summary>Null for a pre-guide installation, false while the first-launch guide is pending.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? WelcomeGuideCompleted { get; init; }
+
     public bool StartDaemonAtLogin { get; init; }
     public bool OpenWindowAtLogin { get; init; }
     /// <summary>On by default in the Flatpak, whose UI owns the daemon: closing it would stop audio.</summary>
@@ -95,6 +99,16 @@ public sealed record UiSettings
     public IReadOnlyList<SkinLayoutKey> SkinPopOutsApplied { get; init; } = [];
 
     /// <summary>
+    /// The size the submixer is drawn at in its own window: <c>fit</c> for
+    /// the largest that shows it whole, or a whole percentage from 100 to
+    /// 300, one of <see cref="UI.MixerScale.Choices"/> or a custom size. Null,
+    /// or anything else, is 100. Only the picker in the mixer's window writes
+    /// it; the main window always draws the panel at the skin's own size.
+    /// </summary>
+    [JsonConverter(typeof(LocalMixerScaleConverter))]
+    public string? MixerScale { get; init; }
+
+    /// <summary>
     /// How the submixer is drawn: absent or <c>full</c> for every strip,
     /// <c>compact</c> for one chosen channel, <c>mini</c> for one channel's
     /// send into one chosen mix with the other sections out of the way.
@@ -143,6 +157,9 @@ public sealed record UiSettings
     /// </summary>
     public string? Language { get; init; }
 
+    /// <summary>The OpenXLR windows' text size, in percent of the skin's normal size.</summary>
+    public int TextSizePercent { get; init; } = Skinning.SkinService.NormalTextSize;
+
     /// <summary>
     /// Keys this version does not know, such as a setting written by a newer
     /// window or by the terminal mixer. They are written back unchanged, so a
@@ -163,6 +180,22 @@ public sealed record UiSettings
 
     private static string FilePath => Path.Combine(ConfigDir, "ui.json");
 
+    /// <summary>
+    /// Remember a clean first launch before the window can save other preferences.
+    /// A UI that ran before may never have written ui.json, but it left the Deck
+    /// palette, so that file marks an upgrade too.
+    /// </summary>
+    internal static bool PrepareWelcomeGuide()
+    {
+        UiSettings settings = Load(out string? problem);
+        if (settings.WelcomeGuideCompleted is bool completed) return !completed;
+        if (problem is not null || File.Exists(FilePath)
+            || File.Exists(Path.Combine(ConfigDir, "deck-palette.json"))) return false;
+        if ((settings with { WelcomeGuideCompleted = false }).Save() is { } error)
+            Console.Error.WriteLine(error);
+        return true;
+    }
+
     /// <summary>The saved preferences, or the defaults when the file is missing or cannot be read.</summary>
     public static UiSettings Load() => Load(out _);
 
@@ -181,6 +214,7 @@ public sealed record UiSettings
         {
             CollapsedSections = settings.CollapsedSections ?? [],
             SectionOrder = settings.SectionOrder ?? [],
+            TextSizePercent = Skinning.SkinService.NormalizeTextSize(settings.TextSizePercent),
             SkinArrangements = NormalizeSkinArrangements(settings.SkinArrangements),
             SkinLayoutsSeen = NormalizeSeen(settings.SkinLayoutsSeen),
             SkinBankSelections = NormalizeBankSelections(settings.SkinBankSelections),
@@ -244,8 +278,9 @@ public sealed record UiSettings
 
     /// <summary>
     /// The bank choices made safe to use: entries with no skin, repeats of
-    /// one skin and version (the last wins), and ids that are not a mix id
-    /// go; each entry keeps at most as many mixes as a skin may show banks.
+    /// one skin and version (the last wins), and ids that are neither a mix
+    /// id nor the volume view's go; each entry keeps at most as many choices
+    /// as a skin may show banks.
     /// </summary>
     private static IReadOnlyList<SkinBankSelection> NormalizeBankSelections(IReadOnlyList<SkinBankSelection?>? entries)
     {
@@ -255,7 +290,7 @@ public sealed record UiSettings
         {
             if (entry is not { Skin.Length: > 0 }) continue;
             kept.RemoveAll(e => e.Skin == entry.Skin && e.Version == entry.Version);
-            string[] banks = [.. (entry.Banks ?? []).Where(Skinning.SkinLayoutReader.ValidMixId).Distinct(StringComparer.Ordinal)
+            string[] banks = [.. (entry.Banks ?? []).Where(id => Skinning.SkinLayoutReader.ValidMixId(id) || id == Layout.MixerPresentationViewModel.VolumeChoice).Distinct(StringComparer.Ordinal)
                 .Take(Skinning.SkinFormat.MaxVisibleBanks)];
             if (banks.Length > 0) kept.Add(entry with { Banks = banks });
         }
@@ -366,8 +401,10 @@ public sealed record SkinArrangement
 
 /// <summary>
 /// The mixes the user picked for one skin's banks: the skin's id, the layout
-/// version, and the mix ids in bank order. An id whose mix is gone is
-/// skipped when the banks are filled, so the bank moves on to the next mix.
+/// version, and the mix ids in bank order, with
+/// <see cref="Layout.MixerPresentationViewModel.VolumeChoice"/> for a bank
+/// that shows the channels' volumes. An id whose mix is gone is skipped
+/// when the banks are filled, so the bank moves on to the next mix.
 /// </summary>
 public sealed record SkinBankSelection
 {
@@ -936,11 +973,57 @@ public static class StartupIntegration
     /// the source install guide has users copy by hand, each byte for byte as
     /// releases shipped it. The one from v0.1.37 to v0.1.70 asks the user
     /// manager to drop capabilities, which fails with 218/CAPABILITIES where
-    /// it cannot. Recognising it lets Start audio at login, turned off and on,
-    /// replace such a copy with the current unit.
+    /// it cannot. The one from v0.1.71 to v0.8.1 allows three starts in five
+    /// minutes. Recognising them lets Start audio at login, turned off and
+    /// on, replace such a copy with the current unit.
     /// </summary>
     internal static readonly string[] LegacyReferenceUnits =
     [
+        """
+        [Unit]
+        Description=OpenXLR audio daemon
+        After=pipewire-pulse.service wireplumber.service
+        StartLimitIntervalSec=300
+        StartLimitBurst=3
+
+        [Service]
+        Type=notify
+        NotifyAccess=main
+        WatchdogSec=60
+        WatchdogSignal=SIGTERM
+        TimeoutStartSec=120
+        # %h is your home directory; adjust the path to where you cloned the repo.
+        ExecStart=%h/openxlr/src/OpenXLR.Daemon/bin/Release/net10.0/OpenXLR.Daemon
+        Environment=OPENXLR_BUILD_MIXER=1
+        TimeoutStopSec=45
+        # Bridged Windows plugins lock their shared audio buffers into memory, and
+        # they inherit this allowance from the daemon. The 8 MiB most sessions
+        # default to is below what yabridge asks for, which costs a warning on every
+        # plugin load and dropouts while one runs.
+        LimitMEMLOCK=infinity
+        # SIGTERM goes to the daemon alone, so it can end the Wine session a bridged
+        # plugin leaves behind before the rest of the group is killed. Sending it to
+        # the whole group would take wineserver down first and leave winedevice.exe
+        # to the timeout above.
+        KillMode=mixed
+        Restart=on-failure
+        RestartSec=3
+        NoNewPrivileges=true
+        PrivateTmp=true
+        ProtectSystem=strict
+        ProtectControlGroups=true
+        ProtectKernelTunables=true
+        RestrictSUIDSGID=true
+        UMask=0077
+        # Keep restrictions that do not require the user manager to drop capabilities.
+        KeyringMode=private
+        ProtectHostname=true
+        LockPersonality=true
+        RestrictNamespaces=true
+
+        [Install]
+        WantedBy=default.target
+        """ + "\n",
         """
         [Unit]
         Description=OpenXLR audio daemon
@@ -999,7 +1082,7 @@ public static class StartupIntegration
                     Description=OpenXLR audio daemon
                     After=pipewire-pulse.service wireplumber.service
                     StartLimitIntervalSec=300
-                    StartLimitBurst=3
+                    StartLimitBurst=10
 
                     [Service]
                     Type=notify
@@ -1039,8 +1122,10 @@ public static class StartupIntegration
     /// block (v0.1.24); 6 KillMode (v0.1.33). Generation 7 adds LimitMEMLOCK
     /// (v0.1.37). These older bodies still carry capability restrictions that
     /// the current user unit omits, so upgrades can adopt their owned files.
+    /// Generation 8 drops those restrictions (v0.1.71) and still allows three
+    /// starts in five minutes, where the current unit allows ten.
     /// </summary>
-    internal static IEnumerable<string> LegacySourceUnits(string daemon) => Enumerable.Range(0, 8).Select(g => SourceUnit(daemon, g));
+    internal static IEnumerable<string> LegacySourceUnits(string daemon) => Enumerable.Range(0, 9).Select(g => SourceUnit(daemon, g));
 
     internal static string SourceUnit(string daemon, int generation)
     {
@@ -1057,7 +1142,8 @@ public static class StartupIntegration
         lines.AddRange(["Restart=on-failure", "RestartSec=3"]);
         if (generation >= 2) lines.AddRange(["NoNewPrivileges=true", "PrivateTmp=true", "ProtectSystem=strict", "ProtectControlGroups=true", "ProtectKernelTunables=true", "RestrictSUIDSGID=true"]);
         if (generation >= 4) lines.Add("UMask=0077");
-        if (generation >= 5) lines.AddRange(["KeyringMode=private", "ProtectClock=true", "ProtectHostname=true", "ProtectKernelLogs=true",
+        if (generation >= 8) lines.AddRange(["KeyringMode=private", "ProtectHostname=true", "LockPersonality=true", "RestrictNamespaces=true"]);
+        else if (generation >= 5) lines.AddRange(["KeyringMode=private", "ProtectClock=true", "ProtectHostname=true", "ProtectKernelLogs=true",
             "ProtectKernelModules=true", "LockPersonality=true", "RestrictNamespaces=true", "CapabilityBoundingSet="]);
         lines.AddRange(["", "[Install]", "WantedBy=default.target"]);
         return string.Join("\n", lines);

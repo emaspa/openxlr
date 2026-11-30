@@ -17,6 +17,33 @@ ifneq (,$(wildcard $(VENDOR)))
 RESTORE_SOURCE = --source $(VENDOR)
 endif
 
+# Every package carries DeepFilterNet: the native build fails instead of
+# leaving it out. It runs the distribution's cargo and rustc, not a rustup
+# proxy that may be earlier on the PATH and would look for its toolchains
+# under the HOME above. make-source.sh vendors the crates under
+# native/deepfilter/vendor and puts the model in place for the offline
+# builders; a build with a network (the release workflow) fetches both.
+export DEEPFILTER = 1
+export CARGO ?= /usr/bin/cargo
+export RUSTC ?= /usr/bin/rustc
+export CARGO_HOME = $(HOME)/.cargo
+
+# Every package carries the Windows plugin host, openxlr-winhost.exe, built
+# with mingw and linked statically; the native build fails instead of
+# leaving it out. Wine runs it and is not needed to build it. The -posix
+# compilers are named because the unsuffixed names are alternatives that
+# may point at either thread model; the program builds with both, and Arch
+# and Fedora have the -posix one.
+export WINHOST = 1
+export MINGW_CC = x86_64-w64-mingw32-gcc-posix
+export MINGW_CXX = x86_64-w64-mingw32-g++-posix
+
+# dh exports the distribution's build flags, and make reads them when the
+# daemon's publish below builds the native helper. Every hardening feature is
+# on, immediate binding included, which Debian leaves off by default;
+# native/Makefile adds its own after these.
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
 OUT = $(CURDIR)/debian/out
 PKG = $(CURDIR)/debian/openxlr
 
@@ -37,14 +64,16 @@ override_dh_auto_install:
 	cp -r $(OUT)/daemon $(PKG)/usr/lib/openxlr/daemon
 	cp -r $(OUT)/ui $(PKG)/usr/lib/openxlr/ui
 	cp -r $(OUT)/tui $(PKG)/usr/lib/openxlr/tui
-	# dotnet publish marks assemblies executable; only the apphosts are.
+	# Assemblies are data; apphosts and the control launcher are executable.
 	find $(PKG)/usr/lib/openxlr -type f -exec chmod 644 {} +
 	chmod 755 $(PKG)/usr/lib/openxlr/daemon/OpenXLR.Daemon \
+		$(PKG)/usr/lib/openxlr/daemon/openxlr-control \
 		$(PKG)/usr/lib/openxlr/daemon/openxlr-lv2-host \
 		$(PKG)/usr/lib/openxlr/ui/OpenXLR.UI \
 		$(PKG)/usr/lib/openxlr/tui/openxlr-tui
 
 	install -dm755 $(PKG)/usr/bin
+	ln -s ../lib/openxlr/daemon/openxlr-control $(PKG)/usr/bin/openxlr-control
 	printf '#!/bin/sh\nexec /usr/lib/openxlr/daemon/OpenXLR.Daemon "$$@"\n' \
 		> $(PKG)/usr/bin/openxlr-daemon
 	printf '#!/bin/sh\nexec /usr/lib/openxlr/ui/OpenXLR.UI "$$@"\n' \
@@ -76,6 +105,8 @@ override_dh_auto_install:
 		$(PKG)/usr/share/wireplumber/wireplumber.conf.d/52-openxlr-mk1-capture-hold.conf
 	install -Dm644 packaging/53-openxlr-wave3-capture-hold.conf \
 		$(PKG)/usr/share/wireplumber/wireplumber.conf.d/53-openxlr-wave3-capture-hold.conf
+	install -Dm644 packaging/55-openxlr-wave3-mk2-playback.conf \
+		$(PKG)/usr/share/wireplumber/wireplumber.conf.d/55-openxlr-wave3-mk2-playback.conf
 	# WirePlumber 0.4 needs a Boolean rule for the declared state opt-out.
 	# Install it only for that build target; 0.5 warns about old Lua rules.
 	wp_version=$$(LC_ALL=C wireplumber --version) && \
@@ -92,6 +123,8 @@ override_dh_auto_install:
 		$(PKG)/usr/lib/systemd/user/openxlr-daemon.service
 	install -Dm644 packaging/pipewire-pulse-openxlr.conf \
 		$(PKG)/usr/lib/systemd/user/pipewire-pulse.service.d/openxlr.conf
+	install -Dm644 packaging/pipewire-openxlr.conf \
+		$(PKG)/usr/lib/systemd/user/pipewire.service.d/openxlr.conf
 
 	install -Dm644 packaging/openxlr.desktop \
 		$(PKG)/usr/share/applications/openxlr.desktop
@@ -102,15 +135,21 @@ override_dh_auto_install:
 	done
 	install -Dm644 src/OpenXLR.UI/Assets/icon.svg \
 		$(PKG)/usr/share/icons/hicolor/scalable/apps/openxlr.svg
+	# The notices of the MinGW-w64 runtime and winpthreads, which the
+	# Windows plugin host links statically.
+	install -Dm644 native/winhost/NOTICE $(PKG)/usr/share/doc/openxlr/winhost/NOTICE
 
 	# OpenDeck loads plugins from the user's config dir; ship it for copying.
 	install -dm755 $(PKG)/usr/share/openxlr
 	cp -r plugin/com.emaspa.openxlr.sdPlugin $(PKG)/usr/share/openxlr/
+	install -d $(PKG)/usr/share/gnome-shell/extensions/openxlr-focus@emaspa.github.com
+	install -m644 packaging/gnome/openxlr-focus@emaspa.github.com/* \
+		$(PKG)/usr/share/gnome-shell/extensions/openxlr-focus@emaspa.github.com/
 	find $(PKG)/usr/share/openxlr -type f -exec chmod 644 {} +
 	find $(PKG)/usr/share/openxlr -type d -exec chmod 755 {} +
 
 override_dh_auto_clean:
-	rm -rf $(OUT) $(HOME) src/*/bin src/*/obj
+	rm -rf $(OUT) $(HOME) src/*/bin src/*/obj native/deepfilter/target
 
 override_dh_auto_test:
 
@@ -119,6 +158,12 @@ override_dh_auto_test:
 # globally for every account on the system.
 override_dh_installsystemduser:
 	dh_installsystemduser --no-enable
+
+# The Windows plugin host's notices stay a plain file at the path
+# debian/copyright names. dh_compress would turn a file of this size
+# under /usr/share/doc into NOTICE.gz.
+override_dh_compress:
+	dh_compress -Xwinhost/NOTICE
 
 # The publish output is prebuilt .NET; its bundled native libraries must
 # not be stripped, deduplicated or scanned for shared-library deps.

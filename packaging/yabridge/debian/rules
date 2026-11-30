@@ -1,11 +1,15 @@
 #!/usr/bin/make -f
 
-# Winelib output keeps relocations in a read-only segment, which the
-# distribution's hardened link flags reject, and the bridge is built with the
-# flags its own recipe uses on every other channel.
-export DEB_BUILD_MAINT_OPTIONS = hardening=-all
-export DEB_CFLAGS_MAINT_SET = -O2 -g
-export DEB_CXXFLAGS_MAINT_SET = -O2 -g
+# Meson builds the bridge as a cross build with winegcc as the host compiler,
+# so CPPFLAGS, CFLAGS, CXXFLAGS and LDFLAGS reach only the Wine host. The
+# plugin libraries are built from the _FOR_BUILD flags, which take the full
+# hardening set, and build.py adds its own after them. Winelib output keeps
+# relocations in a read-only segment, which the hardened link flags refuse,
+# so the Wine host links with its own flags. It compiles with the protections
+# the binary packages already build it with, FORTIFY coming from CPPFLAGS.
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+export DEB_CFLAGS_MAINT_SET = -O2 -g -fstack-protector-strong -fstack-clash-protection -fcf-protection
+export DEB_CXXFLAGS_MAINT_SET = -O2 -g -fstack-protector-strong -fstack-clash-protection -fcf-protection
 export DEB_LDFLAGS_MAINT_SET = -Wl,-z,notext
 
 %:
@@ -14,6 +18,8 @@ export DEB_LDFLAGS_MAINT_SET = -Wl,-z,notext
 override_dh_auto_configure:
 	:
 
+# --package-build: sbuild builds in a tree under /build, which its own account
+# owns, so build.py checks the package's directories and not their parents.
 # Ubuntu ships the winelib compilers as winegcc-stable and wineg++-stable, and
 # the build calls them by their plain names. Put the plain names on PATH for
 # the build when the distribution does not provide them.
@@ -24,13 +30,13 @@ override_dh_auto_build:
 	done
 	PATH="$(CURDIR)/debian/winetools:$$PATH" \
 	HOME="$(CURDIR)/debian" WINEPREFIX="$(CURDIR)/debian/wineprefix" WINEDEBUG=-all \
-		python3 openxlr-packaging/build.py build --source . --output out
+		python3 openxlr-packaging/build.py build --package-build --source . --output out
 
 override_dh_auto_test:
 	:
 
 override_dh_auto_install:
-	python3 openxlr-packaging/build.py stage --source . --output out --destdir debian/openxlr-yabridge --manager debian
+	python3 openxlr-packaging/build.py stage --package-build --source . --output out --destdir debian/openxlr-yabridge --manager debian
 	python3 openxlr-packaging/test-package.py debian/openxlr-yabridge
 
 override_dh_auto_clean:

@@ -2,12 +2,16 @@
 // daemon ids; labels come from the latest state so renames do not invalidate
 // existing OpenDeck actions.
 import fs from "node:fs";
+import { eqChoices, eqOwner, isEqTarget } from "./microphone-eq.mjs";
+import { voiceChoices } from "./voice-changer.mjs";
+import { eqProfileChoices, eqProfileOwner, isEqProfileTarget } from "./eq-profiles.mjs";
+import { canKeyDucking } from "./unit-inputs.mjs";
 
 // The built-in icon set, generated from LayoutIcons.cs by tools/deck-icons.py.
 const ICON_TABLE = JSON.parse(fs.readFileSync(new URL("./icons.json", import.meta.url), "utf8"));
 
 const LEGACY_CHANNELS = {
-  xlr1: "XLR 1", xlr2: "XLR 2", aux: "Aux In", game: "Game",
+  xlr1: "XLR 1", xlr2: "XLR 2", aux: "Aux In", line: "Line In", game: "Game",
   music: "Music", browser: "Browser", system: "System",
   voicechat: "Voice Chat", sfx: "SFX",
 };
@@ -66,7 +70,8 @@ export function outputKey(target) {
   return null;
 }
 
-export function layoutChoices(mixer, devices = []) {
+// eqProfiles is the state's list of EQ profiles, which lives beside the mixer.
+export function layoutChoices(mixer, devices = [], eqProfiles = []) {
   const mixes = mixer?.mixes ?? [];
   const channels = mixer?.channels ?? [];
   if (!mixes.length || !channels.length) return { toggleGroups: [], levelGroups: [] };
@@ -86,6 +91,19 @@ export function layoutChoices(mixer, devices = []) {
     label: `Send mutes: ${mix.name}`,
     items: channels.map((channel) => option(
       `sendmute:${channel.id}:${mix.id}`, `${channel.name} in ${mix.name}`)),
+  });
+  // Each channel's linked sends, as a key that links or unlinks them. A
+  // daemon that does not report the link offers none.
+  const linkable = channels.filter((channel) => typeof channel.linkedSends === "boolean");
+  if (linkable.length) toggleGroups.push({
+    id: "layout-linked-sends", label: "Linked sends",
+    items: linkable.map((channel) => option(`sendlink:${channel.id}`, `${channel.name}: link sends`)),
+  });
+  // Each channel that can key ducking, as a key that adds it to the keys or takes it out.
+  const keyable = channels.filter(canKeyDucking);
+  if (keyable.length) toggleGroups.push({
+    id: "layout-ducking-keys", label: "Ducking keys",
+    items: keyable.map((channel) => option(`duckkey:${channel.id}`, `${channel.name} keys ducking`)),
   });
   if (mixer.exclusiveGroups?.length) toggleGroups.push({
     id: "layout-exclusive-groups", label: "Exclusive groups",
@@ -131,24 +149,36 @@ export function layoutChoices(mixer, devices = []) {
     label: "Channel volumes",
     items: volumes.map((channel) => option(`chvol:${channel.id}`, `${channel.name} volume`)),
   });
-  const microphones = channels.filter(channel => channel.unitInput);
-  if (microphones.length) {
+  // A channel carrying a unit's input has the unit's switches; a capture
+  // input with a gain of its own has its source's mute, where the daemon
+  // reports one, on the same mute key.
+  const microphones = channels.filter(channel => channel.unitInput || typeof channel.captureGain?.muted === "boolean");
+  if (microphones.length)
     toggleGroups.push({id:"layout-microphone-controls", label:"Microphone controls", items:microphones.flatMap(channel => [
       option(`chmute:${channel.id}`, `${channel.name} mute`),
-      option(`chphantom:${channel.id}`, `${channel.name} phantom power`),
-      option(`chlowcut:${channel.id}`, `${channel.name} low cut`),
-      option(`chclipguard:${channel.id}`, `${channel.name} ClipGuard`),
+      ...channel.unitInput ? [
+        option(`chphantom:${channel.id}`, `${channel.name} phantom power`),
+        option(`chlowcut:${channel.id}`, `${channel.name} low cut`),
+        option(`chclipguard:${channel.id}`, `${channel.name} ClipGuard`),
+      ] : [],
     ])});
-    levelGroups.push({id:"layout-microphone-gains", label:"Microphone controls", items:microphones.map(channel =>
+  // A gain dial turns a unit's gain on the channel carrying its input, and a
+  // capture input's own gain, its source's volume, where the daemon reports one.
+  const gains = channels.filter(channel => channel.unitInput || channel.captureGain);
+  if (gains.length)
+    levelGroups.push({id:"layout-microphone-gains", label:"Microphone controls", items:gains.map(channel =>
       option(`chgain:${channel.id}`, `${channel.name} gain`))});
-  }
   for (const mix of mixes) levelGroups.push({
     id: `layout-send-levels-${mix.id}`,
     label: `Sends: ${mix.name}`,
     items: channels.map((channel) => option(
       `send:${channel.id}:${mix.id}`, `${channel.name} in ${mix.name}`)),
   });
-  return { toggleGroups, levelGroups };
+  const eq = eqChoices(mixer);
+  const voices = voiceChoices(mixer);
+  const profiles = eqProfileChoices({mixer, eqProfiles});
+  return { toggleGroups: [...toggleGroups, ...eq.toggleGroups, ...profiles.toggleGroups, ...voices.toggleGroups],
+    levelGroups: [...levelGroups, ...eq.levelGroups] };
 }
 
 // The member of an exclusive group heard in some mix, by channel id, or null.
@@ -175,7 +205,13 @@ export function targetAppearance(mixer, target) {
   if (typeof target !== "string") return { icon: "", path: null, colour: null };
   let item;
   if (/^(mixmute|mixvol):/.test(target)) item = mixer?.mixes?.find(m => m.id === target.split(":")[1]);
-  else if (/^(sendmute|send|focus|chvol|chgain|chmute|chphantom|chlowcut|chclipguard):/.test(target)) item = mixer?.channels?.find(c => c.id === target.split(":")[1]);
+  else if (/^(sendmute|send|sendlink|focus|duckkey|chvol|chgain|chmute|chphantom|chlowcut|chclipguard|voice):/.test(target)) item = mixer?.channels?.find(c => c.id === target.split(":")[1]);
+  // EQ, noise removal and EQ profile targets name a channel, or a mix with
+  // "mix:" before its id.
+  else if (isEqTarget(target) || isEqProfileTarget(target)) {
+    const owner = isEqTarget(target) ? eqOwner(target) : eqProfileOwner(target);
+    if (owner) item = (owner.mix ? mixer?.mixes : mixer?.channels)?.find(x => x.id === owner.id);
+  }
   else if (target.startsWith("group:")) {
     const open = openGroupMember(mixer, mixer?.exclusiveGroups?.find(g => g.id === target.slice(6)));
     item = open === null ? undefined : mixer?.channels?.find(c => c.id === open);
@@ -184,7 +220,12 @@ export function targetAppearance(mixer, target) {
     const key = target.split("|")[1] ?? "";
     item = key.startsWith("mix:") ? mixer?.mixes?.find(m => m.id === key.slice(4)) : mixer?.channels?.find(c => c.id === key);
   }
-  const value = item?.appearance;
+  return appearanceOf(item?.appearance);
+}
+
+// An {icon, colour, defaultIcon} appearance as a key draws it, under the
+// rules above. The soundboard's clips carry the same icon and colour values.
+export function appearanceOf(value) {
   const glyph = APPEARANCE_ICONS.includes(value?.icon);
   const path = value?.icon === "none" || glyph ? null : iconPath(value?.icon) ?? iconPath(value?.defaultIcon);
   return {

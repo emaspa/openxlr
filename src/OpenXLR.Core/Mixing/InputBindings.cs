@@ -212,7 +212,7 @@ public sealed partial class Mixer
             }
             if (!_built) { AssignBindingLocked(channel, binding); return; }
             var previousMutes = new HashSet<string>(_muted);
-            string? previousHardwareMic = _hardwareMicChannel;
+            string?[] previousHardwareMics = [.. _hardwareMicChannels];
             bool previousClipGuard = _softClipGuard;
             try
             {
@@ -226,12 +226,11 @@ public sealed partial class Mixer
                 if (!clipGuardApplied && SoftClipGuardApplicableLocked && _softClipGuard
                     && !_pw.GetSoftwareClipGuardAvailability().Available)
                     _softClipGuard = false;
-                // The Pro's direct path follows the channel that carries the
-                // unit's input 1. When the binding moves that input to another
-                // channel, or out of the mixer, the path is off until the
+                // Each of the Pro's direct paths follows the channel that
+                // carries its input. When the binding moves an input to another
+                // channel, or out of the mixer, that path is off until the
                 // daemon has looked at the new channel's sends.
-                if (_hardwareMicChannel is not null && _hardwareMicChannel != DirectPathChannelLocked())
-                    SetHardwareMicChannelLocked(null);
+                DropMovedHardwareMicsLocked();
                 MuteInputMonitorsLocked(channel);
                 WireInputFeedsLocked([channel]);
                 if (save is not null) PersistLocked(save);
@@ -244,7 +243,7 @@ public sealed partial class Mixer
                 _muted.UnionWith(previousMutes);
                 try
                 {
-                    SetHardwareMicChannelLocked(previousHardwareMic);
+                    RestoreHardwareMicsLocked(previousHardwareMics);
                     ReapplyMixesLocked(_config.Mixes);
                     WireInputFeedsLocked([channel]);
                 }
@@ -279,8 +278,8 @@ public sealed partial class Mixer
 
     /// <summary>
     /// Whether a supported unit is attached, driven or not. Before any unit
-    /// has connected in this run, XLR 2 and Aux In are present only while
-    /// one is. True when it changed.
+    /// has connected in this run, XLR 2, Aux In and Line In are present only
+    /// while one is. True when it changed.
     /// </summary>
     public bool SetAttached(bool attached)
     {
@@ -298,13 +297,20 @@ public sealed partial class Mixer
     /// on the interface is present when the connected unit has its jack;
     /// with no unit connected it keeps the last answer of this run, and
     /// before any unit has connected XLR 1 is present and XLR 2 and Aux In
-    /// are present only while a supported unit is attached.
+    /// are present only while a supported unit is attached. Line In also
+    /// needs the interface's capture source in the layout it was measured in,
+    /// the last one wired in this run.
     /// </summary>
     private bool ChannelPresentLocked(ChannelDefinition channel)
     {
         if (channel.InputPair is null || _bindings.ContainsKey(channel.Id)) return true;
         int? jacks = _deviceXlrInputs ?? _lastXlrInputs;
         bool? aux = _deviceXlrInputs is null ? _lastAuxInput : _deviceAuxInput;
+        if (channel.NeedsLineInput)
+        {
+            bool? line = _deviceXlrInputs is null ? _lastLineInput : _deviceLineInput;
+            return (jacks is null ? _attached : line is true) && _inputPorts == ChannelDefinition.LineInputSourcePorts;
+        }
         if (jacks is null) return channel.NeedsXlrInputs is not > 1 && !channel.NeedsAuxInput || _attached;
         if (channel.NeedsXlrInputs is int needed && jacks < needed) return false;
         return !channel.NeedsAuxInput || aux is not false;
@@ -325,8 +331,8 @@ public sealed partial class Mixer
     // direct path only runs while the daemon drives one.
     // A unit id that two attached units share matches no saved unit; the
     // strip on the interface and the exact node still carry the inputs.
-    private string? CarrierOfLocked(int input)
-        => UnitInputChannel(_config.Channels, _bindings, _inputDevice, _deviceXlrInputs ?? 1, input,
+    private string? CarrierOfLocked(int input, int? xlrInputs = null)
+        => UnitInputChannel(_config.Channels, _bindings, _inputDevice, xlrInputs ?? _deviceXlrInputs ?? 1, input,
             AmbiguousUnitLocked(_drivenUnit) ? null : _drivenUnit);
 
     /// <inheritdoc cref="UnitInputChannelLocked"/>
@@ -496,15 +502,21 @@ public sealed partial class Mixer
     {
         if (UnconfirmedMicrophonePauseLocked(channel)) return new PortLink([]);
         SourceBinding? binding = _bindings.GetValueOrDefault(channel.Id);
+        // The loop helper's tap goes past the chain on a link of its own, so
+        // only its main output feeds what follows it.
+        string fromPrefix = _soundCheck is not null && source == _soundCheck.SourceName ? "capture" : "";
+        // A capture input on its own clock is fed from its bridge, which
+        // carries only the ports the input takes.
+        bool bridged = !processed && channel.CaptureSource is not null && IsClockBridgeLocked(channel.Id, source);
         PortLink route = channel.CaptureSource is not null
-            ? _pw.LinkNodes(source, "", target, "playback",
-                fromPairOffset: processed ? 0 : channel.CapturePair,
-                fromChannel: processed ? null : channel.CaptureMonoChannel)
+            ? _pw.LinkNodes(source, fromPrefix, target, "playback",
+                fromPairOffset: processed || bridged ? 0 : channel.CapturePair,
+                fromChannel: processed || bridged ? null : channel.CaptureMonoChannel)
             : binding is not null && !processed
             ? _pw.LinkNodes(source, "", target, "playback", fromChannel: binding.Port)
             : _pw.RouteInputToChannel(source, target, processed ? 0 : channel.InputPair!.Value);
         if ((binding is not null || channel.CaptureSource is not null)
-            && (!route.Complete || route.Pairs.Count < (target == channel.SinkName ? 2 : channel.ChainWidth ?? 1)))
+            && (!route.Complete || route.Pairs.Count < (target == channel.SinkName || target == channel.DrySinkName ? 2 : channel.ChainWidth ?? 1)))
         {
             // A half-connected microphone must retry instead of being kept
             // as a healthy route that carries audio on one side only.

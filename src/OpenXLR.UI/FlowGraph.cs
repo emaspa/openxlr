@@ -21,11 +21,23 @@ internal sealed record FlowGraph(IReadOnlyList<FlowNode> Nodes, IReadOnlyList<Fl
 {
     private const double Top = 62, Gap = 10;
 
+    /// <summary>The one card that stands for every mix the Wave XLR Pro builds for its jacks.</summary>
+    internal const string UnitMixKey = "mix:@unit";
+
     public static FlowGraph From(MainViewModel vm)
     {
         var nodes = new List<FlowNode>();
         var routes = new List<FlowRoute>();
         double y = Top;
+        // While hardware mixing runs, the mixes the unit builds for its jacks
+        // are one card named for the unit, between the channels and the jacks.
+        // A mix also heard on another output keeps its own card for that output.
+        HashSet<string> unitMixes = vm.HardwareMixing.Active
+            ? [.. vm.Mixes.Where(m => m.HardwareSection is not null).Select(m => m.Id)]
+            : [];
+        static bool IsJack(MonitorOutputItem output) => output.Name.Contains('#', StringComparison.Ordinal);
+        HashSet<string> heardElsewhere = [.. vm.MonitorOutputs.Where(o => o.IsSelected && !IsJack(o))
+            .SelectMany(o => (o.Feed?.Id ?? vm.DefaultMonitorMix).Split('+', StringSplitOptions.RemoveEmptyEntries))];
         static string Inserts(InsertsViewModel inserts) => string.Join("\n", inserts.Items.Select(i =>
             i.HasError ? Localizer.Format("FlowInsertProblem", i.Label) : i.Bypass ? Localizer.Format("FlowInsertBypassed", i.Label) : i.Label));
 
@@ -38,17 +50,31 @@ internal sealed record FlowGraph(IReadOnlyList<FlowNode> Nodes, IReadOnlyList<Fl
                     channel.BindingWarning ?? (channel.BindingConnected
                         ? Localizer.Format("CaptureConnectedPort", binding.Port + 1) : Localizer.Format("CaptureOfflinePort", binding.Port + 1)),
                     FlowIcon.Microphone, channel.BindingConnected));
-            else if (channel.Id is "xlr1" or "xlr2" or "aux")
+            else if (channel.Id is "xlr1" or "xlr2" or "aux" or "line")
                 sources.Add(($"hw:{channel.Id}", channel.Id switch
                 {
                     // A USB microphone's input is its capsule, not a jack.
                     "xlr1" or "xlr2" when !vm.UnitXlrJacks => Localizer.Text("UnitCapsule"),
-                    "xlr1" => Localizer.Text("Xlr1Jack"), "xlr2" => Localizer.Text("Xlr2Jack"), _ => Localizer.Text("LineInUsbAux"),
+                    "xlr1" => Localizer.Text("Xlr1Jack"), "xlr2" => Localizer.Text("Xlr2Jack"),
+                    "line" => Localizer.Text("LineInJack"), _ => Localizer.Text("USBAuxIn"),
                 }, Localizer.Text("FlowHardware"), FlowIcon.Microphone, true));
+            // A capture input shows its device's name, as its source chip does;
+            // the node name only while the device list has none.
             if (channel.CaptureSource is { } capture)
-                sources.Add(($"capture:{channel.Id}", capture, channel.CaptureLabel,
+                sources.Add(($"capture:{channel.Id}",
+                    vm.Inputs.FirstOrDefault(i => i.Name == capture)?.Description is { Length: > 0 } device ? device : capture,
+                    channel.CaptureLabel,
                     FlowIcon.Microphone, channel.CaptureConnected));
-            sources.AddRange(vm.ActiveApps.Where(a => a.ChannelId == channel.Id)
+            // A source on another device's clock says so on its card, as
+            // does one on its own clock, bridged into the mixer.
+            if (vm.Clock?.BridgedFor(channel.Id) is not null)
+                for (int i = 0; i < sources.Count; i++)
+                    sources[i] = (sources[i].Key, sources[i].Label, Localizer.Text("FlowOwnClock"), sources[i].Icon, sources[i].Active);
+            else if (vm.Clock?.ResampledFor(channel.Id) is not null)
+                for (int i = 0; i < sources.Count; i++)
+                    sources[i] = (sources[i].Key, sources[i].Label, Localizer.Format("FlowResampledTo", vm.Clock.DriverName),
+                        sources[i].Icon, sources[i].Active);
+            sources.AddRange(vm.ActiveApps.Where(a => a.FlowChannelId == channel.Id)
                 .Select(a => ($"app:{a.Identity}", a.Label, a.Active ? Localizer.Text("FlowSoftware") : a.StatusText,
                     FlowIcon.Application, a.Active)));
 
@@ -60,8 +86,8 @@ internal sealed record FlowGraph(IReadOnlyList<FlowNode> Nodes, IReadOnlyList<Fl
             {
                 int bands = eq.Bands.Count(b => b.Enabled);
                 stages.Add(eq.IsFaulty ? Localizer.Format("OutputUnavailable", Localizer.Text("Eq"))
-                    : eq.OnDevice ? Localizer.Format("FlowEqDevice", bands, eq.DeviceName ?? Localizer.Text("EqTheInterface"))
-                    : Localizer.Format("FlowEq", bands));
+                    : eq.OnDevice ? Localizer.Format("FlowEqDevice", bands, eq.DeviceName ?? Localizer.Text("EqTheInterface"), eq.Bands.Count)
+                    : Localizer.Format("FlowEq", bands, eq.Bands.Count));
             }
             if (channel.Id == "xlr1")
             {
@@ -89,23 +115,44 @@ internal sealed record FlowGraph(IReadOnlyList<FlowNode> Nodes, IReadOnlyList<Fl
                     source.Icon, y + i * (58 + Gap), source.Active));
                 routes.Add(new FlowRoute(source.Key, node.Key, FlowStage.Input, source.Active));
             }
+            bool toUnit = false, toUnitHeard = false;
             foreach (SendViewModel send in channel.Sends)
                 if (send.Level > 0.001 && vm.Mixes.Any(m => m.Id == send.MixId))
+                {
+                    if (unitMixes.Contains(send.MixId))
+                    {
+                        toUnit = true;
+                        toUnitHeard |= !send.Muted;
+                        if (!heardElsewhere.Contains(send.MixId)) continue;
+                    }
                     routes.Add(new FlowRoute(node.Key, $"mix:{send.MixId}", FlowStage.Channel, !send.Muted));
+                }
+            if (toUnit) routes.Add(new FlowRoute(node.Key, UnitMixKey, FlowStage.Channel, toUnitHeard));
             y += laneHeight + Gap;
         }
         // Desktop-managed or stale assignments remain visible without inventing a route.
-        foreach (AppStreamViewModel app in vm.ActiveApps.Where(a => vm.Channels.All(c => c.Id != a.ChannelId)))
+        foreach (AppStreamViewModel app in vm.ActiveApps.Where(a => vm.Channels.All(c => c.Id != a.FlowChannelId)))
         {
             nodes.Add(new FlowNode($"app:{app.Identity}", app.Label,
-                app.ChannelId == AppStreamViewModel.Ignore ? Localizer.Text("DesktopRouting") : Localizer.Text("ChannelUnavailable"),
+                app.BrowserHeldNote ?? (app.ChannelId == AppStreamViewModel.Ignore
+                    ? Localizer.Text("DesktopRouting") : Localizer.Text("ChannelUnavailable")),
                 FlowStage.Input, FlowIcon.Application, y, app.Active));
             y += 58 + Gap;
         }
 
         y = Top;
+        if (unitMixes.Count > 0)
+        {
+            MixViewModel[] built = [.. vm.Mixes.Where(m => unitMixes.Contains(m.Id))];
+            var unit = new FlowNode(UnitMixKey, vm.DeviceName.Length > 0 ? vm.DeviceName : Localizer.Text("HardwareMixingUnitCard"),
+                Localizer.Format("FlowUnitMixes", string.Join(", ", built.Select(m => m.Name))), FlowStage.Mix, FlowIcon.Mix, y,
+                built.Any(m => !m.Muted && m.Volume > 0.001));
+            nodes.Add(unit);
+            y += unit.Height + Gap;
+        }
         foreach (MixViewModel mix in vm.Mixes)
         {
+            if (unitMixes.Contains(mix.Id) && !heardElsewhere.Contains(mix.Id)) continue;
             bool active = !mix.Muted && mix.Volume > 0.001;
             var node = new FlowNode($"mix:{mix.Id}", mix.Name,
                 mix.Muted ? Localizer.Text("FlowMuted") : Localizer.Format("FlowVolume", mix.VolumeText), FlowStage.Mix,
@@ -126,9 +173,14 @@ internal sealed record FlowGraph(IReadOnlyList<FlowNode> Nodes, IReadOnlyList<Fl
             y += 58 + Gap;
         }
         foreach (MonitorOutputItem output in vm.MonitorOutputs.Where(o => o.IsSelected))
-            Output($"out:{output.Name}", output.Label, output.Feed?.Name ?? Localizer.Text("MonitorOutput"),
-                (output.Feed?.Id ?? vm.DefaultMonitorMix)
-                    .Split('+', StringSplitOptions.RemoveEmptyEntries), output.IsPresent, FlowIcon.Speaker);
+        {
+            string[] feeds = (output.Feed?.Id ?? vm.DefaultMonitorMix).Split('+', StringSplitOptions.RemoveEmptyEntries);
+            // A jack the unit feeds hears its card; every other output the mixes this computer builds.
+            if (IsJack(output) && feeds.Any(unitMixes.Contains)) feeds = [UnitMixKey[4..]];
+            string detail = vm.Clock?.ResampledOutput(output.Name) is not null
+                ? Localizer.Format("FlowResampledTo", vm.Clock.DriverName) : output.Feed?.Name ?? Localizer.Text("MonitorOutput");
+            Output($"out:{output.Name}", output.Label, detail, feeds, output.IsPresent, FlowIcon.Speaker);
+        }
         foreach (MixViewModel mix in vm.Mixes)
         {
             if (mix.Kind == "virtualMic")

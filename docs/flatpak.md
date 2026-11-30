@@ -10,9 +10,9 @@ development.
 The Flatpak UI owns its daemon unless the daemon runs as a user service
 (see [Audio in Game Mode](#audio-in-game-mode)): closing to the tray
 keeps audio running; Quit stops both. For that reason the close button
-keeps the Flatpak in the tray unless "When closing" in Options says
+keeps the Flatpak in the tray unless "When closing" in Options → General says
 "Quit app". Stop the packaged daemon before launching the Flatpak, since
-they use the same control port. Disable the native installation's login
+they use the same private control socket. Disable the native installation's login
 options before enabling Flatpak login startup.
 
 ## Install on SteamOS and Bazzite
@@ -28,6 +28,11 @@ for the `deck` user first with `passwd` if you never have.
    ```sh
    sha256sum -c SHA256SUMS-flatpak.txt
    ```
+
+   This only shows the download is not damaged. The bundle is built by
+   hand and has no provenance attestation, and the checksum file sits on
+   the same release, so it does not show who made the bundle
+   ([release assets](releases.md)).
 
 2. Install it for your user. Flatpak fetches the Freedesktop runtime from
    Flathub, so the first line makes Flathub available to your user:
@@ -58,13 +63,14 @@ To update OpenXLR, download the newer file and run
 `flatpak install --user --reinstall ./openxlr-*-x86_64.flatpak`. To remove
 it, run the service script's `remove` if you used it, then
 `flatpak uninstall --user io.github.emaspa.openxlr`, and delete
-`/etc/udev/rules.d/70-openxlr.rules` and the four rules in
+`/etc/udev/rules.d/70-openxlr.rules` and the five rules in
 `~/.config/wireplumber/wireplumber.conf.d`: `50-xlr-dock-capture-hold.conf`,
-`51-openxlr-pro-raw-names.conf`, `52-openxlr-mk1-capture-hold.conf` and
-`53-openxlr-wave3-capture-hold.conf`.
+`51-openxlr-pro-raw-names.conf`, `52-openxlr-mk1-capture-hold.conf`,
+`53-openxlr-wave3-capture-hold.conf` and
+`55-openxlr-wave3-mk2-playback.conf`.
 
 On GNOME the tray icon needs an AppIndicator extension enabled. Without
-a tray, set "When closing" to "Quit app" in Options.
+a tray, set "When closing" to "Quit app" in Options → General.
 
 ## Audio in Game Mode
 
@@ -110,8 +116,11 @@ the login choice is saved with a warning so the entry can still be disabled.
 Desktop settings can revoke permission later.
 
 Restart daemon restarts the child without touching host services, or
-asks the user service's daemon to restart when one serves the UI. Failed
-children are retried with a delay; a busy API port or owned daemon lock
+asks the user service's daemon to restart when one serves the UI. When an
+update leaves a service daemon from before the control socket running, the
+UI asks it over its old loopback port, with the token that daemon wrote.
+That is the only request the UI still sends there. Failed
+children are retried with a delay; an unavailable control socket or owned daemon lock
 ends the attempt. Restart interrupts a pending retry delay. A parent-process wait also stops the daemon if the
 UI crashes. The tray uses the app's D-Bus namespace, including when
 the desktop tray host restarts. There is no systemd watchdog. Private `daemon.log`
@@ -128,16 +137,31 @@ Tray hosts can request the complete menu with an empty item list.
 ## Host setup
 
 The first launch explains this setup and offers Set up. Set up installs
-the four WirePlumber rules in the host user's
+the five WirePlumber rules in the host user's
 `~/.config/wireplumber/wireplumber.conf.d`, readable like the packaged
 copies, and leaves that directory's permissions as they were. Cancel
 writes nothing and asks again at the next launch. Identical files
 are kept. Different files and symbolic links are reported and never
 overwritten. Configuration directory links are refused too. These include the capture-hold rule that prevents a silent
-Wave:3 microphone after playback starts. The rules take effect at the next login. For a custom host
+Wave:3 microphone after playback starts. The rules take effect at the next login.
+Set up runs at the first launch only, so a rule that a later release
+changes is not copied over the one already installed. To take the newer
+copy, delete the old file from `~/.config/wireplumber/wireplumber.conf.d`
+and copy it from
+`"$(flatpak info --show-location io.github.emaspa.openxlr)/files/share/openxlr/"`,
+then restart WirePlumber. For a custom host
 `XDG_CONFIG_HOME`, grant its `wireplumber/wireplumber.conf.d` directory and set
 `OPENXLR_HOST_CONFIG_HOME` to that host `XDG_CONFIG_HOME` with a Flatpak override. App
 preferences and profiles stay in Flatpak's private XDG directories.
+
+The packaged builds have an **Audio clock** choice in Options → Audio →
+AUDIO and a **Make *interface* the clock** button on the resampled
+microphone warning. Both write a WirePlumber rule into the host's
+configuration and restart the host's WirePlumber, which the sandbox's
+daemon cannot do, so the Flatpak has neither and its daemon refuses
+`setAudioClock` and `restartAudioServices`. To choose the audio clock, write
+the rule by hand and restart WirePlumber on the host, as the manual's
+[garbled microphone section](manual.md#garbled-mic) shows.
 
 USB controls require the host udev rule. Run outside the sandbox, then
 reconnect the interface:
@@ -148,9 +172,10 @@ sudo udevadm control --reload-rules
 ```
 
 The optional [Pro UCM profile](../packaging/ucm/README.md) remains a manual
-host step. Flatpak cannot raise the host pipewire-pulse open-file limit or
-grant unlimited memory locking. Large layouts and bridged Windows plugins
-remain better suited to distro packages. Removing the app leaves manually
+host step. Flatpak cannot raise the host PipeWire and pipewire-pulse open-file limits or
+grant unlimited memory locking. Large layouts remain better suited to
+distro packages, and Windows plugins need one, since the Flatpak has
+neither OpenXLR's Windows plugin host nor Wine. Removing the app leaves manually
 installed host files in place. Remove only the exact files you installed,
 after checking they have not been modified.
 
@@ -174,7 +199,7 @@ installation starts with the monitor not routed, so pick an output first.
 
 LV2 uses Flathub LinuxAudio plugin extensions at
 `/app/extensions/Plugins/lv2`. The catalogue and both hosts share this path.
-Host plugin folders and yabridge are not exposed. Native editors need X11
+Host plugin folders, yabridge and OpenXLR's Windows plugin host are not available. Native editors need X11
 or XWayland. The native helper retains CLAP and VST3 support for compatible
 bundles imported into the app's private storage, provided their external
 dependencies are available in the sandbox.
@@ -183,5 +208,7 @@ Flatpak mappings. They never replace bundles in the host's folders.
 
 Desktop-specific helper features, such as Plasma's shared maximum-volume
 preference, require helpers not included in the Freedesktop runtime. The
-normal mixer volume controls still work. The installation doctor does not
+normal mixer volume controls still work. Focused application routing is
+not available in the Flatpak, since the sandbox cannot ask the compositor
+which window has focus. The installation doctor does not
 yet inventory the manual Flatpak host setup; use the exact paths above.

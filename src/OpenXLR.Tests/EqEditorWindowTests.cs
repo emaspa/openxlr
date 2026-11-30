@@ -34,7 +34,9 @@ namespace OpenXLR.Tests;
 /// pointer sends setEqBand with snapped values at most every 20 ms and the
 /// editor then shows what the daemon reports; the wheel, the keyboard, a
 /// double click and the type menu each send their one change; the switch and
-/// the comparison send setEqEnabled; paste and reset send setEq; the footer's
+/// the comparison send setEqEnabled; paste and reset send setEq, a profile
+/// loads with loadEqProfile, and saving, renaming and deleting a saved one send
+/// their own command, the built-in profiles listed first; the footer's
 /// switch between the unit and software sends setEqProcessing; and nothing
 /// else goes out. A state without an EQ draws no button. Run on its own,
 /// with OPENXLR_TEST_EQ=1 under xvfb-run, so the window layout run keeps
@@ -44,13 +46,20 @@ namespace OpenXLR.Tests;
 public sealed class EqEditorWindowTests
 {
     private static readonly string[] EqCommands = ["setEq", "setEqEnabled", "setEqBand", "setEqProcessing"];
+    private static readonly string[] ProfileCommands = ["saveEqProfile", "renameEqProfile", "deleteEqProfile", "loadEqProfile", "listEqProfiles"];
+    private static readonly System.Text.Json.JsonSerializerOptions Web = new(System.Text.Json.JsonSerializerDefaults.Web);
 
     /// <summary>A Wave XLR Pro with XLR 1 and XLR 2, each with an EQ the daemon's own model keeps.</summary>
     private sealed class EqDaemon
     {
         private readonly object _gate = new();
-        public readonly Dictionary<string, DaemonEq> Eqs = new() { ["xlr1"] = DaemonEq.Default, ["xlr2"] = DaemonEq.Default };
+        /// <summary>Every EQ by what the editor names it: the microphones, and each mix as <c>mix:</c> and its id.</summary>
+        public readonly Dictionary<string, DaemonEq> Eqs = new()
+        {
+            ["xlr1"] = DaemonEq.Default, ["xlr2"] = DaemonEq.Default, ["mix:monitor"] = DaemonEq.Default, ["mix:stream"] = DaemonEq.Default,
+        };
         public bool WithEq = true;
+        public bool VariableBands;
         /// <summary>XLR 1's unit: null for none, <c>unit</c> when its DSP can run the EQ, <c>old</c> when it cannot.</summary>
         public string? Device;
         /// <summary>XLR 2's unit: null for none, <c>pro</c> for the Wave XLR Pro's second input on 1.0.14, <c>proOld</c> on 1.0.13.</summary>
@@ -76,13 +85,17 @@ public sealed class EqEditorWindowTests
                     : """{"id":"xlr2","name":"XLR 2","hardware":true,"present":true,"levels":{"monitor":1},"binding":{"kind":"source","source":"longmic","pair":0,"monoChannel":0},"bindingConnected":true}""");
                 string limits = """
                     ,"eqLimits":{"bands":4,"types":["lowCut","lowShelf","peak","notch","highShelf","highCut"],
-                      "frequency":{"min":20,"max":20000,"step":1},"gain":{"min":-12,"max":12,"step":0.25},
-                      "q":{"min":0.1,"max":10,"log10Step":0.016}}
+                      "frequency":{"min":20,"max":20000,"step":1},"gain":{"min":-20,"max":20,"step":0.25},
+                      "gainDb":{"min":-20,"max":20,"step":0.25},"q":{"min":0.1,"max":10,"log10Step":0.016}}
                     """;
                 JsonNode state = JsonNode.Parse(ProState(channels, mixerExtra: WithEq ? limits : "", withMix: true))!;
                 if (Xlr2Source is not null)
                     state["devices"]!.AsArray().Add(new JsonObject { ["name"] = "longmic", ["description"] = Xlr2Source, ["kind"] = 1, ["channels"] = 1 });
                 state["mixer"]!["mixes"]!.AsArray().Add(JsonNode.Parse("""{"id":"stream","name":"Stream","kind":"virtualMic"}"""));
+                // Each mix's output EQ, which always runs on this computer.
+                foreach (JsonNode? mix in state["mixer"]!["mixes"]!.AsArray())
+                    if (WithEq && Eqs.TryGetValue("mix:" + mix!["id"]!.GetValue<string>(), out DaemonEq? mixEq))
+                        mix["eq"] = Json(mixEq, null, "software", Reason);
                 foreach (JsonNode? channel in state["mixer"]!["channels"]!.AsArray())
                 {
                     channel!["volume"] = 0.8;
@@ -97,6 +110,15 @@ public sealed class EqEditorWindowTests
                         channel["eq"]!.AsObject().Remove("device");
                     }
                 }
+                if (VariableBands && WithEq)
+                {
+                    state["mixer"]!["eqLimits"]!["minBands"] = 1;
+                    state["mixer"]!["eqLimits"]!["maxBands"] = 16;
+                }
+                // The daemon's EQ profiles, from its own store.
+                OpenXLR.Core.Mixing.EqProfilesState profiles = OpenXLR.Core.Mixing.EqProfileStore.State();
+                state["eqProfiles"] = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(profiles.Profiles, Web));
+                state["eqProfileProblem"] = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(profiles.Problem, Web));
                 state["type"] = "state";
                 state["daemonVersion"] = AppVersion.Current;
                 return state;
@@ -105,12 +127,12 @@ public sealed class EqEditorWindowTests
 
         private static JsonNode Json(DaemonEq eq, string? device, string processing, string reason) => new JsonObject
         {
-            ["enabled"] = eq.Enabled,
+            ["enabled"] = eq.Enabled, ["gainDb"] = eq.GainDb,
             ["bands"] = new JsonArray([.. eq.Bands.Select(b => (JsonNode)new JsonObject
             {
                 ["enabled"] = b.Enabled, ["type"] = b.Type, ["frequency"] = b.Frequency, ["gain"] = b.Gain, ["q"] = b.Q,
             })]),
-            ["backend"] = device is "unit" or "pro" && processing == "device" ? "device" : eq.Enabled ? "software" : null,
+            ["backend"] = device is "unit" or "pro" && processing == "device" && eq.Bands.Count <= 4 && eq.GainDb == 0 ? "device" : eq.Enabled ? "software" : null,
             ["available"] = true,
             ["error"] = null,
             ["processing"] = processing,
@@ -129,12 +151,13 @@ public sealed class EqEditorWindowTests
             },
         };
 
-        /// <summary>Take a command as the daemon does: checked, snapped, kept.</summary>
-        public void Handle(JsonNode cmd)
+        /// <summary>Take a command as the daemon does: checked, snapped, kept. Null, or why it was refused.</summary>
+        public string? Handle(JsonNode cmd)
         {
             string name = cmd["cmd"]!.GetValue<string>();
-            if (!EqCommands.Contains(name)) return;
-            string channel = cmd["channel"]!.GetValue<string>();
+            if (ProfileCommands.Contains(name)) return HandleProfile(name, cmd);
+            if (!EqCommands.Contains(name)) return null;
+            string channel = Target(cmd);
             lock (_gate)
             {
                 DaemonEq eq = Eqs[channel];
@@ -162,6 +185,52 @@ public sealed class EqEditorWindowTests
                         break;
                 }
             }
+            return null;
+        }
+
+        /// <summary>What an EQ command names: exactly one of a microphone's <c>channel</c> and a <c>mix</c>, never both.</summary>
+        private static string Target(JsonNode cmd)
+        {
+            string? channel = cmd["channel"]?.GetValue<string>(), mix = cmd["mix"]?.GetValue<string>();
+            Assert.True(channel is null != mix is null, "an EQ command names a channel or a mix: " + cmd.ToJsonString());
+            return channel ?? "mix:" + mix;
+        }
+
+        /// <summary>The EQ profile commands, on the daemon's own store; a load becomes the setEq it is.</summary>
+        private string? HandleProfile(string name, JsonNode cmd)
+        {
+            try
+            {
+                switch (name)
+                {
+                    case "saveEqProfile":
+                        var bands = DaemonEq.Read(System.Text.Json.JsonDocument.Parse(
+                            new JsonObject { ["enabled"] = true, ["bands"] = cmd["bands"]!.DeepClone() }.ToJsonString()).RootElement, out string? error)
+                            ?? throw new InvalidOperationException(error);
+                        OpenXLR.Core.Mixing.EqProfileStore.Save(cmd["name"]!.GetValue<string>(), bands.Bands, cmd["replace"]?.GetValue<bool>() == true, cmd["gainDb"]!.GetValue<double>());
+                        return null;
+                    case "renameEqProfile":
+                        OpenXLR.Core.Mixing.EqProfileStore.Rename(cmd["name"]!.GetValue<string>(), cmd["newName"]!.GetValue<string>());
+                        return null;
+                    case "deleteEqProfile":
+                        OpenXLR.Core.Mixing.EqProfileStore.Delete(cmd["name"]!.GetValue<string>());
+                        return null;
+                    case "listEqProfiles":
+                        OpenXLR.Core.Mixing.EqProfileStore.State(reread: true);
+                        return null;
+                    default:
+                        var load = new OpenXLR.Daemon.Command
+                        {
+                            Cmd = name, Channel = cmd["channel"]?.GetValue<string>(), Mix = cmd["mix"]?.GetValue<string>(),
+                            Profile = cmd["profile"]!.GetValue<string>(),
+                        };
+                        OpenXLR.Daemon.Command setEq = OpenXLR.Daemon.MixerService.ProfileEq(load, OpenXLR.Core.Mixing.EqLimits.Instance, out string? refused)
+                            ?? throw new InvalidDataException(refused);
+                        lock (_gate) Eqs[Target(cmd)] = DaemonEq.Read(setEq.Eq, out _)!;
+                        return null;
+                }
+            }
+            catch (Exception ex) when (OpenXLR.Core.Mixing.EqProfileStore.IsFailure(ex)) { return $"{name}: {ex.Message}"; }
         }
     }
 
@@ -246,18 +315,24 @@ public sealed class EqEditorWindowTests
             {
                 JsonNode cmd = await SocketTestServer.Receive(socket, stop);
                 string name = cmd["cmd"]?.GetValue<string>() ?? "";
-                if (name == "auth") continue;
                 // The window reads the plugin catalogue for the mixes' chains; an empty one.
                 if (name == "listPlugins")
                 {
                     await Send(new { type = "plugins", plugins = Array.Empty<object>() });
                     continue;
                 }
+                // An editor coming forward asks for the profiles read again; a read, not a change.
+                if (name == "listEqProfiles")
+                {
+                    daemon.Handle(cmd);
+                    await Send(daemon.State());
+                    continue;
+                }
                 daemon.Commands.Enqueue((clock.ElapsedMilliseconds, cmd));
-                daemon.Handle(cmd);
+                string? refused = daemon.Handle(cmd);
                 await Send(daemon.State());
                 if (cmd["requestId"] is { } requestId)
-                    await Send(new { type = "commandResult", requestId = requestId.GetValue<string>(), error = (string?)null });
+                    await Send(new { type = "commandResult", requestId = requestId.GetValue<string>(), error = refused });
             }
         });
 
@@ -325,26 +400,39 @@ public sealed class EqEditorWindowTests
             await Controls(editor, daemon, eq1, window);
             EqWindow second = await CopyAndReset(editor, daemon, eq1, eq2, window);
             editors.Add(second);
+            await Profiles(editor, second, daemon, eq1, eq2);
             await Tooltips(editor);
             await Skins(window, editor, main);
+            // Both EQs can now move to the unit for the hardware picker checks.
+            foreach (MicEqViewModel eq in new[] { eq1, eq2 })
+                if (eq.GainDb != 0) { eq.GainDbValue = 0; await Sent(daemon, 1); }
             await Hardware(window, editor, daemon, eq1);
             await ProHardware(window, second, daemon, eq2);
             await LongSource(window, daemon, main);
+            await VariableBandEditor(editor, daemon, eq1);
+            editors.Add(await MixEqEditor(window, daemon, main));
             Assert.DoesNotContain(daemon.Commands, c => !EqCommands.Contains(c.Command["cmd"]!.GetValue<string>()));
 
             // A state without the EQ, from an older daemon: no button anywhere, and the editors go.
+            eq1.Enabled = true;
+            await Until(() => daemon.Eqs["xlr1"].Enabled);
+            eq1.Comparing = true;
+            await Until(() => !daemon.Eqs["xlr1"].Enabled);
+            daemon.Commands.Clear();
             daemon.WithEq = false;
             daemon.Pushes.Release();
-            await Until(() => main.Channels.All(c => !c.HasEq));
+            await Until(() => main.Channels.All(c => !c.HasEq) && main.Mixes.All(m => !m.HasEq));
             Pump(50);
             Assert.False(editor.IsVisible);
             Assert.False(second.IsVisible);
+            // Retiring the EQ must not restore comparison into a replacement with this id.
+            Assert.Empty(daemon.Commands);
             foreach (string name in new[] { "Xlr1Eq", "Xlr2Eq" })
                 Assert.False(window.FindControl<Button>(name)!.IsEffectivelyVisible);
             Assert.False(window.FindControl<WrapPanel>("SoftwareControls")!.IsEffectivelyVisible);
             SkinLayoutWindowTests.Wear("broadcast");
             Layout(window, 1040, 1100);
-            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b => b.Name == "MatrixEq" && b.IsEffectivelyVisible);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b => b.Name is "MatrixEq" or "MatrixMixEq" && b.IsEffectivelyVisible);
             Assert.All(window.MixMatrix!.Rows, r => Assert.False(r.ShowsEq));
             SkinLayoutWindowTests.CheckMatrixCells(window, window.MixMatrix!, "broadcast without an EQ");
         }
@@ -359,6 +447,93 @@ public sealed class EqEditorWindowTests
     }
 
     private static string Sizing(bool touch) => touch ? "touch" : "standard";
+
+    /// <summary>
+    /// A mix's EQ: the button over each mix's plugin chain in the matrix
+    /// head, as the signal meets them, inside the head at every width; the same editor, named for the
+    /// mix, with no unit and no choice of where; its commands name the mix
+    /// and no channel; and its profile list holds every built-in profile, the
+    /// voice curves and the listening curves alike.
+    /// </summary>
+    private static async Task<EqWindow> MixEqEditor(MainWindow window, EqDaemon daemon, MainViewModel main)
+    {
+        MixViewModel stream = main.Mixes.Single(m => m.Id == "stream");
+        MicEqViewModel eq = stream.Eq!;
+        Assert.True(eq.IsMix);
+        Assert.Equal("mix:stream", eq.Channel);
+        foreach (string skin in new[] { "broadcast", "wave" })
+        {
+            SkinLayoutWindowTests.Wear(skin);
+            foreach (double width in new[] { 1040d, 2400 })
+            {
+                Layout(window, width, 1100);
+                string where = $"{skin} at {width}";
+                Button[] buttons = [.. window.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "MatrixMixEq" && b.IsEffectivelyVisible)];
+                Assert.Equal(main.Mixes.Count(m => m.HasEq && m.DisplayVisible && m.Visible), buttons.Length);
+                foreach (Button button in buttons)
+                {
+                    Border head = button.GetVisualAncestors().OfType<Border>().First(b => b.Name == "MatrixColumn");
+                    AssertInside(button, head);
+                    // Over the chain, as the signal meets them.
+                    Button chain = head.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("matrixEffects"));
+                    AssertNoOverlap([button, chain]);
+                    Assert.True(button.TranslatePoint(new Point(0, button.Bounds.Height), head)!.Value.Y
+                        <= chain.TranslatePoint(default, head)!.Value.Y + 0.5, where);
+                    Assert.Equal(Localizer.Text("Eq"), button.Content);
+                    Assert.DoesNotContain("fxOn", button.Classes);
+                    Assert.Equal(Localizer.Text("EqButtonTipMix"), ToolTip.GetTip(button));
+                }
+                SkinLayoutWindowTests.CheckMatrixCells(window, window.MixMatrix!, "mix EQ " + where);
+            }
+        }
+        Layout(window, 1040, 1100);
+        Button open = window.GetVisualDescendants().OfType<Button>()
+            .Single(b => b.Name == "MatrixMixEq" && b.DataContext is OpenXLR.UI.Layout.MatrixColumnViewModel { Mix.Id: "stream" });
+        Assert.Equal(Localizer.Format("EqButtonNameOff", "Stream"), AutomationProperties.GetName(open));
+        Click(open);
+        EqWindow editor = await Editor(window, eq);
+        Assert.Equal(Localizer.Format("EqWindowTitle", "Stream"), editor.Title);
+        Assert.False(editor.FindControl<WrapPanel>("EqProcessing")!.IsVisible);
+        Assert.False(editor.FindControl<Border>("EqHardwareBadge")!.IsVisible);
+        Assert.True(editor.FindControl<Border>("EqSoftwareBadge")!.IsEffectivelyVisible);
+        ComboBox list = editor.FindControl<ComboBox>("EqProfileList")!;
+        string[] listed = [.. list.Items.OfType<EqProfile>().Select(p => p.Id)];
+        Assert.Equal(EqPresets.All.Select(p => p.Id), listed.Where(id => id.StartsWith("builtin:", StringComparison.Ordinal)));
+
+        daemon.Commands.Clear();
+        eq.Enabled = true;
+        JsonNode on = Assert.Single(await Sent(daemon, 1));
+        Assert.Equal("setEqEnabled", on["cmd"]!.GetValue<string>());
+        Assert.Equal("stream", on["mix"]!.GetValue<string>());
+        Assert.Null(on["channel"]);
+        await Until(() => daemon.Eqs["mix:stream"].Enabled && eq.IsLit);
+        Assert.Contains("fxOn", open.Classes);
+        Assert.Equal(Localizer.Text("EqStatusSoftwareMix"), eq.Status);
+        eq.Bands[1].SetGain(-3);
+        JsonNode band = Assert.Single(await Sent(daemon, 1));
+        Assert.Equal("stream", band["mix"]!.GetValue<string>());
+        Assert.Equal(2, band["band"]!.GetValue<int>());
+        await Until(() => daemon.Eqs["mix:stream"].Bands[1].Gain == -3);
+        // A listening curve, two bands, loads on the mix as one loadEqProfile
+        // that names it, from a daemon whose EQ takes 1 to 16 bands.
+        bool variable = daemon.VariableBands;
+        daemon.VariableBands = true;
+        daemon.Pushes.Release();
+        await Until(() => eq.VariableBands);
+        daemon.Commands.Clear();
+        list.SelectedItem = list.Items.OfType<EqProfile>().Single(p => p.Id == "builtin:footsteps");
+        JsonNode load = Assert.Single(await Sent(daemon, 1));
+        Assert.Equal("loadEqProfile", load["cmd"]!.GetValue<string>());
+        Assert.Equal("stream", load["mix"]!.GetValue<string>());
+        await Until(() => daemon.Eqs["mix:stream"].Bands.Count == 2 && eq.Bands.Count == 2);
+        // The other mix's EQ was not touched.
+        Assert.Equal(DaemonEq.Default.Bands, daemon.Eqs["mix:monitor"].Bands);
+        daemon.VariableBands = variable;
+        daemon.Pushes.Release();
+        await Until(() => eq.VariableBands == variable);
+        daemon.Commands.Clear();
+        return editor;
+    }
 
     /// <summary>
     /// XLR 2 bound to a source with a long description: the chip trims its
@@ -461,6 +636,7 @@ public sealed class EqEditorWindowTests
         {
             Layout(editor, width, width < 1000 ? 620 : 760);
             Assert.True(badge.IsEffectivelyVisible, $"the badge is hidden at {width}");
+            Assert.False(editor.FindControl<Border>("EqSoftwareBadge")!.IsVisible);
             AssertInside(badge, editor);
             foreach (Control action in editor.FindControl<WrapPanel>("EqActions")!.Children) AssertNoOverlap([badge, action]);
             Assert.False(note.IsVisible);
@@ -526,7 +702,8 @@ public sealed class EqEditorWindowTests
         Assert.True(onUnit.IsChecked);
         Assert.True(badge.IsVisible);
 
-        // Older firmware: the switch stays on the choice, and the note under it says why the unit does not run it.
+        // Older firmware: the switch lights where the EQ runs, the unit's side cannot be pressed, and the
+        // note under it says why the unit does not run it.
         daemon.Device = "old";
         daemon.Pushes.Release();
         await Until(() => !eq.OnDevice && eq.HasDeviceNote);
@@ -534,7 +711,10 @@ public sealed class EqEditorWindowTests
         Assert.False(badge.IsVisible);
         Assert.True(note.IsEffectivelyVisible);
         Assert.True(choice.IsEffectivelyVisible);
-        Assert.True(onUnit.IsChecked);
+        Assert.False(onUnit.IsChecked);
+        Assert.True(inSoftware.IsChecked);
+        Assert.False(onUnit.IsEnabled);
+        Assert.Equal(note.Text, ToolTip.GetTip(onUnit));
         Assert.Equal(Localizer.Format("EqDeviceFirmwareOld", "Wave XLR Dock MK.2", "1.0.0", "1.0.15"), note.Text);
         Layout(editor, 820, 600);
         Capture(editor, "eq-editor-older-firmware");
@@ -596,9 +776,11 @@ public sealed class EqEditorWindowTests
         Pump(30);
         Layout(editor, 1040, 760);
         Assert.True(badge.IsEffectivelyVisible);
+        Assert.False(editor.FindControl<Border>("EqSoftwareBadge")!.IsVisible);
         Assert.True(choice.IsEffectivelyVisible);
         Assert.True(onUnit.IsChecked);
         Assert.False(note.IsVisible);
+        await OpensWithEveryBand(eq, window);
         Assert.Equal(Localizer.Format("EqHardwareBadgeTip", "Wave XLR Pro"), ToolTip.GetTip(badge));
         Assert.Equal(Localizer.Format("EqButtonTipDevice", "Wave XLR Pro"), ToolTip.GetTip(window.FindControl<Button>("Xlr2Eq")!));
         Assert.Equal(Localizer.Format("EqProcessingDeviceTip", "Wave XLR Pro"), ToolTip.GetTip(onUnit));
@@ -636,7 +818,7 @@ public sealed class EqEditorWindowTests
     {
         WrapPanel choice = editor.FindControl<WrapPanel>("EqProcessing")!;
         TextBlock note = editor.FindControl<TextBlock>("EqDeviceNote")!, status = editor.FindControl<TextBlock>("EqStatus")!;
-        StackPanel bands = editor.FindControl<StackPanel>("EqBands")!;
+        ScrollViewer bands = editor.FindControl<ScrollViewer>("EqBandScroll")!;
         foreach (bool touch in new[] { false, true })
         {
             SkinService.ApplyControlSizing(touch);
@@ -667,6 +849,40 @@ public sealed class EqEditorWindowTests
         SkinService.ApplyControlSizing(false);
     }
 
+    /// <summary>
+    /// A new editor opens tall enough to show every band without a scroll bar,
+    /// with the profile row and the choice of where the EQ runs above and below them.
+    /// </summary>
+    private static async Task OpensWithEveryBand(MicEqViewModel eq, Window owner)
+    {
+        foreach (string skin in new[] { SkinPackage.DefaultId, "broadcast" })
+        {
+            SkinLayoutWindowTests.Wear(skin);
+            await OpensWithEveryBand(eq, owner, skin);
+        }
+        SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+    }
+
+    private static async Task OpensWithEveryBand(MicEqViewModel eq, Window owner, string skin)
+    {
+        var fresh = new EqWindow { DataContext = eq };
+        try
+        {
+            fresh.Show(owner);
+            ScrollViewer bands = fresh.FindControl<ScrollViewer>("EqBandScroll")!;
+            DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+            while (!(bands.Viewport.Height > 0 && bands.Extent.Height <= bands.Viewport.Height + 0.5) && DateTime.UtcNow < deadline)
+            {
+                Pump(30);
+                await Task.Yield();
+            }
+            Assert.True(bands.Viewport.Height > 0 && bands.Extent.Height <= bands.Viewport.Height + 0.5,
+                $"{skin}: the bands need {bands.Extent.Height:0.#} and get {bands.Viewport.Height:0.#} in an editor {fresh.Bounds.Height:0.#} tall");
+            AssertInside(fresh.FindControl<StackPanel>("EqFooter")!, fresh);
+        }
+        finally { fresh.Close(); }
+    }
+
     /// <summary>The editor at its opening size in Standard and Touch sizing.</summary>
     private static void CaptureBothSizings(EqWindow editor, string name)
     {
@@ -695,6 +911,90 @@ public sealed class EqEditorWindowTests
     }
 
     /// <summary>The editor fits at every width: its actions, the graph, the handles and every band's fields.</summary>
+    private static async Task VariableBandEditor(EqWindow editor, EqDaemon daemon, MicEqViewModel eq)
+    {
+        daemon.Legacy = false; daemon.VariableBands = true;
+        daemon.Device = "unit"; daemon.Processing["xlr1"] = "device";
+        daemon.Pushes.Release();
+        await Until(() => eq.VariableBands);
+        // Four bands with Add band above them and Remove beside each, on the unit:
+        // the editor opens with every row showing.
+        Assert.Equal(4, eq.Bands.Count);
+        await OpensWithEveryBand(eq, editor.Owner as Window ?? editor);
+        while (eq.CanAddBand) Click(editor.FindControl<Button>("EqAddBand")!);
+        await Until(() => daemon.State()["mixer"]!["channels"]![0]!["eq"]!["bands"]!.AsArray().Count == 16 && !eq.OnDevice);
+        SkinService.ApplyControlSizing(true);
+        Layout(editor, 640, 600);
+        Assert.Equal(16, editor.Graph.Handles.Count);
+        Assert.False(editor.FindControl<Button>("EqAddBand")!.IsEnabled);
+        Assert.True(editor.FindControl<ScrollViewer>("EqBandScroll")!.Extent.Height > editor.FindControl<ScrollViewer>("EqBandScroll")!.Viewport.Height);
+        Grid row = editor.GetVisualDescendants().OfType<Grid>().Single(g => g.Name == "EqBandRow" && g.DataContext == eq.Bands[15]);
+        row.BringIntoView(); Pump(40);
+        AssertInside(row, editor);
+        AssertNoOverlap(row.Children.ToArray());
+        row.Children.OfType<NumericUpDown>().Single(n => n.Name == "EqBandGain").Value = 6;
+        await Until(() => daemon.State()["mixer"]!["channels"]![0]!["eq"]!["bands"]![15]!["gain"]!.GetValue<double>() == 6);
+        Capture(editor, "eq-variable-sixteen-touch-640");
+        CheckVariableLanguages(eq);
+        Button remove = editor.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "EqRemoveBand" && b.DataContext == eq.Bands[1]);
+        Click(remove);
+        Assert.Equal(15, eq.Bands.Count);
+        await Until(() => daemon.Commands.LastOrDefault().Command?["eq"]?["bands"] is JsonArray bands && bands.Count == 15);
+        int sent = daemon.Commands.Count;
+        Click(remove);
+        Assert.Equal(sent, daemon.Commands.Count);
+        eq.Reset();
+        await Until(() => eq.Bands.Count == 4 && eq.OnDevice);
+        Assert.Equal(4, editor.Graph.Handles.Count);
+        daemon.VariableBands = false;
+        SkinService.ApplyControlSizing(false);
+    }
+
+    private static void CheckVariableLanguages(MicEqViewModel eq)
+    {
+        string? language = UiSettings.Load().Language;
+        try
+        {
+            foreach (string choice in new[] { "en", "de", "es" })
+            {
+                Assert.Null((UiSettings.Load() with { Language = choice }).Save());
+                Localizer.Initialize();
+                var window = new EqWindow { DataContext = eq };
+                try
+                {
+                    window.Show();
+                    foreach (double height in new[] { 480d, 600 })
+                    {
+                        Layout(window, 640, height);
+                        foreach (int band in new[] { 0, 15 })
+                        {
+                            Grid row = window.GetVisualDescendants().OfType<Grid>().Single(g => g.Name == "EqBandRow" && g.DataContext == eq.Bands[band]);
+                            row.BringIntoView(); Pump(40);
+                            AssertInside(row, window);
+                            AssertNoOverlap(row.Children.Where(c => c.IsVisible).ToArray());
+                            foreach (NumericUpDown number in row.Children.OfType<NumericUpDown>())
+                            {
+                                TextBox box = number.GetVisualDescendants().OfType<TextBox>().Single();
+                                var widest = new TextBlock { Text = "+12.00", FontSize = box.FontSize, FontFamily = box.FontFamily };
+                                widest.Measure(Size.Infinity);
+                                Assert.True(box.Bounds.Width - box.Padding.Left - box.Padding.Right >= widest.DesiredSize.Width,
+                                    $"{number.Name} clips its value in {choice} at 640x{height}");
+                            }
+                        }
+                        AssertInside(window.FindControl<StackPanel>("EqFooter")!, window);
+                        Capture(window, $"eq-variable-{choice}-640-{height}");
+                    }
+                }
+                finally { window.Close(); }
+            }
+        }
+        finally
+        {
+            Assert.Null((UiSettings.Load() with { Language = language }).Save());
+            Localizer.Initialize();
+        }
+    }
+
     private static void CheckEditor(EqWindow editor, MicEqViewModel eq)
     {
         foreach (bool touch in new[] { false, true })
@@ -733,6 +1033,14 @@ public sealed class EqEditorWindowTests
                             $"{number.Name} leaves {box.Bounds.Width:0.#} for its value, {where}");
                     }
                 }
+                // The whole EQ's gain is drawn whole too: "+20.00" at the most.
+                NumericUpDown overall = editor.FindControl<NumericUpDown>("EqGlobalGain")!;
+                AssertInside(overall, editor);
+                TextBox overallBox = overall.GetVisualDescendants().OfType<TextBox>().Single();
+                var overallWidest = new TextBlock { Text = "+20.00", FontSize = overallBox.FontSize, FontFamily = overallBox.FontFamily };
+                overallWidest.Measure(Size.Infinity);
+                Assert.True(overallBox.Bounds.Width - overallBox.Padding.Left - overallBox.Padding.Right >= overallWidest.DesiredSize.Width,
+                    $"EqGlobalGain leaves {overallBox.Bounds.Width:0.#} for its value, {where}");
                 AssertInside(editor.FindControl<TextBlock>("EqStatus")!, editor);
                 Capture(editor, $"eq-editor-{Sizing(touch)}-{width}");
             }
@@ -943,7 +1251,10 @@ public sealed class EqEditorWindowTests
         Assert.Equal(Math.Round((decimal)eq.Bands[1].Q, 2), qField.Value);
         // A gain typed past the range is held to it.
         BandField<NumericUpDown>(editor, 2, "EqBandGain").Value = 30m;
-        AssertBand((await Sent(daemon, 1))[0], 2, "gain", 12);
+        AssertBand((await Sent(daemon, 1))[0], 2, "gain", 20);
+        // Back within the 12 dB the fake dock is written, so it can take the EQ later.
+        BandField<NumericUpDown>(editor, 2, "EqBandGain").Value = 6m;
+        AssertBand((await Sent(daemon, 1))[0], 2, "gain", 6);
 
         ToggleButton on = editor.FindControl<ToggleButton>("EqSwitch")!, compare = editor.FindControl<ToggleButton>("EqCompare")!;
         Assert.False(compare.IsEnabled);
@@ -980,6 +1291,12 @@ public sealed class EqEditorWindowTests
     /// </summary>
     private static async Task<EqWindow> CopyAndReset(EqWindow editor, EqDaemon daemon, MicEqViewModel eq1, MicEqViewModel eq2, MainWindow window)
     {
+        var gain = editor.FindControl<NumericUpDown>("EqGlobalGain")!;
+        Assert.True(gain.IsEffectivelyVisible);
+        gain.Value = -4.25m;
+        JsonNode edit = (await Sent(daemon, 1))[0];
+        Assert.Equal("setEq", edit["cmd"]!.GetValue<string>());
+        Assert.Equal(-4.25, edit["eq"]!["gainDb"]!.GetValue<double>());
         Button paste = editor.FindControl<Button>("EqPaste")!;
         Assert.False(paste.IsEnabled);
         Click(editor.FindControl<Button>("EqCopy")!);
@@ -994,6 +1311,7 @@ public sealed class EqEditorWindowTests
         Assert.Equal("xlr2", sent["channel"]!.GetValue<string>());
         await Until(() => daemon.Eqs["xlr2"] == daemon.Eqs["xlr1"]);
         Assert.Equal(eq1.Current, eq2.Current);
+        Assert.Equal(-4.25m, second.FindControl<NumericUpDown>("EqGlobalGain")!.Value);
         Capture(second, "eq-editor-pasted");
 
         Click(second.FindControl<Button>("EqReset")!);
@@ -1014,6 +1332,298 @@ public sealed class EqEditorWindowTests
         Assert.True((await Sent(daemon, 1))[0]["value"]!.GetValue<bool>());
         Click(window.FindControl<Button>("Xlr2Eq")!);
         return await Editor(window, eq2);
+    }
+
+    /// <summary>
+    /// EQ profiles through the editors' own list, buttons and dialogs, against
+    /// the daemon's store: the built-in profiles come first in both editors,
+    /// named in the UI's language and marked as built in; picking one in XLR
+    /// 2's list sends one loadEqProfile, and it cannot be renamed or deleted.
+    /// Save on XLR 1 asks for a name and sends saveEqProfile, XLR 1's list
+    /// shows it and XLR 2's lists it at once, choosing nothing and sending
+    /// nothing; picking it there sends one loadEqProfile and XLR 2 takes XLR
+    /// 1's bands with the EQ on. An edit clears the choice, Save then offers the
+    /// picked name, and picking the profile again loads it again. Saving under
+    /// a name in use asks before replacing it; Rename and Delete ask and act on
+    /// the chosen profile in both editors. A file the daemon cannot read whole
+    /// shows its line under the row, wrapped inside the editor, and nothing is
+    /// sent. The row fits from 640 to 2400 pixels in both sizings and at 640
+    /// in every language.
+    /// </summary>
+    private static async Task Profiles(EqWindow first, EqWindow second, EqDaemon daemon, MicEqViewModel eq1, MicEqViewModel eq2)
+    {
+        string path = OpenXLR.Core.Mixing.EqProfileStore.FilePath;
+        if (File.Exists(path)) File.Delete(path);
+        foreach (EqWindow editor in new[] { first, second }) editor.Profiles!.Reread();
+        await Until(() => first.Profiles!.Profiles.Count == EqPresets.All.Count && second.Profiles!.Profiles.Count == EqPresets.All.Count);
+        CheckProfileRow(first, "profiles");
+        ComboBox list1 = first.FindControl<ComboBox>("EqProfileList")!, list2 = second.FindControl<ComboBox>("EqProfileList")!;
+        Assert.Equal(Localizer.Text("EqProfileChoose"), list1.PlaceholderText);
+        Assert.Equal(Localizer.Text("EqProfileListName"), AutomationProperties.GetName(list1));
+        Assert.Equal(Localizer.Text("EqProfileListTip"), ToolTip.GetTip(list1));
+        // No Load button: the list loads.
+        Assert.Null(first.FindControl<Button>("EqProfileLoad"));
+        Assert.Equal(["EqProfileLabel", "EqProfileList", "EqProfileSave", "EqProfileRename", "EqProfileDelete"],
+            first.FindControl<WrapPanel>("EqProfileActions")!.Children.Select(c => c.Name));
+        // Neither EQ holds a listed profile.
+        Assert.Null(list1.SelectedItem);
+        Assert.Null(list2.SelectedItem);
+        foreach (string name in new[] { "EqProfileRename", "EqProfileDelete" })
+            Assert.False(first.FindControl<Button>(name)!.IsEnabled, name);
+        Assert.True(first.FindControl<Button>("EqProfileSave")!.IsEnabled);
+        Assert.Equal(Localizer.Text("Save"), first.FindControl<Button>("EqProfileSave")!.Content);
+
+        // The built-in profiles: Mic setup's presets, first, in the UI's language and marked as built in.
+        Assert.Equal(EqPresets.All.Select(p => p.Id), first.Profiles!.Profiles.Select(p => p.Id));
+        Assert.Equal(EqPresets.All.Select(p => Localizer.Format("EqProfileBuiltInName", MicSetupPreset.NameOf(p.Key)!)),
+            list1.Items.Cast<EqProfile>().Select(p => p.ToString()));
+        // Picking one in the list is the load: one loadEqProfile, and nothing more as the state comes back.
+        daemon.Commands.Clear();
+        list2.SelectedItem = second.Profiles!.Profiles[2];
+        JsonNode sent = (await Sent(daemon, 1))[0];
+        Assert.Equal("loadEqProfile", sent["cmd"]!.GetValue<string>());
+        Assert.Equal("xlr2", sent["channel"]!.GetValue<string>());
+        Assert.Equal("builtin:broadcast", sent["profile"]!.GetValue<string>());
+        await Until(() => daemon.Eqs["xlr2"].Equals(OpenXLR.Core.Mixing.EqPresets.Broadcast.Eq));
+        await Until(() => MicSetupPresets.Broadcast.Holds(eq2.Current, eq2.Limits));
+        Pump(100);
+        Assert.Empty(daemon.Commands);
+        Assert.Same(second.Profiles!.Profiles[2], list2.SelectedItem);
+        Assert.Contains(Localizer.Format("EqProfileBuiltInName", MicSetupPresets.Broadcast.Name),
+            list2.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text));
+        Assert.False(second.FindControl<Button>("EqProfileRename")!.IsEnabled);
+        Assert.False(second.FindControl<Button>("EqProfileDelete")!.IsEnabled);
+        Assert.Null(second.Profiles!.Error);
+        Capture(second, "eq-editor-profile-builtin");
+
+        // Save on XLR 1: the dialog asks for a name and the daemon keeps the bands as shown.
+        Click(first.FindControl<Button>("EqProfileSave")!);
+        Window dialog = await Dialog(first);
+        Assert.Equal(Localizer.Text("EqProfileSaveTitle"), dialog.Title);
+        TextBox input = dialog.GetVisualDescendants().OfType<TextBox>().Single();
+        Assert.Equal("", input.Text);
+        Assert.Equal(EqProfileLibrary.MaximumNameLength, input.MaxLength);
+        Capture(dialog, "eq-profile-save-dialog");
+        input.Text = "Podcast";
+        Button ok = dialog.GetVisualDescendants().OfType<Button>().Single(b => b.IsDefault);
+        Assert.Equal(Localizer.Text("Save"), ok.Content);
+        Click(ok);
+        // One command: the refresh it brings to both lists loads nothing.
+        sent = (await Sent(daemon, 1))[0];
+        Assert.Equal("saveEqProfile", sent["cmd"]!.GetValue<string>());
+        Assert.Equal("Podcast", sent["name"]!.GetValue<string>());
+        Assert.False(sent["replace"]!.GetValue<bool>());
+        await Until(() => first.Profiles!.Profiles.Count == EqPresets.All.Count + 1 && first.Profiles.Selected is { Builtin: false });
+        EqProfile saved = first.Profiles!.Profiles[EqPresets.All.Count];
+        Assert.Equal("Podcast", saved.Name);
+        Assert.Equal("saved:Podcast", saved.Id);
+        Assert.Equal(eq1.Current.Bands, saved.Bands);
+        Assert.Equal(-4.25, saved.GainDb);
+        Assert.Same(saved, list1.SelectedItem);
+        Assert.True(first.FindControl<Button>("EqProfileRename")!.IsEnabled);
+        // XLR 2's editor lists it and keeps the profile its EQ holds.
+        Assert.Equal(EqPresets.All.Count + 1, second.Profiles!.Profiles.Count);
+        Assert.Equal("builtin:broadcast", ((EqProfile)list2.SelectedItem!).Id);
+        Pump(60);
+        Assert.Empty(daemon.Commands);
+
+        // Pick it on XLR 2: one loadEqProfile, and XLR 2 takes XLR 1's bands with the EQ on.
+        list2.SelectedItem = second.Profiles!.Profiles[EqPresets.All.Count];
+        sent = (await Sent(daemon, 1))[0];
+        Assert.Equal("loadEqProfile", sent["cmd"]!.GetValue<string>());
+        Assert.Equal("xlr2", sent["channel"]!.GetValue<string>());
+        Assert.Equal("saved:Podcast", sent["profile"]!.GetValue<string>());
+        await Until(() => daemon.Eqs["xlr2"].Bands.SequenceEqual(daemon.Eqs["xlr1"].Bands) && daemon.Eqs["xlr2"].Enabled);
+        await Until(() => eq1.Current.Bands.SequenceEqual(eq2.Current.Bands));
+        Assert.True(eq2.Enabled);
+        Pump(60);
+        Assert.Empty(daemon.Commands);
+        Assert.Equal("saved:Podcast", ((EqProfile)list2.SelectedItem!).Id);
+        Assert.True(second.FindControl<Button>("EqProfileRename")!.IsEnabled);
+        Assert.Equal(saved.GainDb, eq2.GainDb);
+        Assert.Equal(saved.GainDb, daemon.Eqs["xlr2"].GainDb);
+        Capture(second, "eq-editor-profile-loaded");
+
+        // An edit on XLR 2 clears its choice; Save offers the picked name, and picking it again loads it again.
+        decimal gain = (decimal)eq2.Bands[1].Gain;
+        BandField<NumericUpDown>(second, 2, "EqBandGain").Value = gain > 0 ? gain - 1 : gain + 1;
+        Assert.Equal("setEqBand", (await Sent(daemon, 1))[0]["cmd"]!.GetValue<string>());
+        await Until(() => list2.SelectedItem is null);
+        Assert.False(second.FindControl<Button>("EqProfileRename")!.IsEnabled);
+        Assert.Equal(Localizer.Text("EqProfileChoose"), list2.PlaceholderText);
+        Click(second.FindControl<Button>("EqProfileSave")!);
+        dialog = await Dialog(second);
+        Assert.Equal("Podcast", dialog.GetVisualDescendants().OfType<TextBox>().Single().Text);
+        Click(dialog.GetVisualDescendants().OfType<Button>().Single(b => b.IsCancel));
+        await Until(() => !dialog.IsVisible);
+        list2.SelectedItem = second.Profiles!.Profiles[EqPresets.All.Count];
+        sent = (await Sent(daemon, 1))[0];
+        Assert.Equal("loadEqProfile", sent["cmd"]!.GetValue<string>());
+        Assert.Equal("saved:Podcast", sent["profile"]!.GetValue<string>());
+        await Until(() => eq1.Current.Bands.SequenceEqual(eq2.Current.Bands) && daemon.Eqs["xlr2"].Bands.SequenceEqual(daemon.Eqs["xlr1"].Bands));
+        Pump(60);
+        Assert.Empty(daemon.Commands);
+        Assert.Equal("saved:Podcast", ((EqProfile)list2.SelectedItem!).Id);
+
+        // Saving under the chosen name asks before replacing it.
+        Click(first.FindControl<Button>("EqProfileSave")!);
+        dialog = await Dialog(first);
+        Assert.Equal("Podcast", dialog.GetVisualDescendants().OfType<TextBox>().Single().Text);
+        Click(dialog.GetVisualDescendants().OfType<Button>().Single(b => b.IsDefault));
+        await Until(() => first.OwnedWindows.Any(w => w.IsVisible && w.Classes.Contains("dialog") && w != dialog));
+        Window replace = await Dialog(first);
+        Assert.Equal(Localizer.Text("EqProfileReplaceTitle"), replace.Title);
+        Button yes = replace.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("danger"));
+        Assert.Equal(Localizer.Text("EqProfileReplace"), yes.Content);
+        Click(yes);
+        await Until(() => !replace.IsVisible);
+        sent = (await Sent(daemon, 1))[0];
+        Assert.Equal("saveEqProfile", sent["cmd"]!.GetValue<string>());
+        Assert.True(sent["replace"]!.GetValue<bool>());
+        Assert.Single(OpenXLR.Core.Mixing.EqProfileStore.Read().Profiles);
+        Assert.Null(first.Profiles!.Error);
+
+        // Rename on XLR 2: the dialog starts from the name, and both editors follow without loading anything.
+        Click(second.FindControl<Button>("EqProfileRename")!);
+        dialog = await Dialog(second);
+        Assert.Equal(Localizer.Format("EqProfileRenameTitle", "Podcast"), dialog.Title);
+        input = dialog.GetVisualDescendants().OfType<TextBox>().Single();
+        Assert.Equal("Podcast", input.Text);
+        input.Text = "Voice";
+        Click(dialog.GetVisualDescendants().OfType<Button>().Single(b => b.IsDefault));
+        await Until(() => first.Profiles!.Profiles.LastOrDefault()?.Name == "Voice" && list1.SelectedItem is EqProfile { Name: "Voice" });
+        Assert.Equal("Voice", ((EqProfile)list2.SelectedItem!).Name);
+        Assert.Equal("Voice", ((EqProfile)list1.SelectedItem!).Name);
+        Assert.Equal("renameEqProfile", (await Sent(daemon, 1))[0]["cmd"]!.GetValue<string>());
+
+        // Delete asks first.
+        Click(second.FindControl<Button>("EqProfileDelete")!);
+        Window confirm = await Dialog(second);
+        Assert.Equal(Localizer.Text("EqProfileDeleteTitle"), confirm.Title);
+        Click(confirm.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("danger")));
+        await Until(() => first.Profiles!.Profiles.Count == EqPresets.All.Count && second.Profiles!.Profiles.Count == EqPresets.All.Count);
+        Assert.Null(list1.SelectedItem);
+        Assert.Null(list2.SelectedItem);
+        Assert.False(second.FindControl<Button>("EqProfileDelete")!.IsEnabled);
+        Assert.Empty(OpenXLR.Core.Mixing.EqProfileStore.Read().Profiles);
+        Assert.Equal("deleteEqProfile", (await Sent(daemon, 1))[0]["cmd"]!.GetValue<string>());
+
+        // A file the daemon cannot read whole: one line under the row, wrapped inside the editor,
+        // nothing sent and the file kept. The daemon reads it again when an editor asks, as it comes forward.
+        string damaged = "{\"version\":1,\"profiles\":[{\"name\":\"Broken\"}]}";
+        File.WriteAllText(path, damaged);
+        first.Profiles!.Reread();
+        TextBlock error = first.FindControl<TextBlock>("EqProfileError")!;
+        await Until(() => error.IsVisible);
+        Assert.Equal(Localizer.Format("EqProfileFileUnreadable", 1, path), error.Text);
+        Assert.Contains("warn", error.Classes);
+        CheckProfileRow(first, "a damaged file");
+        Layout(first, 820, 600);
+        Capture(first, "eq-editor-profile-error");
+        Assert.False(await first.Profiles!.Save("New", false));
+        Assert.Equal(damaged, File.ReadAllText(path));
+
+        // A profile with six bands on this four-band EQ: picking it is refused, said why, nothing sent,
+        // and the line stays when the editor comes forward again.
+        string band = "{\"enabled\":true,\"type\":\"peak\",\"frequency\":1000,\"gain\":0,\"q\":1}";
+        File.WriteAllText(path, "{\"version\":1,\"profiles\":[{\"name\":\"Six\",\"bands\":[" + string.Join(",", Enumerable.Repeat(band, 6)) + "]}]}");
+        first.Profiles!.Reread();
+        await Until(() => !error.IsVisible && first.Profiles!.Profiles.Count == EqPresets.All.Count + 1);
+        list1.SelectedItem = first.Profiles!.Profiles[EqPresets.All.Count];
+        Pump(20);
+        string refused = Localizer.Format("EqProfileBandCount", "Six", 6, 4, 4);
+        Assert.Equal(refused, error.Text);
+        second.Activate();
+        Pump(60);
+        first.Activate();
+        Pump(60);
+        Assert.Equal(refused, error.Text);
+        Assert.True(error.IsVisible);
+        Assert.Empty(daemon.Commands);
+
+        File.Delete(path);
+        first.Profiles!.Reread();
+        await Until(() => !error.IsVisible && first.Profiles!.Profiles.Count == EqPresets.All.Count);
+        Assert.Null(list1.SelectedItem);
+        Assert.Empty(daemon.Commands);
+
+        CheckProfileLanguages(eq1);
+    }
+
+    /// <summary>The profile row from 640 to 2400 pixels in both sizings: inside the editor, its parts apart, above the graph.</summary>
+    private static void CheckProfileRow(EqWindow editor, string state)
+    {
+        WrapPanel actions = editor.FindControl<WrapPanel>("EqProfileActions")!;
+        TextBlock error = editor.FindControl<TextBlock>("EqProfileError")!;
+        foreach (bool touch in new[] { false, true })
+        {
+            SkinService.ApplyControlSizing(touch);
+            foreach (double width in new[] { 640d, 1040, 2400 })
+            {
+                Layout(editor, width, width < 1000 ? 620 : 760);
+                string where = $"profile row with {state}, {Sizing(touch)} at {width}";
+                foreach (Control part in actions.Children) AssertInside(part, editor);
+                AssertNoOverlap([.. actions.Children]);
+                if (error.IsVisible)
+                {
+                    AssertInside(error, editor);
+                    Assert.DoesNotContain(error.TextLayout.TextLines, l => l.HasCollapsed);
+                }
+                foreach (Control action in editor.FindControl<WrapPanel>("EqActions")!.Children)
+                    AssertNoOverlap([.. actions.Children, action]);
+                double bottom = editor.FindControl<StackPanel>("EqProfileRow")!.TranslatePoint(
+                    new Point(0, editor.FindControl<StackPanel>("EqProfileRow")!.Bounds.Height), editor)!.Value.Y;
+                Assert.True(editor.Graph.TranslatePoint(default, editor)!.Value.Y >= bottom - 0.5, $"the graph starts above the profile row, {where}");
+                Assert.True(editor.Graph.Plot.Height > 120, $"the graph's plot is {editor.Graph.Plot.Height} tall, {where}");
+                if (width == 640) Capture(editor, $"eq-profile-row-{state.Replace(' ', '-')}-{Sizing(touch)}-640");
+            }
+        }
+        SkinService.ApplyControlSizing(false);
+        Layout(editor, 820, 600);
+    }
+
+    /// <summary>The profile row's label, list and buttons fit a 640 pixel editor in every language, in both sizings.</summary>
+    private static void CheckProfileLanguages(MicEqViewModel eq)
+    {
+        string? language = UiSettings.Load().Language;
+        try
+        {
+            foreach (string choice in new[] { "en", "de", "es", "fr", "it", "tl", "ceb", "sr-Cyrl" })
+            {
+                Assert.Null((UiSettings.Load() with { Language = choice }).Save());
+                Localizer.Initialize();
+                var window = new EqWindow { DataContext = eq };
+                try
+                {
+                    window.Show();
+                    foreach (bool touch in new[] { false, true })
+                    {
+                        SkinService.ApplyControlSizing(touch);
+                        Layout(window, 640, 480);
+                        WrapPanel actions = window.FindControl<WrapPanel>("EqProfileActions")!;
+                        foreach (Control part in actions.Children) AssertInside(part, window);
+                        AssertNoOverlap([.. actions.Children]);
+                        foreach (Button button in actions.Children.OfType<Button>())
+                        {
+                            TextBlock text = button.GetVisualDescendants().OfType<TextBlock>().Single();
+                            Assert.DoesNotContain(text.TextLayout.TextLines, l => l.HasCollapsed);
+                        }
+                        Assert.True(window.Graph.Plot.Height > 80, $"the graph's plot is {window.Graph.Plot.Height} tall in {choice}, {Sizing(touch)} at 640x480");
+                        Capture(window, $"eq-profile-row-{choice}-{Sizing(touch)}-640");
+                    }
+                }
+                finally
+                {
+                    window.Close();
+                    SkinService.ApplyControlSizing(false);
+                }
+            }
+        }
+        finally
+        {
+            Assert.Null((UiSettings.Load() with { Language = language }).Save());
+            Localizer.Initialize();
+        }
     }
 
     /// <summary>The confirmation the window opened, once it is shown.</summary>

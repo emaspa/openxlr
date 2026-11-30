@@ -2,6 +2,7 @@
 // A module that can stop inside each scanner phase. Exiting without cleanup
 // leaves stderr exactly as a crashed plugin would, so the test can check
 // the last marker without relying on a timeout or a desktop session.
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -49,13 +50,33 @@ class Plugin final : public IComponent, public IAudioProcessor, public IEditCont
   tresult PLUGIN_API setState(IBStream *) override { return kResultOk; }
   tresult PLUGIN_API getState(IBStream *) override { return kNotImplemented; }
   tresult PLUGIN_API setComponentState(IBStream *) override { return kResultOk; }
-  int32 PLUGIN_API getParameterCount() override { phase("parameters"); return 32; }
+  // 32 ordinary parameters, the plugin's own bypass, which is not listed, a
+  // NaN maximum and an infinite default, which are not listed either, and a
+  // title with a lone surrogate, which has no UTF-8 form. The second one's
+  // title and units fill their arrays with no terminator, as the SDK's own
+  // copy leaves them; the fields after them hold text of their own.
+  int32 PLUGIN_API getParameterCount() override { phase("parameters"); return 36; }
   tresult PLUGIN_API getParameterInfo(int32 i, ParameterInfo &info) override {
-    info = {}; info.id = i; return kResultOk;
+    info = {}; info.id = i;
+    if (i == 1) {
+      for (auto &c : info.title) c = u'T';
+      for (auto &c : info.shortTitle) c = u'S';
+      for (auto &c : info.units) c = u'U';
+      info.stepCount = 'X';
+    }
+    if (i == 32) info.flags = ParameterInfo::kIsBypass;
+    if (i == 34) info.defaultNormalizedValue = 0.5;
+    if (i == 35) {
+      static const char16_t title[] = u"Bad \xD800 surrogate";
+      memcpy(info.title, title, sizeof(title));
+    }
+    return kResultOk;
   }
   tresult PLUGIN_API getParamStringByValue(ParamID, ParamValue, String128) override { return kNotImplemented; }
   tresult PLUGIN_API getParamValueByString(ParamID, TChar *, ParamValue &) override { return kNotImplemented; }
-  ParamValue PLUGIN_API normalizedParamToPlain(ParamID, ParamValue v) override { return v; }
+  ParamValue PLUGIN_API normalizedParamToPlain(ParamID id, ParamValue v) override {
+    return id == 33 && v == 1 ? NAN : id == 34 && v == 0.5 ? INFINITY : v;
+  }
   ParamValue PLUGIN_API plainParamToNormalized(ParamID, ParamValue v) override { return v; }
   ParamValue PLUGIN_API getParamNormalized(ParamID) override { return 0; }
   tresult PLUGIN_API setParamNormalized(ParamID, ParamValue) override { return kResultOk; }
@@ -74,9 +95,15 @@ class Plugin final : public IComponent, public IAudioProcessor, public IEditCont
 };
 
 static Plugin plugin;
-class Factory final : public IPluginFactory {
+// The class's name, vendor and sub-categories fill their arrays with no
+// terminator. In PClassInfo2 the version follows the vendor, and the vendor
+// follows the sub-categories.
+class Factory final : public IPluginFactory2 {
  public:
-  tresult PLUGIN_API queryInterface(const TUID, void **obj) override { *obj = nullptr; return kNoInterface; }
+  tresult PLUGIN_API queryInterface(const TUID iid, void **obj) override {
+    *obj = !memcmp(iid, IPluginFactory2_iid, 16) ? static_cast<IPluginFactory2 *>(this) : nullptr;
+    return *obj ? kResultOk : kNoInterface;
+  }
   uint32 PLUGIN_API addRef() override { return 1; }
   uint32 PLUGIN_API release() override { return 1; }
   tresult PLUGIN_API getFactoryInfo(PFactoryInfo *) override { return kNotImplemented; }
@@ -84,7 +111,14 @@ class Factory final : public IPluginFactory {
   tresult PLUGIN_API getClassInfo(int32 i, PClassInfo *info) override {
     phase("descriptor");
     *info = {}; memcpy(info->cid, &i, sizeof(i));
-    strcpy(info->category, kVstAudioEffectClass); strcpy(info->name, "Scan fixture");
+    strcpy(info->category, kVstAudioEffectClass); memset(info->name, 'N', sizeof(info->name));
+    return kResultOk;
+  }
+  tresult PLUGIN_API getClassInfo2(int32 i, PClassInfo2 *info) override {
+    *info = {}; memcpy(info->cid, &i, sizeof(i));
+    strcpy(info->category, kVstAudioEffectClass); memset(info->name, 'N', sizeof(info->name));
+    memset(info->subCategories, 'D', sizeof(info->subCategories)); memcpy(info->subCategories, "Fx|", 3);
+    memset(info->vendor, 'V', sizeof(info->vendor)); strcpy(info->version, "1.0");
     return kResultOk;
   }
   tresult PLUGIN_API createInstance(FIDString, FIDString, void **obj) override {
@@ -103,9 +137,16 @@ static bool port_info(const clap_plugin_t *, uint32_t, bool, clap_audio_port_inf
   *info = {}; info->flags = CLAP_AUDIO_PORT_IS_MAIN; info->channel_count = 2; return true;
 }
 static const clap_plugin_audio_ports_t ports = {port_count, port_info};
-static uint32_t param_count(const clap_plugin_t *) { phase("parameters"); return 32; }
+// The same parameters as the VST3 class, the bad name being a byte that is
+// not UTF-8.
+static uint32_t param_count(const clap_plugin_t *) { phase("parameters"); return 36; }
 static bool param_info(const clap_plugin_t *, uint32_t i, clap_param_info_t *info) {
-  *info = {}; info->id = i; info->max_value = 1; return true;
+  *info = {}; info->id = i; info->max_value = 1;
+  if (i == 32) info->flags = CLAP_PARAM_IS_BYPASS | CLAP_PARAM_IS_STEPPED;
+  if (i == 33) info->max_value = NAN;
+  if (i == 34) info->default_value = INFINITY;
+  if (i == 35) strcpy(info->name, "Bad \xff byte");
+  return true;
 }
 static const clap_plugin_params_t params = {param_count, param_info, nullptr, nullptr, nullptr, nullptr};
 static const void *extension(const clap_plugin_t *, const char *id) {

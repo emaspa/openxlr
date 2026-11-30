@@ -7,9 +7,12 @@ open `main`, so they can describe changes newer than the installed release.
 ## Using OpenXLR
 
 - [Project README](../README.md): supported devices, packages and quick start.
-- [Manual](manual.md): mixer tasks, application routing, plugins, profiles,
-  Flow, Stream Deck, troubleshooting, local files, the terminal mixer and
-  the Omarchy bar.
+- [Getting started](getting-started.md): the first microphone, listening
+  output and routed app after installing, then a separate mix for a call
+  or stream.
+- [Manual](manual.md): mixer tasks, application routing, plugins, the
+  soundboard, profiles, Flow, Stream Deck, troubleshooting, local files,
+  the terminal mixer and the Omarchy bar.
 - [Features](features.md): supported behaviour by area.
 - [Skins](skins.md): the UI's appearance values, where skins live and
   the rules one is read under, with a [JSON schema](skin.schema.json) and an
@@ -23,13 +26,20 @@ open `main`, so they can describe changes newer than the installed release.
   the Arch package recipe and its limits.
 - [Multiple Wave interfaces](wave-interfaces.md): driving up to four more
   units beside the primary, their controls and capture channels.
+- [Browser tab routing](browser-routing.md): the Chromium companion, its
+  native host and per-tab channels, with its
+  [privacy policy](browser-privacy.md).
+- [GNOME focused routing](gnome-focus.md): the optional OpenXLR Focus
+  extension for GNOME Shell on Wayland.
 - [Installation receipts and doctor](installation.md): owned files, build
   identity and repair commands.
+- [Release assets](releases.md): what each release carries, which
+  workflow built it, and how to check a download.
 - [Flatpak](flatpak.md): the experimental Flatpak mode, its startup, logs
   and host setup.
 - [Source installation](install-from-source.md): prerequisites, native build,
   service setup, updates, uninstall and environment variables.
-- [Windows bridge](../packaging/yabridge/README.md): companion availability,
+- [Optional yabridge companion](../packaging/yabridge/README.md): availability,
   private wrappers, package builds and rollback.
 - [Experimental UCM profile](../packaging/ucm/README.md): optional Pro channel
   split outside the submixer.
@@ -38,7 +48,8 @@ open `main`, so they can describe changes newer than the installed release.
 
 ## Developing and integrating
 
-- [Contributing](../CONTRIBUTING.md) and [agent instructions](../AGENTS.md).
+- [Contributing](../CONTRIBUTING.md), [agent instructions](../AGENTS.md)
+  and the [security policy](../SECURITY.md).
 - [Roadmap](roadmap.md): implemented work and remaining priorities.
 - [Architecture](architecture.md) and [source orientation](../src/README.md).
 - [WebSocket API and state](api.md), [HTTP API](http-api.md),

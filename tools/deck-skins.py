@@ -11,7 +11,7 @@ OUTPUT = ROOT / 'plugin/com.emaspa.openxlr.sdPlugin/skin-palettes.json'
 TOKENS = ('Ox.Card.Background', 'Ox.Text.Primary', 'Ox.Text.Muted',
           'Ox.Led.On', 'Ox.Led.Off', 'Ox.Led.Alert', 'Ox.Meter.Track',
           'Ox.Meter.Fill', 'Ox.Meter.Warning', 'Ox.Meter.Hot',
-          'Ox.Meter.WarningLevel', 'Ox.Meter.HotLevel')
+          'Ox.Meter.WarningLevel', 'Ox.Meter.HotLevel', 'Ox.Text.Ghost')
 
 
 def generate():
@@ -36,6 +36,10 @@ def generate():
             # A Deck image uses a representative colour for a surface.
             if isinstance(value, dict) and value.get('type') in ('linear', 'radial'):
                 value = value['stops'][0]['color']
+            # A skin image stays in the UI; the key takes the colour the skin
+            # gives for it, or keeps the default colour.
+            elif isinstance(value, dict) and value.get('type') == 'image':
+                value = value.get('color')
             if value is not None:
                 values[token] = value
         palettes[skin['id']] = values

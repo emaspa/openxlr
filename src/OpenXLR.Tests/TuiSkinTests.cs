@@ -1,4 +1,6 @@
 using OpenXLR.Tui;
+using App = OpenXLR.Tui.App;
+using TuiProgram = OpenXLR.Tui.Program;
 
 namespace OpenXLR.Tests;
 
@@ -52,6 +54,48 @@ public sealed class TuiSkinTests : IDisposable
         Assert.Equal("Future", theme.Name);
         Assert.Equal(Theme.Material.Card, theme.Card);
         Assert.False(theme.ConsoleFaders);
+    }
+
+    [Fact]
+    public void ASkinChangedOnDiskIsReadAgainOnTheNextFrameAndReturnsWithItsFolder()
+    {
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", Path.Combine(_root, "home"));
+        Environment.SetEnvironmentVariable("XDG_DATA_DIRS", Path.Combine(_root, "system"));
+        Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", Path.Combine(_root, "config"));
+        Assert.True(UiSettingsFile.WriteSkin("noctalia"));
+
+        // Chosen but not there yet: Material, with the choice kept.
+        App app = TuiProgram.CreateApp(new DaemonLink(), null);
+        Assert.Equal("default", app.Theme.Id);
+        Assert.Equal("noctalia", app.WantedSkin);
+        var screen = new Screen(100, 30);
+
+        string folder = Skin("home", "noctalia", Doc("\"Ox.Window.Background\":\"#101010\""));
+        // Nothing is read until the watch says so.
+        app.Draw(screen);
+        Assert.Equal("default", app.Theme.Id);
+        app.NoteSkinFilesChanged();
+        app.Draw(screen);
+        Assert.Equal("noctalia", app.Theme.Id);
+        Assert.Equal(Rgb.Parse("#101010"), app.Theme.Window);
+
+        File.WriteAllText(Path.Combine(folder, "skin.json"), Doc("\"Ox.Window.Background\":\"#202020\""));
+        app.NoteSkinFilesChanged();
+        app.Draw(screen);
+        Assert.Equal(Rgb.Parse("#202020"), app.Theme.Window);
+
+        // A launch override is read again and stays an override.
+        App forced = TuiProgram.CreateApp(new DaemonLink(), "noctalia");
+        File.WriteAllText(Path.Combine(folder, "skin.json"), Doc("\"Ox.Window.Background\":\"#303030\""));
+        forced.NoteSkinFilesChanged();
+        forced.Draw(screen);
+        Assert.Equal(Rgb.Parse("#303030"), forced.Theme.Window);
+
+        // A skin picked in Options that cannot be read is still the one followed.
+        app.UseTheme(Theme.Material, "noctalia");
+        Assert.Equal("noctalia", app.WantedSkin);
+        app.UseTheme(Theme.Material);
+        Assert.Equal("default", app.WantedSkin);
     }
 
     [Fact]
@@ -303,6 +347,59 @@ public sealed class TuiSkinTests : IDisposable
         // The appearances the application ships with are there without a file.
         Assert.Contains(skins, skin => skin.Id == "opendeck" && skin.Name == "Deck");
     }
+
+    /// <summary>
+    /// A skin.json that is a pipe, or a link to a device that never ends, is
+    /// skipped as an oversized one is, without waiting on the open or reading
+    /// without end, and the good skins beside it are still listed.
+    /// </summary>
+    [Fact]
+    public async Task ASkinDocumentThatIsNotARegularFileIsSkipped()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        Skin("home", "mine", Doc("", "Mine"));
+        string pipe = Path.Combine(Skin("home", "piped", "{}"), "skin.json");
+        string device = Path.Combine(Skin("home", "endless", "{}"), "skin.json");
+        SpecialFile.Make(pipe, "pipe");
+        SpecialFile.Make(device, "device");
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", Path.Combine(_root, "home"));
+        Environment.SetEnvironmentVariable("XDG_DATA_DIRS", Path.Combine(_root, "empty"));
+
+        IReadOnlyList<Tui.SkinEntry> skins = await SpecialFile.Promptly(pipe, "pipe", SkinCatalog.Scan);
+
+        Assert.Contains(skins, skin => skin.Id == "mine" && skin.Name == "Mine");
+        Assert.DoesNotContain(skins, skin => skin.Id == "piped");
+        Assert.DoesNotContain(skins, skin => skin.Id == "endless");
+    }
+
+    /// <summary>
+    /// The catalogue keeps a reader, so a document replaced by a pipe or a
+    /// device after the scan reads as nothing, promptly and within the limit.
+    /// </summary>
+    [Theory]
+    [InlineData("pipe")]
+    [InlineData("device")]
+    public async Task ACataloguedDocumentReplacedByASpecialFileReadsAsNothing(string kind)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string folder = Skin("home", "changing", Doc("", "Changing"));
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", Path.Combine(_root, "home"));
+        Environment.SetEnvironmentVariable("XDG_DATA_DIRS", Path.Combine(_root, "empty"));
+        Tui.SkinEntry entry = Assert.Single(SkinCatalog.Scan(), skin => skin.Id == "changing");
+        string file = Path.Combine(folder, "skin.json");
+        SpecialFile.Make(file, kind);
+
+        (string? text, long allocated) = await SpecialFile.Promptly(file, kind, () =>
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            string? read = entry.Read();
+            return (read, GC.GetAllocatedBytesForCurrentThread() - before);
+        });
+
+        Assert.Null(text);
+        Assert.True(allocated < 1024 * 1024, $"{allocated} bytes allocated");
+    }
+
 
     [Fact]
     public void YourOwnCopyShadowsTheSystemOne()

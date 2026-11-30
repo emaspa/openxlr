@@ -119,6 +119,9 @@
   "siteChanged": {
     "message": "El sitio web de esta pestaña cambió. Vuelve a abrir el selector de canal antes de asignarla."
   },
+  "siteChangedReopen": {
+    "message": "El sitio web de esta pestaña cambió. Vuelve a abrir OpenXLR en la pestaña."
+  },
   "channelUnavailable": {
     "message": "Este canal de OpenXLR no está disponible."
   },
@@ -166,5 +169,17 @@
   },
   "outputGone": {
     "message": "La salida de OpenXLR seleccionada desapareció. La pestaña vuelve a reproducirse con normalidad."
+  },
+  "popupActiveRoutes": {
+    "message": "Rutas activas"
+  },
+  "popupStopAll": {
+    "message": "Detener todas las rutas"
+  },
+  "popupShowRoute": {
+    "message": "Mostrar pestaña $1"
+  },
+  "popupStopRoute": {
+    "message": "Detener la ruta de $1"
   }
 }

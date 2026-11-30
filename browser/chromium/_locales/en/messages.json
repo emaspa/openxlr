@@ -119,6 +119,9 @@
   "siteChanged": {
     "message": "This tab's website changed. Reopen the channel picker before assigning it."
   },
+  "siteChangedReopen": {
+    "message": "This tab's website changed. Open OpenXLR on the tab again."
+  },
   "channelUnavailable": {
     "message": "This OpenXLR channel is unavailable."
   },
@@ -166,5 +169,17 @@
   },
   "outputGone": {
     "message": "The selected OpenXLR output disappeared. Normal tab playback has resumed."
+  },
+  "popupActiveRoutes": {
+    "message": "Active routes"
+  },
+  "popupStopAll": {
+    "message": "Stop all routing"
+  },
+  "popupShowRoute": {
+    "message": "Show tab $1"
+  },
+  "popupStopRoute": {
+    "message": "Stop routing for $1"
   }
 }

@@ -5,6 +5,17 @@ namespace OpenXLR.Tests;
 [Collection("xdg-config")]
 public sealed class DiagnosticsTests
 {
+    [Theory]
+    [InlineData("AAY3H5481241GS", true)]
+    [InlineData("DB5814F6C3FEEF641F", true)]
+    [InlineData("0000:0e:00.0", false)]   // a root hub: its controller's PCI address
+    [InlineData("0000:7A:00.3", false)]
+    [InlineData("0000:0e:00.0x", true)]
+    [InlineData("abc", false)]            // too short to mask safely
+    [InlineData(null, false)]
+    public void UsbSerialsAreMaskedButControllerAddressesStay(string? serial, bool masked)
+        => Assert.Equal(masked, Diagnostics.IsDeviceSerial(serial));
+
     [Fact]
     public async Task ArchiveIsNamedByTimestampAndPrivate()
     {
@@ -112,7 +123,6 @@ public sealed class DiagnosticsTests
             {
                 var command = await SocketTestServer.Receive(socket, stop);
                 string cmd = command["cmd"]!.GetValue<string>();
-                if (cmd == "auth") continue;
                 Assert.DoesNotContain(cmd, new[] { "rescanPlugins", "syncWindowsPlugins", "setInserts" });
                 object reply = cmd switch
                 {
@@ -224,7 +234,6 @@ public sealed class DiagnosticsTests
                 {
                     var command = await SocketTestServer.Receive(socket, stop);
                     string cmd = command["cmd"]!.GetValue<string>();
-                    if (cmd == "auth") continue;
                     Assert.DoesNotContain(cmd, new[] { "rescanPlugins", "syncWindowsPlugins", "setInserts" });
                     object reply = cmd == "getPluginDiagnostics"
                         ? new
@@ -403,7 +412,8 @@ public sealed class DiagnosticsTests
         const string plain = """{"type":"state","mixer":{"browserTabs":[]}}""";
         Assert.Equal(plain, Diagnostics.StateForArchive(plain));
         Assert.Equal("not json", Diagnostics.StateForArchive("not json"));
-        Assert.StartsWith("no state received", Diagnostics.StateForArchive(null), StringComparison.Ordinal);
+        using var report = System.Text.Json.JsonDocument.Parse(Diagnostics.StateForArchive(null));
+        Assert.Equal("No daemon state was received.", report.RootElement.GetProperty("unavailable").GetString());
     }
 
     [Fact]
@@ -455,9 +465,10 @@ public sealed class DiagnosticsTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TheLoginNameAndHostNamesAppearNowhereInTheArchive(bool commandWarning)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task TheLoginNameAndHostNamesAppearNowhereInTheArchive(bool commandWarning, bool runtimeSupported)
     {
         if (!OperatingSystem.IsLinux()) return;
         // Neither is this machine's: the fake helpers below print them, the
@@ -472,16 +483,36 @@ public sealed class DiagnosticsTests
         string output = Directory.CreateDirectory(Path.Combine(root, "output")).FullName;
         string? path = Environment.GetEnvironmentVariable("PATH");
         string? configHome = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        string? dataDirs = Environment.GetEnvironmentVariable("XDG_DATA_DIRS");
         try
         {
             ExecutableScript.Write(Path.Combine(bin, "uname"), $"echo 'Linux {machine} 6.18.0 #1 SMP x86_64 GNU/Linux'\n");
-            ExecutableScript.Write(Path.Combine(bin, "lsusb"), "echo 'Bus 001 Device 002: ID 0fd9:0070 Elgato Systems GmbH Wave:3'\n");
+            ExecutableScript.Write(Path.Combine(bin, "lsusb"), $$"""
+                case "$*" in
+                  '') echo 'Bus 001 Device 002: ID 0fd9:0070 Elgato Systems GmbH Wave:3' ;;
+                  -t)
+                    printf '%s\n' '/:  Bus 001.Port 001: Dev 001, Class=root_hub, Driver=xhci_hcd/8p, 480M' \
+                      '    |__ Port 005: Dev 002, If 0, Class=Audio, Driver=snd-usb-audio, 12M'
+                    {{(commandWarning ? $"echo 'tree warning for {login}@{machine}: access incomplete' >&2\nexit 7" : "")}}
+                    ;;
+                  *) echo 'unexpected USB request' >&2; exit 91 ;;
+                esac
+                """);
+            ExecutableScript.Write(Path.Combine(bin, "lspci"), """
+                if [ "$*" = '-nnk -d ::0c03' ]; then
+                  printf '%s\n' '77:00.0 USB controller [0c03]: ASMedia Technology Inc. ASM4242 USB 3.2 xHCI Controller [1b21:2426] (rev 01)' \
+                    '	Kernel driver in use: xhci_hcd'
+                else echo 'unexpected PCI request' >&2; exit 92
+                fi
+                """);
             ExecutableScript.Write(Path.Combine(bin, "pactl"), $$"""
-                if [ "$1" = info ]; then
+                if [ "$1" = --version ]; then
+                  printf '%s\n' 'pactl fixture 17.0'
+                elif [ "$1" = info ]; then
                   printf '%s\n' 'Server String: /run/user/1000/pulse/native' 'User Name: {{login}}' \
                     'Host Name: {{otherHost}}' 'Server Name: PulseAudio (on PipeWire 1.6.9)' 'Default Sink: OpenXLR_mix_monitor'
                 elif [ "$1" = --format=json ]; then
-                  {{(commandWarning ? "if [ \"$3\" = source-outputs ]; then printf '%s\\n' '{\"note\":\"/home/" + login + "/audio\"'; exit 7; fi" : "")}}
+                  {{(commandWarning ? "if [ \"$3\" = source-outputs ]; then printf '%s\\n' '{\"note\":\"/home/" + login + "/private malformed value\"'; exit 7; fi" : "")}}
                   printf '%s\n' '[{"index":47,"sample_specification":"float32le 2ch 48000Hz","buffer_latency_usec":1024,"properties":{"application.process.user":"{{login}}","application.process.host":"{{otherHost}}","application.process.id":123456} }]'
                 else
                   printf '%s\n' '1	OpenXLR_mix_monitor	PipeWire	float32le 2ch 48000Hz	RUNNING'
@@ -496,53 +527,96 @@ public sealed class DiagnosticsTests
             string warning = commandWarning ? $"printf '%s\\n' 'warning for {login}@{machine}: optional metadata unavailable' >&2\n" : "";
             ExecutableScript.Write(Path.Combine(bin, "pw-dump"), warning + $$"""
                 cat <<'JSON'
-                [{"id":0,"type":"PipeWire:Interface:Core","info":{"user-name":"{{login}}","host-name":"{{otherHost}}","name":"pipewire-0",
+                [{"id":0,"type":"PipeWire:Interface:Core","info":{"version":"1.6.9","user-name":"{{login}}","host-name":"{{otherHost}}","name":"pipewire-0",
                   "props":{"core.name":"pipewire-{{login}}-1655","default.clock.max-quantum":2048} } },
                  {"id":32,"type":"PipeWire:Interface:Client","info":{"props":{"application.process.user":"{{login}}",
                   "application.process.host":"{{otherHost}}","core.name":"pipewire-{{login}}-1585","application.name":"WirePlumber"} } },
                  {"id":60,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"OpenXLR_mix_monitor",
-                  "media.name":"/run/media/{{login}}/Samples/take.wav","clock.max-quantum":8192} } }]
+                  "media.name":"/run/media/{{login}}/Samples/take.wav","clock.max-quantum":8192} } },
+                 {"id":61,"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"media.class":"Stream/Output/Audio",
+                  "application.name":"Player","application.process.binary":"/home/{{login}}/player","media.name":"private fixture title",
+                  "application.process.args":"private fixture arguments","application.process.id":"private\"id"},
+                  "params":{"Tag":[{"info":{"title":"private fixture tag"},"info":{"title":"second tag"} }]} } },
+                 {"id":63,"type":"PipeWire:Interface:Link","info":{"output-node-id":61,"input-node-id":60} }]
                 JSON
                 {{(commandWarning ? "printf '%s\\n' '[{\"id\":62,\"type\":\"PipeWire:Interface:Node\",\"info\":{\"state\":\"error\",\"error\":\"fixture graph error\",\"props\":{\"node.name\":\"OpenXLR_fixture\",\"media.class\":\"Audio/Source\"} } }]'" : "")}}
                 """);
             ExecutableScript.Write(Path.Combine(bin, "journalctl"), $$"""
                 case "$*" in
-                  '--user -u openxlr-daemon --since 2 hours ago --no-pager')
+                  '--user -u openxlr-daemon.service -b -o short-iso-precise --no-pager -n 20001')
                     echo 'Okt 18 11:23:43 {{machine}} openxlr-daemon[2219]: loaded /mnt/{{login}}/lv2/eq.lv2 for {{login}}@{{machine}}'
                     ;;
-                  '--user -u pipewire.service -u pipewire-pulse.service -u wireplumber.service --since 2 hours ago --no-pager')
+                  '--user -u pipewire.service -u pipewire-pulse.service -u wireplumber.service -b -o short-iso-precise --no-pager -n 20001')
                     echo 'Okt 18 11:23:44 {{machine}} pipewire[2220]: xrun for {{login}}@{{machine}}'
                     {{(commandWarning ? $"echo 'journal warning for {login}@{machine}: access incomplete' >&2\nexit 1" : "")}}
+                    ;;
+                  '-k -b -o short-iso-precise --no-pager --case-sensitive=false -g '*)
+                    echo '2026-10-18T11:23:45.000001+00:00 {{machine}} kernel: usb 3-2: USB disconnect, device number 4 ({{login}}@{{machine}})'
                     ;;
                   *) echo 'unexpected journal request' >&2; exit 91 ;;
                 esac
                 """);
-            ExecutableScript.Write(Path.Combine(bin, "pw-top"), "printf '%s\\n' 'S ID QUANT RATE ERR NAME' 'R 60 1024 48000 2 OpenXLR_mix_monitor'\n");
             Environment.SetEnvironmentVariable("PATH", bin + Path.PathSeparator + path);
             Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", config);
             Directory.CreateDirectory(UiSettings.ConfigDir);
             File.WriteAllText(Path.Combine(UiSettings.ConfigDir, "ui.json"),
                 "{\"examplePath\":\"/home/" + login + "/capture\",\"numericValue\":1024}");
+            File.WriteAllText(Path.Combine(UiSettings.ConfigDir, "mixer.json"),
+                "{\"path\":\"\\u002fhome\\u002f" + login + "\\u002fprivate malformed config\"");
+            File.WriteAllText(Path.Combine(UiSettings.ConfigDir, "daemon.json"),
+                """{"submixer":true,"futureCredential":"never copy unknown preferences"}""");
+            string share = Path.Combine(root, "share");
+            string receipts = Directory.CreateDirectory(Path.Combine(share, "openxlr", "installations")).FullName;
+            string receiptPath = Path.Combine(receipts, "openxlr.json");
+            var receipt = new OpenXLR.UI.InstallationReceipt
+            {
+                Package = "openxlr", Manager = "arch", Version = "1.2.3-test", Prefix = root,
+                Commit = new string('b', 40), Files = [new() { Kind = "receipt", Path = receiptPath }],
+            };
+            File.WriteAllText(receiptPath, System.Text.Json.JsonSerializer.Serialize(receipt, OpenXLR.UI.InstallationReceipt.Json));
+            File.WriteAllText(Path.Combine(receipts, "openxlr-yabridge.json"), "malformed receipt with private marker");
+            Environment.SetEnvironmentVariable("XDG_DATA_DIRS", share);
+            OpenXLR.UI.InstallationHistory.Remember(receiptPath);
+            File.WriteAllText(Path.Combine(OpenXLR.UI.InstallationHistory.DirectoryPath, "broken.json"), "private history marker");
 
+            int runtimeRequests = 0;
             await using var server = await SocketTestServer.Start(async (socket, stop) =>
             {
+                var initial = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["type"] = "state", ["note"] = $"/home/{login}/Music"
+                };
+                initial["device"] = new System.Text.Json.Nodes.JsonObject
+                    { ["vendor"] = "Elgato", ["model"] = "Wave:3", ["usbId"] = "0fd9:0070", ["firmware"] = "1.2.4" };
+                initial["detected"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject
+                    { ["name"] = "Wave:3", ["usbId"] = "0fd9:0070", ["active"] = true });
+                if (commandWarning)
+                {
+                    initial["daemonVersion"] = "0.2.3";
+                    initial["daemonBuildVersion"] = "0.2.3+" + new string('a', 40);
+                    initial["daemonBuildId"] = "12345678-1234-1234-1234-123456789012";
+                }
+                await SocketTestServer.Send(socket, initial, stop);
                 while (!stop.IsCancellationRequested)
                 {
                     var command = await SocketTestServer.Receive(socket, stop);
                     string cmd = command["cmd"]!.GetValue<string>();
-                    if (cmd == "auth")
+                    object? reply = cmd switch
                     {
-                        await SocketTestServer.Send(socket, new { type = "state", note = $"/home/{login}/Music" }, stop);
-                        continue;
-                    }
-                    object reply = cmd switch
-                    {
+                        "getRuntimeDiagnostics" when runtimeSupported => new
+                        {
+                            type = "runtimeDiagnostics",
+                            daemonBuildId = "22345678-1234-1234-1234-123456789012",
+                            snapshot = new { workingSetBytes = 4096 },
+                        },
+                        "getRuntimeDiagnostics" => null,
                         "listPlugins" => new { type = "plugins", plugins = Array.Empty<object>() },
                         "getPluginSetup" => new { type = "pluginSetup", windowsDirectories = new[] { $"/run/media/{login}/VST3" } },
                         "getPluginDiagnostics" => new { type = "pluginDiagnostics", discovery = new { scans = Array.Empty<object>() } },
                         _ => new { type = "diagnostics", blocks = new { } },
                     };
-                    await SocketTestServer.Send(socket, reply, stop);
+                    if (cmd == "getRuntimeDiagnostics") Interlocked.Increment(ref runtimeRequests);
+                    if (reply is not null) await SocketTestServer.Send(socket, reply, stop);
                     await SocketTestServer.Send(socket, new { type = "commandResult", requestId = command["requestId"]!.GetValue<string>() }, stop);
                 }
             });
@@ -552,7 +626,8 @@ public sealed class DiagnosticsTests
             client.Start();
             await state.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-            string archive = await Diagnostics.CollectAsync(client, login, output);
+            string archive = await Diagnostics.CollectAsync(client, login, output, deepTrace: commandWarning);
+            Assert.Equal(commandWarning ? 1 : 0, Volatile.Read(ref runtimeRequests));
 
             var entries = new Dictionary<string, string>();
             await using (var file = File.OpenRead(archive))
@@ -573,6 +648,23 @@ public sealed class DiagnosticsTests
                 }
             }
             Assert.Contains("plugin-scan-logs/index.txt", entries.Keys);
+            string buildVersion = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(
+                typeof(AppVersion).Assembly)!.InformationalVersion;
+            Assert.Contains($"window build version: {buildVersion}", entries["meta.txt"]);
+            Assert.Contains($"window build id: {typeof(AppVersion).Assembly.ManifestModule.ModuleVersionId:D}", entries["meta.txt"]);
+            Assert.Contains("daemon connected at state collection: True", entries["meta.txt"]);
+            Assert.Contains($"daemon state received at: {client.StateForDiagnostics.ReceivedAt:O}", entries["meta.txt"]);
+            string collected = Assert.Single(entries["meta.txt"].Split('\n'), line => line.StartsWith("state collected at: ", StringComparison.Ordinal));
+            Assert.Equal(TimeSpan.Zero, DateTimeOffset.Parse(collected.Split(": ", 2)[1], System.Globalization.CultureInfo.InvariantCulture).Offset);
+            using (var savedState = System.Text.Json.JsonDocument.Parse(entries["daemon-state.json"]))
+            {
+                if (commandWarning)
+                {
+                    Assert.Equal("0.2.3+" + new string('a', 40), savedState.RootElement.GetProperty("daemonBuildVersion").GetString());
+                    Assert.Equal("12345678-1234-1234-1234-123456789012", savedState.RootElement.GetProperty("daemonBuildId").GetString());
+                }
+                else Assert.False(savedState.RootElement.TryGetProperty("daemonBuildVersion", out _));
+            }
             foreach ((string name, string text) in entries)
             {
                 Assert.False(text.Contains(login, StringComparison.Ordinal), $"{name} still holds the login name");
@@ -584,10 +676,25 @@ public sealed class DiagnosticsTests
             // Only the names went; everything around them is still there to read.
             Assert.Contains("User Name: <redacted>", entries["pactl-info.txt"]);
             Assert.Contains("Server Name: PulseAudio (on PipeWire 1.6.9)", entries["pactl-info.txt"]);
+            Assert.Contains("ID 0fd9:0070", entries["lsusb.txt"]);
+            Assert.Contains("Class=root_hub, Driver=xhci_hcd/8p, 480M", entries["usb-topology.txt"]);
+            Assert.Contains("    |__ Port 005: Dev 002, If 0, Class=Audio, Driver=snd-usb-audio, 12M", entries["usb-topology.txt"]);
+            Assert.DoesNotContain("unexpected USB request", entries["usb-topology.txt"]);
+            Assert.Contains("ASM4242 USB 3.2 xHCI Controller [1b21:2426]", entries["usb-controllers.txt"]);
+            Assert.Contains("Kernel driver in use: xhci_hcd", entries["usb-controllers.txt"]);
+            Assert.DoesNotContain("unexpected PCI request", entries["usb-controllers.txt"]);
+            if (commandWarning)
+            {
+                Assert.Contains("tree warning for <redacted>@<redacted>: access incomplete", entries["usb-topology.txt"]);
+                Assert.Contains("lsusb exited with status 7", entries["usb-topology.txt"]);
+            }
+            else Assert.DoesNotContain("exited with status", entries["usb-topology.txt"]);
             Assert.Contains("WirePlumber                         [1.6.9, <redacted>@<redacted>, pid:1585]", entries["wpctl-status.txt"]);
             Assert.Contains("loaded /mnt/<redacted>/lv2/eq.lv2 for <redacted>@<redacted>", entries["journal.txt"]);
             Assert.Contains("pipewire[2220]: xrun for <redacted>@<redacted>", entries["audio-journal.txt"]);
             Assert.DoesNotContain("loaded /mnt/", entries["audio-journal.txt"]);
+            Assert.Contains("usb 3-2: USB disconnect, device number 4 (<redacted>@<redacted>)", entries["kernel-log.txt"]);
+            Assert.DoesNotContain("unexpected journal request", entries["kernel-log.txt"]);
             if (commandWarning)
                 Assert.Contains("journal warning for <redacted>@<redacted>: access incomplete", entries["audio-journal.txt"]);
             Assert.Contains("/run/media/<redacted>/VST3", entries["plugin-setup.json"]);
@@ -602,23 +709,84 @@ public sealed class DiagnosticsTests
             Assert.DoesNotContain("audio-graph.json", entries.Keys);
             using var preferences = System.Text.Json.JsonDocument.Parse(entries["ui.json"]);
             Assert.Equal(1024, preferences.RootElement.GetProperty("numericValue").GetInt32());
+            using var mixer = System.Text.Json.JsonDocument.Parse(entries["mixer.json"]);
+            Assert.True(mixer.RootElement.TryGetProperty("unavailable", out _));
+            Assert.DoesNotContain("private malformed config", entries["mixer.json"]);
             using var streams = System.Text.Json.JsonDocument.Parse(entries["sink-inputs.json"]);
             Assert.Equal(1024, streams.RootElement[0].GetProperty("buffer_latency_usec").GetInt32());
             Assert.Equal("<redacted>", streams.RootElement[0].GetProperty("properties").GetProperty("application.process.id").GetString());
-            Assert.Contains("48000 2 OpenXLR_mix_monitor", entries["pw-top.txt"]);
+            using var runtime = System.Text.Json.JsonDocument.Parse(entries["system-info.json"]);
+            Assert.Equal(buildVersion, runtime.RootElement.GetProperty("window").GetProperty("buildVersion").GetString());
+            var daemon = runtime.RootElement.GetProperty("daemon");
+            Assert.True(daemon.GetProperty("connected").GetBoolean());
+            Assert.Equal(commandWarning ? "0.2.3" : null, daemon.GetProperty("version").GetString());
+            Assert.Equal(commandWarning ? "0.2.3+" + new string('a', 40) : null, daemon.GetProperty("buildVersion").GetString());
+            var runtimeAudio = runtime.RootElement.GetProperty("audio");
+            Assert.Equal("1.6.9", runtimeAudio.GetProperty("pipeWireServerVersion").GetString());
+            var pactl = Assert.Single(runtimeAudio.GetProperty("tools").EnumerateArray(),
+                tool => tool.GetProperty("tool").GetString() == "pactl");
+            Assert.Equal("pactl fixture 17.0", pactl.GetProperty("version").GetString());
+            var hardware = runtime.RootElement.GetProperty("hardware");
+            Assert.Equal("1.2.4", hardware.GetProperty("primary").GetProperty("firmware").GetString());
+            var unit = Assert.Single(hardware.GetProperty("detected").EnumerateArray());
+            Assert.Equal("0fd9:0070", unit.GetProperty("usbId").GetString());
+            Assert.True(unit.GetProperty("active").GetBoolean());
+            using var applications = System.Text.Json.JsonDocument.Parse(entries["audio-applications.json"]);
+            Assert.True(applications.RootElement.GetProperty("available").GetBoolean());
+            var playback = Assert.Single(applications.RootElement.GetProperty("streams").EnumerateArray());
+            Assert.Equal("Player", playback.GetProperty("name").GetString());
+            Assert.Equal("player", playback.GetProperty("executable").GetString());
+            Assert.Equal("OpenXLR_mix_monitor", Assert.Single(playback.GetProperty("connectedNodes").EnumerateArray()).GetString());
+            Assert.DoesNotContain("private fixture title", entries["audio-applications.json"]);
+            Assert.DoesNotContain("private fixture title", entries["pw-dump.json"]);
+            Assert.DoesNotContain("private fixture arguments", entries["pw-dump.json"]);
+            Assert.DoesNotContain("private fixture tag", entries["pw-dump.json"]);
+            Assert.DoesNotContain("private", entries["source-outputs.json"]);
+            Assert.StartsWith("ALSA sound cards and their open PCM devices", entries["alsa-pcm.txt"]);
+            Assert.DoesNotContain("pw-top.txt", entries.Keys);
             Assert.DoesNotContain("collection.json", entries.Keys);
             if (commandWarning)
             {
                 Assert.Contains("exited with status 7", entries["source-outputs-errors.txt"]);
                 Assert.Contains("did not return complete valid JSON", entries["source-outputs-errors.txt"]);
+                Assert.Contains("could not be safely decoded", entries["source-outputs.json"]);
+                using var deep = System.Text.Json.JsonDocument.Parse(entries["deep-trace.json"]);
+                Assert.True(deep.RootElement.GetProperty("savedDaemonPreferences").GetProperty("submixer").GetBoolean());
+                var installed = Assert.Single(deep.RootElement.GetProperty("installedBuilds").EnumerateArray(),
+                    build => build.GetProperty("version").GetString() == receipt.Version);
+                Assert.Equal(receipt.Commit, installed.GetProperty("commit").GetString());
+                Assert.False(installed.TryGetProperty("prefix", out _));
+                Assert.DoesNotContain("malformed receipt with private marker", entries["deep-trace.json"]);
+                Assert.DoesNotContain("private history marker", entries["deep-trace.json"]);
+                var history = deep.RootElement.GetProperty("installationHistory");
+                Assert.Equal(1, history.GetProperty("unreadable").GetInt32());
+                Assert.Equal(receipt.Version, Assert.Single(history.GetProperty("builds").EnumerateArray()).GetProperty("version").GetString());
+                Assert.True(deep.RootElement.GetProperty("windowRuntime").GetProperty("managed")
+                    .GetProperty("totalAllocatedBytes").GetInt64() > 0);
+                var live = deep.RootElement.GetProperty("daemonRuntime");
+                if (runtimeSupported)
+                {
+                    Assert.Equal("22345678-1234-1234-1234-123456789012", live.GetProperty("daemonBuildId").GetString());
+                    Assert.Equal(4096, live.GetProperty("snapshot").GetProperty("workingSetBytes").GetInt64());
+                }
+                else Assert.Equal(System.Text.Json.JsonValueKind.Null, live.ValueKind);
+                Assert.DoesNotContain("never copy unknown preferences", entries["deep-trace.json"]);
+                Assert.Contains("Deep Trace was selected", entries["PRIVACY.txt"]);
+            }
+            else
+            {
+                Assert.DoesNotContain("deep-trace.json", entries.Keys);
+                Assert.DoesNotContain("Deep Trace was selected", entries["PRIVACY.txt"]);
             }
             Assert.Contains("login name", entries["PRIVACY.txt"]);
             Assert.Contains("audio-server", entries["PRIVACY.txt"]);
+            Assert.Contains("USB control blocks and topology", entries["PRIVACY.txt"]);
         }
         finally
         {
             Environment.SetEnvironmentVariable("PATH", path);
             Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", configHome);
+            Environment.SetEnvironmentVariable("XDG_DATA_DIRS", dataDirs);
             Directory.Delete(root, recursive: true);
         }
     }

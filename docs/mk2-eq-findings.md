@@ -60,12 +60,12 @@ Block lengths as Wave Link requests them:
 | Block | Bytes | What is known |
 |---|---|---|
 | `0x0000` | 117 | identity. Bytes 5, 6 and 7 are the firmware version as major, minor and patch: `01 00 00` on the dock before its update, `01 00 0f` on the Wave XLR MK.2, both as Wave Link reports them. A hash in ASCII at 12 and 27, the serial at 35 and the build string at 53 |
-| `0x0001` | 6 | crossfade at byte 0 |
-| `0x0002` | 21 | not decoded; changes between reads when Wave Link is closed, perhaps meters |
+| `0x0001` | 6 | crossfade at byte 0; on the Wave XLR MK.2 on 1.0.15 the USB capture's tap at byte 4 bits 0 and 1 ([below](#the-usb-capture-tap-in-block-0x0001)) |
+| `0x0002` | 21 | the meters, decoded on the Wave XLR MK.2 on firmware 1.0.15 on 2026-11-10 ([layout](hardware-support.md#mk2-meter-status)); not checked on the dock |
 | `0x0004` | 38 | input settings, including the equalizer below |
 | `0x0005` | 2 | headphones |
-| `0x0006` | 17 | not decoded. Byte 15 changes between reads with nothing touched. Bytes 10 to 13 read `80 bb 00 00` (48000, perhaps the sample rate). On the updated dock byte 14 read `05`, `04` and `00` while the firmware held the input muted after phantom power was switched off |
-| `0x0016` | 51 on the dock's firmware 1.0.0, 61 on 1.0.15 (both devices) | not decoded |
+| `0x0006` | 17 | the status, decoded on the Wave XLR MK.2 on firmware 1.0.15 on 2026-11-10 ([layout](hardware-support.md#mk2-meter-status)): byte 0 the microphone and headphones plugged in, bytes 15 and 16 the microphone detection, which is why byte 15 changes between reads with nothing touched. Bytes 10 to 13 read `80 bb 00 00` (48000, perhaps the sample rate). On the updated dock byte 14 read `05`, `04` and `00` while the firmware held the input muted after phantom power was switched off |
+| `0x0016` | 51 on the dock's firmware 1.0.0, 61 on 1.0.15 (both devices) | the LED ring on the Wave XLR MK.2 on 1.0.15: brightness at bytes 0 and 2, the ring's colour per dial mode at 11, 19 and 27 ([hardware support](hardware-support.md#mk2-led-ring)); not decoded on the dock |
 
 The firmware answers whatever length is asked for, so these are the
 lengths Wave Link uses, not proven block sizes.
@@ -73,8 +73,10 @@ lengths Wave Link uses, not proven block sizes.
 ## The equalizer in block 0x0004
 
 Byte 2 bit 0 switches the whole equalizer on and off. On the same byte,
-bit 2 set means ClipGuard off, and OpenXLR's ClipGuard write changes only
-that bit.
+bit 4 (0x10) set means ClipGuard off and bit 2 (0x04) is the unit's gain
+lock, as Wave Link wrote them on a Wave XLR MK.2 on 1.0.15. OpenXLR's
+ClipGuard write keeps the EQ bit and leaves the gain lock set only while
+OpenXLR's own gain lock is on.
 
 Bytes 18 to 37 hold four bands of five bytes each, at 18, 23, 28 and 33.
 The layout is the same on both devices:
@@ -88,17 +90,24 @@ The layout is the same on both devices:
 
 The filter type uses Wave Link's own numbers: 0 high pass, 1 low shelf,
 2 bell (Wave Link calls it "Band Pass"), 3 notch, 4 high shelf, 5 low
-pass. Wave Link's ranges give gain bytes from -48 to +48 (-12 to +12 dB),
-frequencies from 20 to 20000 Hz and Q bytes from -64 to +64 (Q 0.1 to 10).
+pass. Wave Link's EQ offers -20 to +20 dB on screen, gain bytes from -80
+to +80, frequencies from 20 to 20000 Hz and Q bytes from -64 to +64 (Q 0.1
+to 10). The Wave XLR MK.2 on firmware 1.0.15 holds and applies the whole
+gain range, measured on the desk on 2026-11-11: with the EQ switch on, a
+bell at 703 Hz read on the USB capture against the same band at 0 dB gave
++12.2 dB at +12, +21 dB at +20 (`50`), -12.6 dB at -12 and -19 dB at -20
+(`b0`), and `50` and `b0` read back as written. OpenXLR reads any gain
+from -80 to +80 on every model and writes beyond -48 to +48 only to the
+Wave XLR MK.2; the XLR Dock MK.2, the Wave:3 MK.2 and the Pro have not
+been measured beyond 12 dB.
 
 Gain and frequency fit every write Wave Link made while a band was being
 dragged, 23 on the Wave XLR MK.2 and 33 on the updated dock, each against
-the value Wave Link logged just before it. The Q encoding fits the four
-logged Q factors on each device and Wave Link's launch write of band 2's
-Q. The flags byte is read from saved state only. Bit 0 and bits 1 to 3
-fit all eight bands of the two devices against Wave Link's saved
-settings, but no capture yet shows Wave Link changing a band's type or
-enable. Bits 4 and 5 read `0x30` and `0x20` on the dock before its update
+the value Wave Link showed for it. The Q encoding fits the four Q factors
+Wave Link showed on each device and its launch write of band 2's Q. Bit 0
+and bits 1 to 3 of the flags byte fit all eight bands of the two devices
+against the types and switches Wave Link showed, but no capture yet shows
+Wave Link changing a band's type or enable. Bits 4 and 5 read `0x30` and `0x20` on the dock before its update
 and `0x20` in band 4 of the Wave XLR MK.2.
 
 As an example, band 3 of the Wave XLR MK.2 after capture 11 read
@@ -120,28 +129,23 @@ the device's USB recording stream.
    one write changed byte 2 from `01` to `00` and nothing else. Wave Link
    quit, and with it closed the boost was gone.
 
-Nine `Eq_Enabled` lines in Wave Link's log, across captures 10 and 13,
-each map to a write of byte 2 bit 0 with nothing else changed.
+Each time the EQ was switched on or off in Wave Link, across captures 10
+and 13, the unit got a write of byte 2 bit 0 with nothing else changed.
 
 ## How Wave Link drives the equalizer on firmware 1.0.15
 
 The same on the Wave XLR MK.2 and on the updated dock:
 
 - Every EQ change is a write of the whole 38-byte block,
-  `41 01 0004 0203`, sent 50 to 100 ms after Wave Link logs the matching
-  `Set DeviceParameter` line (`Eq_Enabled`, `BandN_GainDb`,
-  `BandN_FrequencyHz`). A drag sends about ten a second. There is no
-  commit: the next read returns the written bytes.
+  `41 01 0004 0203`, sent 50 to 100 ms after the change in Wave Link. A
+  drag sends about ten a second. There is no commit: the next read
+  returns the written bytes.
 - Wave Link reads every block about ten times a second for as long as it
   runs.
 - At launch it writes the block once, setting byte 1 bit 3 and byte 27,
-  band 2's Q, to the logged `Band2_QFactor`. What byte 1 bit 3 does is not
-  mapped; it follows the `IsVSTEnabled` line in the log.
+  band 2's Q. What byte 1 bit 3 does is not mapped.
 - It does not clear the equalizer when it quits. A unit last driven by
   Wave Link 3.5 can reach Linux with its hardware EQ on.
-
-Wave Link's plugin graph still lists WaveEQ in its "Wave XLR MKII Host"
-chain on 1.0.15, marked bypassed in a capture taken with the EQ off.
 
 ## The dock's update to firmware 1.0.15
 
@@ -219,8 +223,7 @@ on 1.0.15 was not mapped and this is not settled.
 ## How Wave Link drove the dock on firmware 1.0.0
 
 This section and the next three were captured with the dock on firmware
-1.0.0, before its update, one action per capture, with Wave Link's own
-log on the same clock.
+1.0.0, before its update, one action per capture.
 
 - At connect Wave Link reads blocks `0x0000`, `0x0001`, `0x0002`,
   `0x0004`, `0x0005`, `0x0006` and `0x0016` every 100 ms for about 2.7 s,
@@ -234,106 +237,11 @@ log on the same clock.
   second of 816 bytes and `0x02` about 480 a second of 1615 bytes, nearly
   all different. The payloads look like sample data in both directions.
   It selects setting 0 again when it quits.
-- Wave Link's log and plugin graph put the dock's input in a mode called
-  "Wave XLR MKII Host". The input gets Wave Link's own WaveEQ,
-  WaveCompressor, WaveExpander and VoiceFocus plugins as nodes in its
-  plugin host, and the log reports software mixing
-  (`Hardware mixing state changed to: False`). In its binaries, hardware
-  mixing and settings sync to the device are named for the Wave XLR Pro
-  only.
+- On 1.0.0, Wave Link ran the dock's EQ, compressor and expander on the
+  computer: none of their changes reached the device (the captures
+  below), while on 1.0.15 the same changes became writes.
 
-## What Wave Link records about its own mode
-
-With the dock on firmware 1.0.0, Wave Link 3.5.0.4892 (Store package
-`Elgato.WaveLink_g54w8ztgkx496`) recorded in its own files that it
-processed the dock's EQ on the computer. Paths below are under
-`%LOCALAPPDATA%\Packages\Elgato.WaveLink_g54w8ztgkx496\LocalState`
-unless they name the install folder.
-
-### The log
-
-`Logs\ElgatoWaveLink_<date-time>.log`, one file per launch.
-
-- `ProSoftwareHardwareMixerTransitionHelper` writes the hardware mixing
-  state on every start:
-
-  ```
-  CheckForXLRProInitialization: XLRProConnectionState=NoneConnected, XLRProInitState=NotStarted, IsHardwareMixingEnabled=False.
-  Hardware mixing state changed to: False.
-  ```
-
-  The flag is `IsHardwareMixingEnabled`, and the state around it is named
-  for the Wave XLR Pro only (`XLRProConnectionState`, `XLRProInitState`).
-  Nothing comparable is logged for the MK.2 models.
-- `EWLWLegacyThesyconBackend::open` opens Wave Link's virtual device
-  (USB product id `0x96`) with `Use device with PID: 0x96 and handle: ...
-  for software mixing`.
-- `PluginHost` builds a plugin rack for the dock's input and names it:
-
-  ```
-  LEWITT plugin rack initialized <Wave XLR MKII Host>
-  Added default plugin: <PCM_IN_01_C_00_SD1 - WaveEQ>, <Wave XLR MKII Host>
-  ```
-
-  The input `PCM_IN_01_C_00_SD1` gets ElgatoSampleRecorder, VoiceFocus,
-  WaveCompressor, WaveEQ and WaveExpander as plugins on the computer.
-- `DeviceSupportService` logs every parameter it hands to the device
-  layer as `Set DeviceParameter: <name> to: <value>`. Through the dock's
-  1.0.0 session it named only `Band1_QFactor` to `Band4_QFactor`,
-  `Comp_ThresholdDb`, `Exp_Ratio`, `HWOutputsSourceSelect`,
-  `USBOutputsSourceSelect`, `IsSampleRecorderOn` and `IsVSTEnabled`, all
-  at connect. None of them produced a vendor write on the wire, and no
-  band gain, frequency, type or enable was ever handed down. On firmware
-  1.0.15 the same service logs `Eq_Enabled` and the band values, and each
-  becomes a write.
-
-### The plugin graph
-
-`AudioPluginCache\graph_visualization.md` (the same data in
-`graph_visualization.json`) is the host's own description of its signal
-flow:
-
-```
-# EWLWPluginHost - Audio Signal Flow
-**Host Mode:** Wave XLR MKII Host
-Audio Input -> ElgatoSampleRecorder -> ElgatoAiCoustics -> WaveCompressor -> WaveEQ -> WaveExpander -> Audio Output
-```
-
-Wave Link uses the same host mode for the Wave XLR MK.2 on 1.0.15, where
-it also writes the EQ to the device, so the mode name alone does not say
-where the EQ runs.
-
-### The program files
-
-In the install folder
-(`C:\Program Files\WindowsApps\Elgato.WaveLink_3.5.0.4892_x64__g54w8ztgkx496`),
-read with `strings` and `objdump` from a copy; nothing was run.
-
-- `EWLWPluginManager.dll` is the JUCE plugin host with WaveEQ,
-  WaveCompressor and WaveExpander built in. WaveEQ has a global
-  `enabled` and four bands of `Band N Filter Enabled`, `Type`,
-  `Frequency` (20 Hz to 20 kHz, 1 Hz steps), `Gain` (-12 to +12 dB,
-  0.25 dB steps) and `Quality` (log10 of Q, -1 to +1, steps of 0.016).
-  The six types are 0 high pass, 1 low shelf, 2 bell (named "Band Pass"),
-  3 notch, 4 high shelf and 5 low pass.
-- `waveapi.dll`, the device API, describes each model's parameter tree.
-  EQ trees appear at the root, under `/mic/`, and once per XLR input of
-  the Wave XLR Pro under `/xlr1/` and `/xlr2/`. Each has
-  `equalizer_enabled` and, for bands 0 to 3, `type`, `enabled`, `gain_dB`,
-  `frequency_Hz` and `quality_log10`; the band type enum is
-  `ven_signal_dsp_fx_band_type_e`. The same file lists signal taps per
-  input (`XLR1_PREFX`, `XLR1_POSTDSP`, `XLR1_POSTVST`) and an output source
-  select "0 - XLR pre 1 - XLR post 2 - XLR VST 3 - Monitor Mix", which is
-  what `HWOutputsSourceSelect` and `USBOutputsSourceSelect` set. Which
-  models own the root and `/mic/` trees is not established. The MK.2
-  models' block `0x0004` EQ, with a master enable and the same five
-  fields per band, is a likely match.
-- `Elgato.WaveLink.AppLogic.dll` names the same fields `Eq_Enabled`,
-  `BandN_Type`, `BandN_IsEnabled`, `BandN_FrequencyHz`, `BandN_GainDb` and
-  `BandN_QFactor` ("Band index must be between 1 and 4"). Hardware mixing
-  and settings sync to the device are named for the Wave XLR Pro only.
-
-### The local API
+## What Wave Link's local API reports
 
 Wave Link 3's local JSON-RPC API, which Stream Deck style plugins use,
 separates software `effects` (such as `"eq"`) from device `dspEffects`
@@ -351,8 +259,8 @@ The EQ is in the software list.
 | 03 | quit and relaunched Wave Link with the EQ on (41, 310, 2172 and 15049 Hz) | none | byte for byte as in the connect capture |
 | 04 | quit and relaunched with the EQ at 130, 792, 3193 and 6238 Hz, ±9.25 dB, then enabled the EQ by hand | none | byte for byte as in the connect capture |
 
-No `Set DeviceParameter` line appeared in Wave Link's log for any of these
-actions, and nothing in the `0x02` stream behaved like a parameter: 815
+Nothing in the `0x02` stream behaved like a parameter for any of these
+actions: 815
 of its byte offsets were constant zero padding and the other 800 changed
 on nearly every transfer.
 
@@ -490,6 +398,33 @@ the EQ bytes every 5 s: stored EQ, gains zeroed, stored, zeroed, band 4
 at 5 kHz with gain `0x18` and byte 11 `00`, zeroed, the same boost,
 stored. The listener heard no difference. With the switch off, the
 stored +3.25 dB shelf at 227 Hz and -3 dB bell at 860 Hz did nothing.
+
+## The USB capture tap in block 0x0001
+
+Measured on the Wave XLR MK.2 on firmware 1.0.15 on 2026-11-11. Block
+`0x0001` byte 4 reads `02` on the desk unit, as Wave Link leaves it. Its
+bits 0 and 1 pick where the unit takes its USB capture, the signal the
+computer records. With the unit's expander held at a steady 24 dB of
+reduction on speech:
+
+| Byte 4 bits 0 and 1 | USB capture |
+|---|---|
+| `00` | the microphone before the unit's processing, within 1 dB of the input meter |
+| `01` | after the processing, 23 to 24 dB down |
+| `02` | the same as `01` |
+
+The unit's USB meter, block `0x0002` bytes 4 and 5, follows what the
+capture carries. The change applies live, with no commit block (the MK.2
+family has none). Bit 2 is believed to bypass the capture's limiter and was
+not tested; byte 0 is the crossfade, and bytes 1, 2, 3 and 5 hold other
+routing choices that were not tested.
+
+OpenXLR's [raw capture](api.md#raw-capture) writes bits 0 and 1 alone, `00`
+for raw and the value it found, or `02`, to turn it off, every other bit
+and byte as read. It does so only on the Wave XLR MK.2 from firmware
+1.0.15. The XLR Dock MK.2 and the Wave:3 MK.2 share the layout but were not
+measured, so they do not offer it. Diagnostics decode the byte as
+`usbCapture`.
 
 ## What this means for OpenXLR
 

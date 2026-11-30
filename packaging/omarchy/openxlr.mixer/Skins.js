@@ -8,6 +8,22 @@ var palettes = {
     "warningLevel": 0.7,
     "hotLevel": 0.9
   },
+  "broadcast-amber": {
+    "fill": "#ff9f3f",
+    "warning": "#facc15",
+    "hot": "#ef4444",
+    "track": "#141414",
+    "warningLevel": 0.7,
+    "hotLevel": 0.9
+  },
+  "broadcast-blue": {
+    "fill": "#3fe6ff",
+    "warning": "#facc15",
+    "hot": "#ef4444",
+    "track": "#141414",
+    "warningLevel": 0.7,
+    "hotLevel": 0.9
+  },
   "catppuccin": {
     "fill": "#a6e3a1",
     "warning": "#f9e2af",
@@ -24,6 +40,14 @@ var palettes = {
     "warningLevel": 0.7,
     "hotLevel": 0.9
   },
+  "compact-desk": {
+    "fill": "#4ade80",
+    "warning": "#facc15",
+    "hot": "#ef4444",
+    "track": "#10151c",
+    "warningLevel": 0.7,
+    "hotLevel": 0.9
+  },
   "everforest": {
     "fill": "#a7c080",
     "warning": "#dbbc7f",
@@ -37,6 +61,30 @@ var palettes = {
     "warning": "#d8a657",
     "hot": "#ea6962",
     "track": "#161616",
+    "warningLevel": 0.7,
+    "hotLevel": 0.9
+  },
+  "hifi": {
+    "fill": "#3fe6ff",
+    "warning": "#ff3b2f",
+    "hot": "#ff3b2f",
+    "track": "#0b2328",
+    "warningLevel": 0.7,
+    "hotLevel": 0.9
+  },
+  "hifi-amber": {
+    "fill": "#ff9f3f",
+    "warning": "#ff3b2f",
+    "hot": "#ff3b2f",
+    "track": "#28190b",
+    "warningLevel": 0.7,
+    "hotLevel": 0.9
+  },
+  "hifi-classic": {
+    "fill": "#4ade80",
+    "warning": "#facc15",
+    "hot": "#ef4444",
+    "track": "#0b2816",
     "warningLevel": 0.7,
     "hotLevel": 0.9
   },
@@ -109,6 +157,30 @@ var palettes = {
     "warning": "#e0af68",
     "hot": "#f7768e",
     "track": "#13141c",
+    "warningLevel": 0.7,
+    "hotLevel": 0.9
+  },
+  "vfd-amber": {
+    "fill": "#ff9634",
+    "warning": "#ff3b2f",
+    "hot": "#ff3b2f",
+    "track": "#281308",
+    "warningLevel": 0.7,
+    "hotLevel": 0.7
+  },
+  "vfd-blue": {
+    "fill": "#3fe6ff",
+    "warning": "#ff3b2f",
+    "hot": "#ff3b2f",
+    "track": "#0b2328",
+    "warningLevel": 0.7,
+    "hotLevel": 0.7
+  },
+  "vfd-classic": {
+    "fill": "#4ade80",
+    "warning": "#facc15",
+    "hot": "#ef4444",
+    "track": "#0c2616",
     "warningLevel": 0.7,
     "hotLevel": 0.9
   },

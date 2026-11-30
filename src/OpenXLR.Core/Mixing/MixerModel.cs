@@ -21,7 +21,8 @@ public sealed partial record MixerConfig
     /// <summary>
     /// The layout carried over from the user's Wave Link setup: three mixes
     /// (monitor / stream / chat), one channel per hardware input of the Wave
-    /// XLR Pro (XLR 1, XLR 2, Line In, each wired to its capture channel pair),
+    /// XLR Pro (XLR 1, XLR 2, USB Aux, Line In, each wired to its capture
+    /// channel pair),
     /// and the application channel set. The hardware inputs are muted in the
     /// monitor mix by default, exactly like Wave Link mutes the mic locally:
     /// self-monitoring belongs to the device's zero-latency crossfade, not the
@@ -45,13 +46,17 @@ public sealed partial record MixerConfig
         [
             new ChannelDefinition("xlr1", "XLR 1") { Levels = Level(1.0, 1.0, 1.0, 1.0), MutedIn = new HashSet<string> { "monitor", "monitor2" }, InputPair = 0 },
             new ChannelDefinition("xlr2", "XLR 2") { Levels = Level(1.0, 1.0, 1.0, 1.0), MutedIn = new HashSet<string> { "monitor", "monitor2" }, InputPair = 1, NeedsXlrInputs = 2 },
-            // The third hardware input stage is shared: the USB Aux port and the
-            // Line In jack both arrive on capture pair 2 (verified live with a
-            // MacBook on USB Aux; every other capture channel stayed at digital
-            // zero). One channel therefore serves both.
+            // The USB Aux port arrives on capture pair 2 (AUX4/AUX5, verified
+            // live with a MacBook on USB Aux).
             // Aux In must NEVER feed the Aux mix: that would loop the second
             // computer's audio straight back to it.
             new ChannelDefinition("aux", "Aux In") { Levels = Level(1.0, 1.0, 1.0, 0.0), MutedIn = new HashSet<string> { "monitor", "monitor2", "auxout" }, InputPair = 2, NeedsAuxInput = true },
+            // The analog Line In jack is an input of its own on capture pair 3
+            // (AUX6/AUX7 of the Pro's 18-channel source, measured on the desk
+            // with a source playing into the jack). It starts like Aux In:
+            // silent in the monitor mixes and out of the Aux mix until the
+            // user opens them.
+            new ChannelDefinition("line", "Line In") { Levels = Level(1.0, 1.0, 1.0, 0.0), MutedIn = new HashSet<string> { "monitor", "monitor2", "auxout" }, InputPair = 3, NeedsLineInput = true },
             new ChannelDefinition("game", "Game") { Levels = Level(0.5, 0.5, 0.5, 0.5) },
             new ChannelDefinition("music", "Music") { Levels = Level(1.0, 1.0, 1.0, 1.0) },
             new ChannelDefinition("browser", "Browser") { Levels = Level(1.0, 1.0, 1.0, 1.0) },
@@ -113,8 +118,9 @@ public sealed record ChannelDefinition(string Id, string Name)
     /// <summary>
     /// Capture channel pair of the hardware interface feeding this channel
     /// (0 = first stereo pair), or null for a user channel. On the Wave
-    /// XLR Pro's 6-channel source: pair 0 = XLR 1, pair 1 = XLR 2, pair 2 =
-    /// Line In.
+    /// XLR Pro's 18-channel source: pair 0 = XLR 1, pair 1 = XLR 2, pair 2 =
+    /// USB Aux, pair 3 = Line In; AUX8 to AUX17 are the unit's own mixes
+    /// streamed back, which no channel takes.
     /// </summary>
     public int? InputPair { get; init; }
 
@@ -125,8 +131,18 @@ public sealed record ChannelDefinition(string Id, string Name)
     /// </summary>
     public int? NeedsXlrInputs { get; init; }
 
-    /// <summary>Whether this channel needs the device's auxiliary input stage, which is the Pro's Line In.</summary>
+    /// <summary>Whether this channel needs the device's auxiliary input stage, the Pro's USB Aux port.</summary>
     public bool NeedsAuxInput { get; init; }
+
+    /// <summary>
+    /// Whether this channel needs the device's analog Line In, which it
+    /// takes from the raw capture source only in the layout it was measured
+    /// in (<see cref="LineInputSourcePorts"/> ports).
+    /// </summary>
+    public bool NeedsLineInput { get; init; }
+
+    /// <summary>The port count of the Wave XLR Pro's raw capture source, the one layout Line In is known in.</summary>
+    public const int LineInputSourcePorts = 18;
 
     /// <summary>Explicit capture node name for a user input, independent of the active Wave interface.</summary>
     public string? CaptureSource { get; init; }
@@ -135,6 +151,13 @@ public sealed record ChannelDefinition(string Id, string Name)
     public int CapturePair { get; init; }
     /// <summary>One zero-based port of the source, fed to both sides of the channel; null takes the pair.</summary>
     public int? CaptureMonoChannel { get; init; }
+
+    /// <summary>
+    /// The capture input's device runs on its own clock: it drives a graph of
+    /// its own and a clock bridge carries its audio into the mixer's graph,
+    /// instead of following the mixer's clock. See <see cref="Mixer.SetCaptureOwnClock"/>.
+    /// </summary>
+    public bool CaptureOwnClock { get; init; }
     public bool IsApplication => InputPair is null && CaptureSource is null;
 
     /// <summary>XLR strips and capture inputs bound to one mono port.</summary>
@@ -145,10 +168,17 @@ public sealed record ChannelDefinition(string Id, string Name)
 
     /// <summary>PipeWire node name of the channel sink.</summary>
     public string SinkName => $"OpenXLR_ch_{Id}";
+
+    /// <summary>
+    /// The hidden combine a microphone heard dry in the monitor mixes plays
+    /// into: fed from the source before any processing, with a send into
+    /// each monitor mix only.
+    /// </summary>
+    public string DrySinkName => $"{SinkName}.dry";
 }
 
 /// <summary>Live mixer state pushed to clients.</summary>
-public sealed record MixerState
+public sealed partial record MixerState
 {
     /// <summary>XLR 1's signal has no hardware low cut in front of it: a source binding, or a unit without one.</summary>
     public bool SoftLowCutApplicable { get; init; }
@@ -177,6 +207,16 @@ public sealed record MixerState
     /// <summary>Microphone channels follow the monitoring pause. False unless explicitly enabled.</summary>
     public bool MonitorMuteMicrophones { get; init; }
 
+    /// <summary>The device and level held by the output volume lock, or null.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
+    public OutputVolumeLock? OutputVolumeLock { get; init; }
+
+    /// <summary>The locked sink currently plays jacks mixed by the unit.</summary>
+    public bool OutputVolumeLockSuspended { get; init; }
+
+    /// <summary>The shared Monitor slider controls a locked output.</summary>
+    public bool MonitorVolumeLocked { get; init; }
+
     /// <summary>A microphone channel's requested pause or resume could not yet be confirmed.</summary>
     public bool MicrophonePausePending { get; init; }
 
@@ -185,6 +225,20 @@ public sealed record MixerState
     /// here is fed by DefaultMonitorMix.
     /// </summary>
     public IReadOnlyDictionary<string, string> MonitorFeeds { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// The description each selected output last had in the device list, by
+    /// output name, so a client can name one that is away. An output never
+    /// seen since it was selected is absent.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> MonitorOutputLabels { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// The selected Bluetooth outputs whose link comes down after their feed
+    /// has been silent for 10 seconds, so the headphones can switch to
+    /// another device. Every other output stays linked.
+    /// </summary>
+    public IReadOnlyList<string> MonitorIdleRelease { get; init; } = [];
 
     /// <summary>Volume of the selected output device (0..1.5), or null.</summary>
     public double? OutputVolume { get; init; }
@@ -219,6 +273,9 @@ public sealed record MixerState
     /// <summary>The running Sound Check session, or idle. Never saved.</summary>
     public SoundCheckState SoundCheck { get; init; } = new(null, "idle", 0);
 
+    /// <summary>The soundboard: its channel, whether it is on, and its clips. The library is saved in soundboard.json.</summary>
+    public SoundboardState Soundboard { get; init; } = SoundboardState.Off;
+
     /// <summary>Plugin insert chains by channel id, with live load status.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<InsertStatus>> Inserts { get; init; }
         = new Dictionary<string, IReadOnlyList<InsertStatus>>();
@@ -228,9 +285,19 @@ public sealed record MixerState
     public string? EnforcedDefaultSource { get; init; }
 
     /// <summary>Application streams currently placed in channels.</summary>
+    public bool AppVolumeSupported { get; init; }
+    public double AppVolumeMaximum { get; init; } = PipeWireAdapter.MaxSinkVolume;
     public IReadOnlyList<StreamAssignment> Streams { get; init; } = [];
 
     public bool PreserveBrowserOutputs { get; init; }
+
+    public bool RouteAppsByDefault { get; init; } = true;
+
+    /// <summary>The forced block size in frames, or null when PipeWire chooses.</summary>
+    public int? BlockSize { get; init; }
+
+    /// <summary>The block sizes setBlockSize accepts, smallest first.</summary>
+    public IReadOnlyList<int> BlockSizes { get; init; } = Mixer.BlockSizes;
 
     public IReadOnlyList<BrowserTabState> BrowserTabs { get; init; } = [];
 
@@ -242,8 +309,8 @@ public sealed record MixerState
     public bool RenamedSinceStart { get; init; }
 
     /// <summary>
-    /// pipewire-pulse close to its open-file limit (see the manual, 5.8), or
-    /// null. Shown in the layout editor, where the next addition would hit it.
+    /// pipewire-pulse or PipeWire close to its open-file limit (see the
+    /// manual, 5.8), or null. Shown in the layout editor, where the next addition would hit it.
     /// </summary>
     public string? LayoutWarning { get; init; }
 }
@@ -254,6 +321,15 @@ public sealed partial record MixStatus(string Id, string Name, double Volume, bo
 {
     /// <summary>Editable, and not the last remaining monitor mix.</summary>
     public bool Deletable { get; init; }
+
+    /// <summary>
+    /// Whether this monitor mix hears the microphones dry, before their
+    /// software effects (<c>setMonitorDry</c>); null on every other mix.
+    /// </summary>
+    public bool? MonitorDry { get; init; }
+
+    /// <summary>The mix's output EQ, reported as a microphone's EQ is, with processing <c>software</c>.</summary>
+    public MicEqState? Eq { get; init; }
 }
 
 /// <param name="Present">
@@ -293,8 +369,37 @@ public sealed partial record ChannelStatus(string Id, string Name,
     /// </summary>
     public double? Volume { get; init; }
 
+    /// <summary>
+    /// Every send of the channel plays at one level (<c>setLinkedSends</c>):
+    /// a level written to one send goes to all of them. Mutes stay per mix.
+    /// </summary>
+    public bool LinkedSends { get; init; }
+
+    /// <summary>
+    /// A capture input's gain, its source's volume, and the source's own
+    /// mute, on a source OpenXLR does not drive; null on every other channel,
+    /// on a capture input that takes a Wave unit's input, and while the
+    /// source is missing.
+    /// </summary>
+    public CaptureGainStatus? CaptureGain { get; init; }
+
+    /// <summary>The own clock (<c>setCaptureOwnClock</c>) on a capture input; null on every other channel.</summary>
+    public CaptureClockStatus? OwnClock { get; init; }
+
     /// <summary>The microphone EQ, on a microphone channel; null on every other channel.</summary>
     public MicEqState? Eq { get; init; }
+
+    /// <summary>Noise removal, on every channel that carries the EQ; null on every other channel.</summary>
+    public MicNoiseState? Noise { get; init; }
+
+    /// <summary>The voice changer, on every channel that carries the EQ; null on every other channel.</summary>
+    public MicVoiceState? Voice { get; init; }
+
+    /// <summary>The compressor on this computer, on every channel that carries the EQ; null on every other channel.</summary>
+    public MicCompressorState? Compressor { get; init; }
+
+    /// <summary>The expander on this computer, on every channel that carries the EQ; null on every other channel.</summary>
+    public MicExpanderState? Expander { get; init; }
 }
 
 
@@ -325,6 +430,15 @@ public sealed record StreamAssignment(int Id, int Serial, string Label, string I
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool BrowserHeld { get; init; }
+
+    /// <summary>Saved application playback volume. Null leaves stream volume to the desktop.</summary>
+    public double? Volume { get; init; }
+
+    /// <summary>
+    /// The level the application's newest playback stream has now, on the
+    /// same scale, whoever set it; null when none is playing or it reports none.
+    /// </summary>
+    public double? LiveVolume { get; init; }
 
     /// <summary>
     /// While <see cref="BrowserHeld"/>, the application channel a live stream

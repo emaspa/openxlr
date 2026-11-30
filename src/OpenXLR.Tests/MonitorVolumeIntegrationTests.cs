@@ -239,6 +239,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         // default device rather than an OpenXLR API command.
         ProcessResult command = ProcessRunner.Run("pactl", ["set-sink-volume", "@DEFAULT_SINK@", "40%"]);
         Assert.True(command.Ok, command.Stderr);
+        Assert.True(SpinWait.SpinUntil(() => pw.GetSinkVolume("test_headphones") == .4, TimeSpan.FromSeconds(3)));
         Assert.True(mixer.SyncDeviceVolumes());
         Assert.Equal(0.4, mixer.Snapshot().OutputVolume);
         Assert.Equal(0.4, pw.GetSinkVolume("test_speakers"));
@@ -249,6 +250,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         Assert.True(SpinWait.SpinUntil(() => (node = pw.FindNodeId("test_headphones") ?? 0) != 0, TimeSpan.FromSeconds(3)));
         command = ProcessRunner.Run("wpctl", ["set-volume", node.ToString(), "0.3"]);
         Assert.True(command.Ok, command.Stderr);
+        Assert.True(SpinWait.SpinUntil(() => pw.GetSinkVolume("test_headphones") == .3, TimeSpan.FromSeconds(3)));
         Assert.True(mixer.SyncDeviceVolumes());
         Assert.Equal(0.3, mixer.Snapshot().OutputVolume);
         Assert.Equal(0.3, pw.GetSinkVolume("test_speakers"));
@@ -258,6 +260,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         // quieter with the mixer believing both are at 120%.
         command = ProcessRunner.Run("pactl", ["set-sink-volume", "@DEFAULT_SINK@", "120%"]);
         Assert.True(command.Ok, command.Stderr);
+        Assert.True(SpinWait.SpinUntil(() => pw.GetSinkVolume("test_headphones") == 1.2, TimeSpan.FromSeconds(3)));
         Assert.True(mixer.SyncDeviceVolumes());
         Assert.Equal(1.2, mixer.Snapshot().OutputVolume);
         Assert.Equal(1.2, pw.GetSinkVolume("test_speakers"));
@@ -265,6 +268,7 @@ public sealed partial class MonitorVolumeIntegrationTests
 
         command = ProcessRunner.Run("pactl", ["set-sink-volume", "@DEFAULT_SINK@", "150%"]);
         Assert.True(command.Ok, command.Stderr);
+        Assert.True(SpinWait.SpinUntil(() => pw.GetSinkVolume("test_headphones") == 1.5, TimeSpan.FromSeconds(3)));
         Assert.True(mixer.SyncDeviceVolumes());
         Assert.Equal(1.5, mixer.Snapshot().OutputVolume);
         Assert.Equal(1.5, pw.GetSinkVolume("test_speakers"));
@@ -279,6 +283,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         mixer.SetMonitorOutputs(["test_headphones", "test_speakers"]);
         command = ProcessRunner.Run("pactl", ["set-sink-volume", "@DEFAULT_SINK@", "52%"]);
         Assert.True(command.Ok, command.Stderr);
+        Assert.True(SpinWait.SpinUntil(() => pw.GetSinkVolume("test_headphones") == .52, TimeSpan.FromSeconds(3)));
         Assert.True(mixer.SyncDeviceVolumes());
         Assert.Equal(0.52, mixer.Snapshot().OutputVolume);
         Assert.Equal(0.52, pw.GetSinkVolume("test_speakers"));
@@ -321,6 +326,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         Assert.True(SpinWait.SpinUntil(() => pw.GetSinkVolume("retry_second") is null, TimeSpan.FromSeconds(3)));
         ProcessResult command = ProcessRunner.Run("pactl", ["set-sink-volume", "retry_first", "20%"]);
         Assert.True(command.Ok, command.Stderr);
+        Assert.True(SpinWait.SpinUntil(() => pw.GetSinkVolume("retry_first") == .2, TimeSpan.FromSeconds(3)));
         Assert.True(mixer.SyncDeviceVolumes());
         Assert.Equal(0.2, mixer.Snapshot().OutputVolume);
 
@@ -359,6 +365,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         Assert.True(SpinWait.SpinUntil(() => pw.GetSinkVolume("stale_second") is null, TimeSpan.FromSeconds(3)));
         ProcessResult command = ProcessRunner.Run("pactl", ["set-sink-volume", "stale_first", "20%"]);
         Assert.True(command.Ok, command.Stderr);
+        Assert.True(SpinWait.SpinUntil(() => pw.GetSinkVolume("stale_first") == .2, TimeSpan.FromSeconds(3)));
         Assert.True(mixer.SyncDeviceVolumes());
         pw.CreateNullSink("stale_second", "Stale second");
         pw.SetSinkVolume("stale_second", 0.6);
@@ -536,7 +543,7 @@ public sealed partial class MonitorVolumeIntegrationTests
     /// recording <paramref name="output"/>, and require the settled recording
     /// to sit at <paramref name="expected"/>.
     /// </summary>
-    private static void CaptureLevel(double expected, string source, string output)
+    private static void CaptureLevel(double expected, string source, string output, bool virtualMicrophone = false)
     {
         var result = ProcessRunner.Run("python3", ["-c", """
             import struct, subprocess, sys, tempfile
@@ -550,7 +557,10 @@ public sealed partial class MonitorVolumeIntegrationTests
             if '--raw' in subprocess.check_output(['pw-cat', '--help'], text=True):
                 args.append('--raw')
             capture = tempfile.TemporaryFile()
-            record = subprocess.Popen(['pw-cat', '--record', *args, '--properties={ node.link-group = openxlr-test-record }', '--target', sys.argv[3], '--properties={ stream.capture.sink = true }', '-'], stdout=capture, stderr=subprocess.PIPE)
+            recorder = (['parec', '--raw', '--format=float32le', '--rate=48000', '--channels=2', '--latency-msec=20', '--device=' + sys.argv[3]]
+                        if sys.argv[4] == 'microphone' else
+                        ['pw-cat', '--record', *args, '--properties={ node.link-group = openxlr-test-record }', '--target', sys.argv[3], '--properties={ stream.capture.sink = true }', '-'])
+            record = subprocess.Popen(recorder, stdout=capture, stderr=subprocess.PIPE)
             play = None
             try:
                 play = subprocess.Popen(['pw-cat', '--playback', *args, '--properties={ node.link-group = openxlr-test-playback }', '--target', sys.argv[2], '-'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -587,7 +597,7 @@ public sealed partial class MonitorVolumeIntegrationTests
                     process.wait()
                 capture.close()
             """, expected.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            source, output], TimeSpan.FromSeconds(20));
+            source, output, virtualMicrophone ? "microphone" : "sink"], TimeSpan.FromSeconds(20));
         Assert.True(result.Ok, result.StdoutText + result.Stderr);
     }
 

@@ -18,7 +18,7 @@ namespace OpenXLR.UI;
 
 /// <summary>
 /// The response graph's geometry: frequency on a log axis from 20 Hz to
-/// 20 kHz, gain from -12 to +12 dB, and the curve sampled from
+/// 20 kHz, gain from -20 to +20 dB, and the curve sampled from
 /// <see cref="EqResponse"/>, so what is drawn is what the daemon runs.
 /// </summary>
 public static class EqCurve
@@ -29,7 +29,10 @@ public static class EqCurve
     public const double MinFrequency = 20, MaxFrequency = 20000;
 
     /// <summary>The gain axis runs from minus this to plus this, the range of a band's gain.</summary>
-    public const double GainRange = 12;
+    public const double GainRange = MicEq.MaxGain;
+
+    /// <summary>The gain axis has a line every this many dB and a label on every other line.</summary>
+    public const double GainGridStep = 5;
 
     /// <summary>The frequencies the axis is labelled at, which are also where the six regions meet.</summary>
     public static readonly double[] Edges = [20, 80, 300, 1400, 5000, 12000, 20000];
@@ -74,12 +77,15 @@ public static class EqCurve
     public static double FrequencyOf(int i, int count) => Math.Pow(10, LogMin + (LogMax - LogMin) * i / (count - 1));
 
     /// <summary>The cascade of the bands that are on, as points across the plot.</summary>
-    public static Point[] Sum(IReadOnlyList<EqBand> bands, Rect plot, int count) =>
-        [.. Enumerable.Range(0, count).Select(i =>
+    public static Point[] Sum(IReadOnlyList<EqBand> bands, double gainDb, Rect plot, int count)
+    {
+        EqCoefficients[] coefficients = [.. bands.Where(b => b.Enabled).Select(b => EqResponse.Coefficients(b, SampleRate))];
+        return [.. Enumerable.Range(0, count).Select(i =>
         {
             double hz = FrequencyOf(i, count);
-            return new Point(X(hz, plot), Y(EqResponse.CascadeDb(bands, SampleRate, hz), plot));
+            return new Point(X(hz, plot), Y(gainDb + coefficients.Sum(c => EqResponse.MagnitudeDb(c, SampleRate, hz)), plot));
         })];
+    }
 
     /// <summary>One band's own curve.</summary>
     public static Point[] Band(EqBand band, Rect plot, int count)
@@ -182,7 +188,7 @@ public sealed class EqGraph : Panel
         foreach (EqHandle handle in _handles) handle.InvalidateVisual();
     }
 
-    /// <summary>The four handles, in band order.</summary>
+    /// <summary>The handles, in band order.</summary>
     public IReadOnlyList<EqHandle> Handles => _handles;
 
     internal IReadOnlyList<EqRegion> RegionLabels => _regions;
@@ -230,6 +236,13 @@ public sealed class EqGraph : Panel
 
     private void OnModelChanged()
     {
+        if (_model is { } model && (_handles.Length != model.Bands.Count || _handles.Where((h, i) => !ReferenceEquals(h.Band, model.Bands[i])).Any()))
+        {
+            EndDrag();
+            foreach (EqHandle handle in _handles) Children.Remove(handle);
+            _handles = [.. model.Bands.Select(b => new EqHandle(this, b))];
+            foreach (EqHandle handle in _handles) Children.Add(handle);
+        }
         InvalidateArrange();
         _backdrop.InvalidateVisual();
         foreach (EqHandle handle in _handles) handle.InvalidateVisual();
@@ -296,6 +309,8 @@ public sealed class EqGraph : Panel
 
     internal static readonly string[] BandTokens = ["Ox.Eq.Band1", "Ox.Eq.Band2", "Ox.Eq.Band3", "Ox.Eq.Band4"];
 
+    internal static string BandToken(int index) => BandTokens[Math.Max(0, index) % BandTokens.Length];
+
     /// <summary>The graph's drawing, under the region labels and the handles; a panel's own rendering is sealed.</summary>
     internal void Draw(DrawingContext context)
     {
@@ -310,15 +325,16 @@ public sealed class EqGraph : Panel
             context.DrawRectangle(Live(i % 2 == 0 ? "Ox.Eq.ZoneA" : "Ox.Eq.ZoneB"), null, new Rect(left, plot.Top, right - left, plot.Height));
         }
 
-        // The grid: every 6 dB across, the region edges down, the 0 dB line marked.
+        // The grid: every 5 dB across, labelled every 10, the region edges down, the 0 dB line marked.
         var grid = new Pen(Live("Ox.Eq.Grid"), 1);
         var zero = new Pen(Live("Ox.Eq.GridLabel"), 1);
         var typeface = new Typeface(TextElement.GetFontFamily(this));
         IBrush label = Live("Ox.Eq.GridLabel");
-        for (double db = -EqCurve.GainRange; db <= EqCurve.GainRange; db += 6)
+        for (double db = -EqCurve.GainRange; db <= EqCurve.GainRange; db += EqCurve.GainGridStep)
         {
             double y = Math.Round(EqCurve.Y(db, plot)) + 0.5;
             context.DrawLine(db == 0 ? zero : grid, new Point(plot.Left, y), new Point(plot.Right, y));
+            if (db % (2 * EqCurve.GainGridStep) != 0) continue;
             var text = Text(db > 0 ? $"+{db:0}" : $"{db:0}", typeface, label);
             context.DrawText(text, new Point(plot.Left - 6 - text.Width, y - text.Height / 2));
         }
@@ -327,7 +343,8 @@ public sealed class EqGraph : Panel
             double x = Math.Round(EqCurve.X(hz, plot)) + 0.5;
             context.DrawLine(grid, new Point(x, plot.Top), new Point(x, plot.Bottom));
             var text = Text(EqCurve.Label(hz), typeface, label);
-            double left = Math.Clamp(x - text.Width / 2, 0, Bounds.Width - text.Width);
+            // A graph narrower than a label, as one in a step not laid out yet, keeps it at the left edge.
+            double left = Math.Clamp(x - text.Width / 2, 0, Math.Max(0, Bounds.Width - text.Width));
             context.DrawText(text, new Point(left, plot.Bottom + 3));
         }
 
@@ -343,11 +360,11 @@ public sealed class EqGraph : Panel
             {
                 if (!bands[i].Enabled) continue;
                 if (Shaping(EqCurve.Band(bands[i], plot, count), zeroLine) is { } shape)
-                    context.DrawGeometry(null, new Pen(Live(BandTokens[i]), BandCurveThickness), shape);
+                    context.DrawGeometry(null, new Pen(Live(BandToken(i)), BandCurveThickness), shape);
             }
 
             // The sum, over a light fill to 0 dB. While the EQ is off or compared, it is drawn in the off colour.
-            Point[] sum = EqCurve.Sum(bands, plot, count);
+            Point[] sum = EqCurve.Sum(bands, _model.GainDb, plot, count);
             double zeroY = EqCurve.Y(0, plot);
             var fill = new StreamGeometry();
             using (StreamGeometryContext g = fill.Open())
@@ -656,7 +673,7 @@ public sealed class EqHandle : Control
     {
         double size = _graph.HandleSize, r = size / 2;
         var centre = new Point(Bounds.Width / 2, Bounds.Height / 2);
-        IBrush colour = SkinService.LiveBrush(EqGraph.BandTokens[Band.Number - 1]);
+        IBrush colour = SkinService.LiveBrush(EqGraph.BandToken(Band.Number - 1));
         IBrush background = SkinService.LiveBrush("Ox.Eq.Background");
         if (Band.IsSelected || IsFocused)
             context.DrawEllipse(null, new Pen(SkinService.LiveBrush("Ox.Eq.HandleRing"), 2), centre, r + 3, r + 3);

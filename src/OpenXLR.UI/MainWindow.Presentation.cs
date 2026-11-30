@@ -97,22 +97,24 @@ public partial class MainWindow
 
         // MONITOR and APPLICATIONS: the same controls and the same
         // application objects, in other cells or another item template.
-        string monitor = layout?.Monitor ?? SkinLayoutTemplates.OutputPanel;
-        if (_monitorTemplate != monitor)
-        {
-            _monitorTemplate = monitor;
-            LayOutMonitor(MonitorControls.Bounds.Width > 0 ? MonitorControls.Bounds.Width : double.PositiveInfinity);
-        }
+        _monitorTemplate = layout?.Monitor ?? SkinLayoutTemplates.OutputPanel;
+        LayOutMonitor(MonitorControls.Bounds.Width > 0 ? MonitorControls.Bounds.Width : double.PositiveInfinity);
         string applications = layout?.Applications ?? SkinLayoutTemplates.ApplicationChips;
         int perColumn = layout?.ApplicationsPerColumn ?? SkinFormat.DefaultApplicationsPerColumn;
-        string shape = applications == SkinLayoutTemplates.ApplicationColumns ? $"{applications}:{perColumn}" : applications;
+        double maxTileWidth = (double)this.FindResource("Ox.AppColumns.TileMaxWidth")!;
+        string shape = applications == SkinLayoutTemplates.ApplicationColumns ? $"{applications}:{perColumn}:{maxTileWidth}" : applications;
         if (_applicationsShape != shape)
         {
             _applicationsShape = shape;
             bool list = applications == SkinLayoutTemplates.ApplicationList;
             // Columns hold tiles of one width, so the tiles of a column line up.
             ApplicationRows.ItemsPanel = applications == SkinLayoutTemplates.ApplicationColumns
-                ? new FuncTemplate<Panel?>(() => new ApplicationColumnsPanel { PerColumn = perColumn })
+                ? new FuncTemplate<Panel?>(() =>
+                {
+                    var panel = new TileColumnsPanel { PerColumn = perColumn, MaxTileWidth = maxTileWidth };
+                    Grid.SetIsSharedSizeScope(panel, true);
+                    return panel;
+                })
                 : (ITemplate<Panel?>)this.FindResource(list ? "ApplicationListPanel" : "ApplicationChipsPanel")!;
             ApplicationRows.ItemTemplate = (Avalonia.Controls.Templates.IDataTemplate)this.FindResource(
                 list ? "ApplicationLine" : applications == SkinLayoutTemplates.ApplicationColumns ? "ApplicationTile" : "ApplicationChip")!;

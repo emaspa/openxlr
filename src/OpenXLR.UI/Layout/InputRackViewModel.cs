@@ -17,8 +17,10 @@ public enum InputStripKind
     Xlr1,
     /// <summary>The second XLR input, on an interface with two or bound to a source.</summary>
     Xlr2,
-    /// <summary>The USB Aux and Line In stage: its level and level lock.</summary>
+    /// <summary>The USB Aux input stage: its level and level lock.</summary>
     AuxIn,
+    /// <summary>The Wave XLR Pro's analog Line In: its gain.</summary>
+    LineIn,
     /// <summary>A channel applications play into: its name and meter.</summary>
     Application,
     /// <summary>A channel bound to another capture device: its name and meter, and the interface's controls when it carries the interface's microphone.</summary>
@@ -27,7 +29,7 @@ public enum InputStripKind
 
 /// <summary>
 /// INPUTS as a rack: one strip per channel, in the mixer's channel order. A
-/// strip for an XLR input or the Aux In stage stands for the hardware
+/// strip for an XLR input, the Aux In stage or the Line In stands for the hardware
 /// controls the INPUTS panel has always shown for it, bound to the same
 /// <see cref="MainViewModel"/> properties, so every capability, lock and
 /// phantom settling rule there applies here unchanged. The interface's
@@ -79,6 +81,7 @@ public sealed class InputRackViewModel : IDisposable
     {
         InputStripKind.Xlr1 or InputStripKind.Xlr2 => SkinStripParts.InputRow,
         InputStripKind.AuxIn => [SkinStripParts.Identity, SkinStripParts.Meter, SkinStripParts.Gain, SkinStripParts.HardwareControls],
+        InputStripKind.LineIn => [SkinStripParts.Identity, SkinStripParts.Meter, SkinStripParts.Gain, SkinStripParts.HardwareControls],
         // A capture channel has its source chip and its chain, and the interface's
         // gain and switches while it carries the interface's microphone.
         InputStripKind.Capture => SkinStripParts.InputRow,
@@ -92,6 +95,7 @@ public sealed class InputRackViewModel : IDisposable
         { IsHardware: true, Id: "xlr1" } => InputStripKind.Xlr1,
         { IsHardware: true, Id: "xlr2" } => InputStripKind.Xlr2,
         { IsHardware: true, Id: "aux" } => InputStripKind.AuxIn,
+        { IsHardware: true, Id: "line" } => InputStripKind.LineIn,
         { CaptureSource: not null } => InputStripKind.Capture,
         _ => InputStripKind.Application,
     };
@@ -175,7 +179,10 @@ public sealed class InputStripViewModel : ViewModelBase
     /// Whether this channel has the part now. The gain and the switches belong
     /// to the interface's input, so a strip bound to another source has
     /// neither, except XLR 1's software low cut and ClipGuard, and a capture
-    /// channel carrying the interface's microphone has both. The gain part
+    /// channel carrying the interface's microphone has both. A capture input
+    /// with a gain of its own keeps the switches part for its source's mute,
+    /// where a carried unit's mute would be, and any capture input keeps it
+    /// for its Own clock switch. The gain part
     /// also holds the channel's own volume, which every channel has once the
     /// daemon reports one, so a bound strip keeps the part for its volume.
     /// </summary>
@@ -183,8 +190,12 @@ public sealed class InputStripViewModel : ViewModelBase
     {
         (InputStripKind.Xlr1, SkinStripParts.HardwareControls) => CarriesUnit || CarriesExtraUnit || Main.ShowSoftLowCut || Main.ShowSoftClipGuard,
         (InputStripKind.Xlr1 or InputStripKind.Xlr2, SkinStripParts.Gain) => CarriesUnit || CarriesExtraUnit || Channel.HasVolume,
-        (InputStripKind.Xlr2 or InputStripKind.Capture, SkinStripParts.HardwareControls) => CarriesUnit || CarriesExtraUnit,
-        (InputStripKind.Capture or InputStripKind.Application, SkinStripParts.Gain) => CarriesUnit || CarriesExtraUnit || Channel.HasVolume,
+        (InputStripKind.Xlr2, SkinStripParts.HardwareControls) => CarriesUnit || CarriesExtraUnit,
+        (InputStripKind.Capture, SkinStripParts.HardwareControls) => CarriesUnit || CarriesExtraUnit || ShowsCaptureMute || ShowsOwnClock,
+        (InputStripKind.Capture or InputStripKind.Application, SkinStripParts.Gain) => CarriesUnit || CarriesExtraUnit || Channel.HasVolume
+            || ShowsCaptureGain,
+        (InputStripKind.LineIn, SkinStripParts.Gain) => Main.CapLineInput || Channel.HasVolume,
+        (InputStripKind.LineIn, SkinStripParts.HardwareControls) => Main.CapLineInput,
         (InputStripKind.Capture, SkinStripParts.Binding) => CapturePartOrdered(part),
         (InputStripKind.Capture, SkinStripParts.Effects) => Channel.HasInserts && CapturePartOrdered(part),
         _ => true,
@@ -204,8 +215,21 @@ public sealed class InputStripViewModel : ViewModelBase
     /// <summary>The strip draws an additional interface's gain and switches.</summary>
     public bool CarriesExtraUnit => Channel.CarriesExtraUnit;
 
-    /// <summary>The strip draws the channel's own volume, under the interface's gain or Aux In level where it has one.</summary>
+    /// <summary>The strip draws the channel's own volume, under the interface's gain, Aux In's level, Line In's gain or a capture input's gain where it has one.</summary>
     public bool ShowsVolume => Channel.HasVolume;
+
+    /// <summary>
+    /// The strip draws a capture input's own gain, its source's volume: the
+    /// daemon reports one, which it does only while the channel carries no
+    /// Wave unit's input, whose gain the strip draws instead.
+    /// </summary>
+    public bool ShowsCaptureGain => Kind == InputStripKind.Capture && Channel.ShowsCaptureGain;
+
+    /// <summary>The strip draws a capture input's own mute, its source's, beside that gain.</summary>
+    public bool ShowsCaptureMute => Kind == InputStripKind.Capture && Channel.ShowsCaptureMute;
+
+    /// <summary>The strip draws a capture input's Own clock switch: the daemon reports one for it.</summary>
+    public bool ShowsOwnClock => Kind == InputStripKind.Capture && Channel.HasOwnClock;
 
     internal void RefreshSpec()
     {
@@ -264,12 +288,15 @@ public sealed class InputStripViewModel : ViewModelBase
             case nameof(ChannelViewModel.IsEditable): Raise(nameof(HandleHidden)); break;
             case nameof(ChannelViewModel.Name): Raise(nameof(LeftLevelName)); Raise(nameof(RightLevelName)); break;
             case nameof(ChannelViewModel.HasVolume): RefreshSpec(); Raise(nameof(ShowsVolume)); break;
+            case nameof(ChannelViewModel.ShowsCaptureGain): RefreshSpec(); Raise(nameof(ShowsCaptureGain)); break;
+            case nameof(ChannelViewModel.ShowsCaptureMute): RefreshSpec(); Raise(nameof(ShowsCaptureMute)); break;
+            case nameof(ChannelViewModel.HasOwnClock): RefreshSpec(); Raise(nameof(ShowsOwnClock)); break;
             case nameof(ChannelViewModel.Inserts): Raise(nameof(Inserts)); Raise(nameof(InsertsKey)); RefreshSpec(); break;
             case nameof(ChannelViewModel.ShownUnitInput):
-                Raise(nameof(Unit)); Raise(nameof(CarriesUnit)); RefreshSpec();
+                Raise(nameof(Unit)); Raise(nameof(CarriesUnit)); Raise(nameof(ShowsCaptureGain)); Raise(nameof(ShowsCaptureMute)); RefreshSpec();
                 break;
             case nameof(ChannelViewModel.ExtraUnitInput):
-                Raise(nameof(ExtraUnit)); Raise(nameof(CarriesExtraUnit)); RefreshSpec();
+                Raise(nameof(ExtraUnit)); Raise(nameof(CarriesExtraUnit)); Raise(nameof(ShowsCaptureGain)); Raise(nameof(ShowsCaptureMute)); RefreshSpec();
                 break;
             case nameof(ChannelViewModel.IsSourceBound): Raise(nameof(Shown)); break;
             case nameof(ChannelViewModel.IsHardware) or nameof(ChannelViewModel.CaptureSource):
@@ -281,6 +308,7 @@ public sealed class InputStripViewModel : ViewModelBase
     private void OnMainChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(MainViewModel.HasXlr2) && Kind == InputStripKind.Xlr2) Raise(nameof(Shown));
+        if (e.PropertyName is nameof(MainViewModel.CapLineInput) && Kind == InputStripKind.LineIn) RefreshSpec();
     }
 
     private void OnAppearanceChanged(object? sender, PropertyChangedEventArgs e)

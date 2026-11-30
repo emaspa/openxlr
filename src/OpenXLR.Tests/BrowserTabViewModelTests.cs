@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Net.WebSockets;
 using System.Reflection;
 using System.Text.Json.Nodes;
@@ -468,42 +469,105 @@ public sealed class BrowserTabViewModelTests
         await up.Task.WaitAsync(TimeSpan.FromSeconds(3));
         WebSocket socket = await connected.Task.WaitAsync(TimeSpan.FromSeconds(3));
         typeof(MainViewModel).GetProperty(nameof(MainViewModel.DaemonConnected))!.SetValue(model, true);
-        Report(model, false, new JsonArray(Tab()));
+        Report(model, false, new JsonArray(VolumeTab()));
         model.PreserveBrowserOutputs = true;
         JsonNode first = await commands.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal("setPreserveBrowserOutputs", first["cmd"]!.GetValue<string>());
         Assert.False(model.PreserveBrowserOutputs);
         Assert.False(model.CanSetBrowserRouting);
-        Report(model, true, new JsonArray(Tab()));
+        Report(model, true, new JsonArray(VolumeTab()));
         Assert.False(model.PreserveBrowserOutputs);
         Assert.False(model.BrowserTabs[0].CanEdit);
-        Report(model, false, new JsonArray(Tab()));
-        await Reply(first, "routing unavailable");
-        await Until(() => model.CanSetBrowserRouting);
+        Assert.False(model.BrowserTabs[0].PlaybackVolume.Enabled);
+        Report(model, false, new JsonArray(VolumeTab()));
+        await ReplyAndWait(first, "routing unavailable");
         Assert.False(model.PreserveBrowserOutputs);
         Assert.Equal("routing unavailable", model.Status);
         model.PreserveBrowserOutputs = true;
         JsonNode second = await commands.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
-        Report(model, true, new JsonArray(Tab()));
-        await Reply(second);
-        await Until(() => model.PreserveBrowserOutputs);
+        Report(model, true, new JsonArray(VolumeTab()));
+        await ReplyAndWait(second);
+        Assert.True(model.PreserveBrowserOutputs);
         Assert.True(model.BrowserTabs[0].CanEdit);
+        Assert.True(model.BrowserTabs[0].PlaybackVolume.Enabled);
         Assert.False(commands.Reader.TryRead(out _));
 
         // Another client can change the value again before our acknowledgement resumes.
         model.PreserveBrowserOutputs = false;
         JsonNode third = await commands.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
-        Report(model, false, new JsonArray(Tab()));
-        Report(model, true, new JsonArray(Tab()));
-        await Reply(third);
-        await Until(() => model.CanSetBrowserRouting);
+        Report(model, false, new JsonArray(VolumeTab()));
+        Report(model, true, new JsonArray(VolumeTab()));
+        await ReplyAndWait(third);
         Assert.True(model.PreserveBrowserOutputs);
-        Report(model, false, new JsonArray(Tab()));
+        model.PreserveBrowserOutputs = false;
+        JsonNode fourth = await commands.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
+        Report(model, false, new JsonArray(VolumeTab()));
+        await ReplyAndWait(fourth);
         Assert.False(model.PreserveBrowserOutputs);
         Assert.False(model.BrowserTabs[0].CanEdit);
+        Assert.False(model.BrowserTabs[0].PlaybackVolume.Enabled);
 
-        Task Reply(JsonNode command, string? error = null) => SocketTestServer.Send(socket,
-            new { type = "commandResult", requestId = command["requestId"]!.GetValue<string>(), error }, CancellationToken.None);
+        static JsonObject VolumeTab()
+        {
+            JsonObject tab = Tab();
+            tab["volumeSupported"] = true;
+            return tab;
+        }
+
+        async Task ReplyAndWait(JsonNode command, string? error = null)
+        {
+            var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            // The view model announces that the control is ready after updating the status and tabs.
+            void OnPropertyChanged(object? sender, PropertyChangedEventArgs change)
+            {
+                if (change.PropertyName == nameof(MainViewModel.CanSetBrowserRouting) && model.CanSetBrowserRouting)
+                    completed.TrySetResult();
+            }
+
+            model.PropertyChanged += OnPropertyChanged;
+            try
+            {
+                await SocketTestServer.Send(socket,
+                    new { type = "commandResult", requestId = command["requestId"]!.GetValue<string>(), error }, CancellationToken.None);
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            }
+            finally { model.PropertyChanged -= OnPropertyChanged; }
+        }
+    }
+
+    [Fact]
+    public async Task MonitorBoostRespectsTheCompanionsPlaybackCeiling()
+    {
+        await using var client = new DaemonClient();
+        var model = new MainViewModel(client);
+        model.OutputVolumeRange.Boost = true;
+        var legacy = Tab(id: 1);
+        legacy["volumeSupported"] = true;
+        legacy["volume"] = 1d;
+        var modern = Tab(id: 2);
+        modern["volumeSupported"] = true;
+        modern["volumeBoostSupported"] = true;
+        modern["volumeMaximum"] = 1.25;
+        modern["volume"] = 1.22;
+        // The browser plays at 130%, so the daemon leaves this tab 115%.
+        var loudBrowser = Tab(id: 3);
+        loudBrowser["volumeSupported"] = true;
+        loudBrowser["volumeBoostSupported"] = true;
+        loudBrowser["volumeMaximum"] = 1.15;
+        Report(model, true, new JsonArray(legacy, modern, loudBrowser));
+
+        var oldVolume = model.BrowserTabs[0].PlaybackVolume;
+        Assert.Equal(1, oldVolume.Maximum);
+        Assert.Equal(Localizer.Text("TabPlaybackBoostUnavailable"), oldVolume.Hint);
+        var newVolume = model.BrowserTabs[1].PlaybackVolume;
+        Assert.Equal(1.25, newVolume.Maximum);
+        Assert.Equal("122%", newVolume.Label);
+        Assert.Equal(Localizer.Text("TabPlaybackVolumeHint"), newVolume.Hint);
+        var heldVolume = model.BrowserTabs[2].PlaybackVolume;
+        Assert.Equal(1.15, heldVolume.Maximum);
+        Assert.Equal(Localizer.Text("TabPlaybackBoostHeldByBrowser"), heldVolume.Hint);
+        model.OutputVolumeRange.Boost = false;
+        Assert.Equal(Localizer.Text("TabPlaybackVolumeHint"), heldVolume.Hint);
     }
 
     internal static JsonObject Tab(string session = Session, int id = 7, string title = "A browser tab", string? channel = null,

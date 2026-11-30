@@ -16,14 +16,16 @@ or in a GitHub issue.
 - **Bugs with a way to reproduce them.** The archive again, plus what
   you did and what you expected. The daemon's journal is
   `journalctl --user -u openxlr-daemon`.
-- **A translation of the UI.** The UI ships in English and reads
-  every string from one catalogue; a language is a copy of it with the
-  values translated. [docs/localization.md](docs/localization.md) has the
+- **A translation of the UI.** The UI ships in English, German,
+  Spanish, French, Italian, Tagalog, Cebuano and Serbian, every string read from
+  one catalogue; a new language is a copy of it with the values
+  translated. [docs/localization.md](docs/localization.md) has the
   steps. Only translate a language you read and write well.
 - **Code.** The [roadmap](docs/roadmap.md) is the priority list. Right
-  now mixer stability and the mixer's presentation (per-mix
-  customization) come before plugin-host expansion; a pull request in
-  that order of priorities is easier to take than one against it. Ask first for anything large, so the work
+  now stability and correctness on real hardware come before new
+  features, and plugin work is limited to fixes. A pull request names the
+  issue or roadmap item it serves; one that follows that order is easier
+  to take than one against it. Ask first for anything large, so the work
   is not done twice or built on a model that is about to change.
 
 ## Building and testing
@@ -44,18 +46,35 @@ python3 tools/test-installation-receipt.py
 python3 packaging/yabridge/test-receipt.py
 node --check plugin/com.emaspa.openxlr.sdPlugin/plugin.mjs
 node --test plugin/tests/*.test.mjs
+python3 -m json.tool browser/chromium/manifest.json >/dev/null
+python3 -m json.tool browser/native-host.json >/dev/null
+for file in browser/chromium/*.mjs; do node --check "$file"; done
 node --test browser/tests/*.test.mjs
 node --check browser/tests/chromium-integration.mjs
+node --check packaging/gnome/openxlr-focus@emaspa.github.com/extension.js
+node --test packaging/gnome/tests/*.test.mjs
+python3 -m json.tool packaging/gnome/openxlr-focus@emaspa.github.com/metadata.json >/dev/null
+dbus-run-session -- gjs -m packaging/gnome/tests/bus.mjs  # private GIO/D-Bus tests; gjs and dbus
 python3 -I tools/browser-extension.py --check  # the Store zip (no manifest key) and the release tar.gz (the key), every referenced file present
 python3 tools/test-browser-extension.py
+python3 -I tools/deck-plugin.py --check  # the release's deck plugin zip, reproducible, every file its manifest names present
+python3 tools/test-deck-plugin.py
+python3 tools/test-release-attach.py  # release assets go on one draft, never on a published release
 python3 -m json.tool plugin/com.emaspa.openxlr.sdPlugin/manifest.json >/dev/null
 python3 -m json.tool packaging/omarchy/openxlr.mixer/manifest.json >/dev/null
 python3 tools/deck-skins.py --check  # regenerate with no flag after changing embedded skins or colour defaults
 python3 tools/deck-icons.py --check  # regenerate with no flag after changing LayoutIcons.cs
+python3 tools/deck-segments.py --check  # regenerate with no flag after changing the OpenXLR Segment 14 font
 python3 tools/eq-reference.py --check  # regenerate with no flag after changing the EQ reference settings
+python3 tools/starter-sounds.py --check  # the soundboard's starter sounds; regenerate with no flag after changing their table
 python3 packaging/flatpak/test-package.py  # the Flatpak manifest and its files
 python3 packaging/flatpak/nuget-sources.py --check  # regenerate with no flag after a package change
-shellcheck --severity=error tools/check-version.sh tools/check-locked-restore.sh tools/ci-install-packages.sh packaging/ppa/make-source.sh
+python3 packaging/flatpak/cargo-sources.py --check  # regenerate with no flag after a change to native/deepfilter/Cargo.lock
+python3 packaging/check-deepfilter.py  # every package builds DeepFilterNet in, with the pinned model
+python3 packaging/check-winhost.py  # every package but the Flatpak builds the Windows plugin host in, Wine only suggested
+python3 packaging/ppa/test-prune-cargo-vendor.py  # the PPA's pruned crates still pass cargo's checksums
+shellcheck --severity=error tools/check-version.sh tools/check-locked-restore.sh tools/ci-install-packages.sh tools/ci-test-scope.sh packaging/ppa/make-source.sh packaging/omarchy/openxlr-omarchy-enable packaging/flatpak/openxlr-flatpak-service packaging/openxlr-control
+python3 tools/test-ci-test-scope.py            # CI jobs selected for changed paths
 tools/check-version.sh                          # the six version locations agree
 tools/check-locked-restore.sh                   # every packaging path restores locked
 tools/check-openapi.py docs/openapi-v1.json     # the HTTP API document keeps its shape
@@ -64,15 +83,23 @@ python3 tools/check-omarchy.py  # Qt 6 QML tools, with external type declaration
 python3 tools/omarchy-skins.py --check  # embedded meter tokens match the generated table
 QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input packaging/omarchy/tests
 node --test packaging/omarchy/tests/*.test.mjs
-shellcheck --severity=error packaging/omarchy/openxlr-omarchy-enable
-make -C native  # C/C++, PipeWire, lilv, LV2 and X11 development headers
-make -C native test-audio test-clap test-lv2 test-vst3 test-scan  # audio bounds, stall detection, CLAP bus layouts, latency reports, VST3 parameter and stream checks, scan phase markers
+make -C native  # C/C++, PipeWire, lilv, LV2, X11 and libsndfile development headers; cargo for DeepFilterNet (DEEPFILTER=0 builds without)
+make -C native test-audio test-clap test-lv2 test-vst3 test-scan  # audio bounds, stall detection, measured delay, the Windows host's disk identity on made-up disks, CLAP bus layouts, latency reports, VST3 parameter and stream checks, scan phase markers
 dotnet test src/OpenXLR.Tests/OpenXLR.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~Lv2BundleTests|FullyQualifiedName~PluginSearchPathTests"  # run with lilv installed, even if the earlier suite ran without it
 python3 tools/test-monitor-volume.py  # private PipeWire server and session bus; pipewire-pulse, wireplumber, pactl, dbus-daemon
 xvfb-run -a make -C native test-editor  # also needs Xvfb and xauth
+xvfb-run -a make -C native WINHOST=1 test-winhost-editor  # a Windows plugin's editor on the Windows plugin host, on a display of its own: mingw-w64, Wine and libXtst as well, and it says which is missing instead of failing
 make -C native test-sound-check  # Sound Check loop backend, no audio server
 make -C native test-eq  # microphone EQ backend against the cookbook table, no audio server
 make -C native test-duck  # duck detector, gain depth and timing, no audio server
+make -C native test-denoise  # noise removal, RNNoise and DeepFilterNet when built (cargo), no audio server
+make -C native test-voice  # voice changer: every voice bounded and near the input level, exact when off, clean switches, no audio server
+make -C native test-player  # soundboard player: decoding, limits, press modes and ramps, libsndfile, no audio server
+make -C native test-bridge  # clock bridge: ring, drift loop and resampler between two simulated clocks, no audio server
+python3 native/tests/incremental.py  # the Make plan after the builds above: nothing for an unchanged tree, only the objects that include a changed header
+make -C native clean-native && make -C native WINHOST=1  # the Windows plugin host; mingw-w64 gcc and g++, either thread model, and libdbus; clean-native again before a default build
+xvfb-run -a make -C native WINHOST=1 test-winhost  # the wine backend against the fixture plugins; Wine and Xvfb, and dbus-daemon and prlimit for the RTKit check on a private bus; a SKIP line names what is missing
+make -C native WINHOST=1 test-winhost-graph  # the wine backend as a node of a private PipeWire server; Wine, pipewire, pw-link and pw-dump
 OPENXLR_TEST_DESKTOP=1 xvfb-run -a dotnet test src/OpenXLR.Tests/OpenXLR.Tests.csproj -c Release --no-build --filter FullyQualifiedName~TrayWindowTests
 OPENXLR_TEST_LAYOUT=1 xvfb-run -a -s '-screen 0 2560x1440x24' dotnet test src/OpenXLR.Tests/OpenXLR.Tests.csproj -c Release --no-build --filter FullyQualifiedName~WindowLayoutTests
 OPENXLR_TEST_TOOLTIP=1 xvfb-run -a -s '-screen 0 1600x1000x24' dotnet test src/OpenXLR.Tests/OpenXLR.Tests.csproj -c Release --no-build --filter FullyQualifiedName~ToolTipInputTests
@@ -80,6 +107,24 @@ OPENXLR_TEST_SKIN=1 xvfb-run -a -s '-screen 0 2560x1440x24' dotnet test src/Open
 OPENXLR_TEST_EQ=1 xvfb-run -a -s '-screen 0 2560x1440x24' dotnet test src/OpenXLR.Tests/OpenXLR.Tests.csproj -c Release --no-build --filter FullyQualifiedName~EqEditorWindowTests  # also needs libXtst
 OPENXLR_TEST_CAPTURE=1 xvfb-run -a -s '-screen 0 2560x1440x24' dotnet test src/OpenXLR.Tests/OpenXLR.Tests.csproj -c Release --no-build --filter FullyQualifiedName~CaptureInputWindowTests
 ```
+
+Use `python3 tools/test-mixer-fit.py` to check the detached mixer's
+**Fit to window** mode across physical window sizes and display scales.
+It builds once, then starts one Xvfb session per scale. The default sweep
+uses nine window sizes, including portrait, ultrawide and 4K, at 100%,
+110%, 125%, 133%, 150%, 175%, 200% and 250%. It covers Wave, Broadcast and
+Compact Desk in Standard and Touch sizing. The layout CI runs this sweep.
+Its assertions report the skin, sizing mode, scale and requested size.
+
+To repeat a particular case with a screenshot, run:
+
+```sh
+python3 tools/test-mixer-fit.py --no-build --scale 150 --size 1273x500 --captures /tmp/openxlr-fit
+```
+
+Repeat `--scale` and `--size` to check multiple values. The sizes are
+physical pixels, with requests below the window's minimum clamped to
+that minimum. Omit `--no-build` to restore and build first.
 
 The monitor gain test plays a constant 0.1 signal, not a sine. On PipeWire
 1.0.x the two combine legs of a summed monitor feed are not sample-aligned,
@@ -101,7 +146,7 @@ routes no audio and is not part of CI.
 The optional Chromium acceptance run needs Playwright and Chrome for Testing
 151 or newer. Set `OPENXLR_PLAYWRIGHT_MODULE` to its `playwright/index.mjs`
 and `OPENXLR_TEST_CHROMIUM` to the Chrome executable, then run in a container
-without sound, USB or hidraw devices and with port 37890 free:
+without sound, USB or hidraw devices and with a private runtime directory:
 
 ```sh
 python3 tools/test-monitor-volume.py --command node browser/tests/chromium-integration.mjs
@@ -151,6 +196,11 @@ the session manager publishes the new link. Check both the tracked channel
 and the real stream destination instead of assuming they change together.
 The capture, output-route and key-control audio tests enable the registry
 subscription so they exercise the daemon's normal discovery path.
+The ducking fixture also sweeps monitor routes while awaiting its initial
+audio: a selected output may appear in the registry after selection. Later
+recovery checks run only the sweeps their assertions explicitly request.
+Run the general suite and private audio suite separately when they share a
+build output: environment-policy fixtures temporarily replace its native helper.
 
 The window layout test runs in its own process using X11 and isolated
 configuration, runtime and session-bus settings. It checks narrow plugin
@@ -173,7 +223,7 @@ the projects' runtime identifiers, so one restore covers it)
 and the Nix dependency list
 (`nix build .#openxlr.passthru.fetch-deps -o /tmp/fd && /tmp/fd packaging/nix/deps.json`)
 and commit both. Do not bump the version: releases do that in one
-commit across all five files.
+commit across all six files.
 
 Real hardware is the final test. Say in the pull request what you ran
 it on, or that you could not; the maintainer tests on a Wave XLR Pro
@@ -183,7 +233,7 @@ The native-enabled application build uses `-p:EnableNativeLv2Host=true`.
 Keep that flag when rebuilding a local installation that uses CLAP, VST3
 or native LV2 editors. Desktop acceptance checks must include plugin
 controls, resizing, moving and reopening editors; Xvfb tests do not replace
-those checks. The optional Windows bridge has a separate artifact workflow
+those checks. The optional yabridge companion has a separate artifact workflow
 and [package checks](packaging/yabridge/README.md).
 
 ## Dependency updates
@@ -204,12 +254,15 @@ push to a pull request cancels the run it replaces. To check a branch
 before its pull request exists, open the pull request as a draft or start
 CI by hand with `gh workflow run CI --ref <branch>`. The checks that need
 no .NET build run for every change. A change that touches only Markdown
-files other than `docs/skins.md`, pictures under `docs/`, or the deck
-plugin's script, pages and tests skips the build and tests, and the
-Omarchy QML check runs only when its own files or the workflow change.
-Skipped jobs count as passing for the required `ci-ok` check. Every night
-the whole CI runs on `main` with nothing skipped, and a failure opens an
-issue labelled `ci-nightly`, or comments on the open one. CodeQL
+files, PNG or SVG pictures under `docs/`, or the deck plugin's scripts,
+pages and tests skips the build and tests. The unit job still builds and
+runs when the change touches a document its tests read: `docs/skins.md`,
+`docs/manual.md`, `docs/install-from-source.md`, `docs/localization.md` or
+`docs/examples/skins/README.md`. The Omarchy QML check runs only when its
+own files or the workflow change. The Windows plugin host job runs only
+when a file under `native/` other than Markdown changes, or when the
+workflow or the CI scripts do.
+Skipped jobs count as passing for the required `ci-ok` check. CodeQL
 skips a change to `README.md` alone.
 
 - **Branch from `main`** and keep one topic per pull request. Split an
@@ -237,7 +290,9 @@ skips a change to `README.md` alone.
   values and the skin format); user-facing behaviour into
   [docs/manual.md](docs/manual.md) and, when it is a feature,
   [docs/features.md](docs/features.md). Tests live in
-  `src/OpenXLR.Tests` (xUnit) and `plugin/tests` (Node's test runner).
+  `src/OpenXLR.Tests` (xUnit), `plugin/tests`, `browser/tests`,
+  `packaging/gnome/tests` and `packaging/omarchy/tests` (Node's test
+  runner) and `native/tests`.
 - **Commit messages describe the work**, in plain sentences: what
   changed and why, no ticket-style tags, no attribution trailers, and
   no references to reviews or tools that helped write it. The subject
@@ -245,7 +300,7 @@ skips a change to `README.md` alone.
 - **Allow edits from maintainers** on the pull request; small fixes
   then land on your branch instead of a review round trip.
 
-Merged contributors are listed in the README's Credits and get the
+Merged contributors are credited in the release notes and get the
 Contributor role on Discord, with access to the private `#contributors`
 channel.
 
@@ -259,9 +314,10 @@ brief an agent should read before working on the tree.
 ## Code conventions
 
 - The UI (`OpenXLR.UI`) has no reference to `OpenXLR.Core`, so
-  nothing from libusb or lilv ends up in it. The two files both sides
-  need, `OpenXlrPaths.cs` and `ProcessRunner.cs`, are compiled into the
-  UI as linked sources; anything else shared goes the same way.
+  nothing from libusb or lilv ends up in it. The files both sides
+  need, `OpenXlrPaths.cs` and `ProcessRunner.cs` among them, are compiled
+  into the UI as linked sources (see `OpenXLR.UI.csproj`); anything else
+  shared goes the same way.
 - Every file under `~/.config/openxlr` is written through
   `OpenXlrPaths.WriteAtomic` (private modes, atomic replace), and every
   helper process runs through `ProcessRunner` (C locale, deadline,
@@ -282,6 +338,10 @@ brief an agent should read before working on the tree.
   cannot be run while other test classes start helpers: the write handle
   reaches their forked children and Linux answers exec with "Text file
   busy".
+- The unit test process gives Avalonia's UI dispatcher to a thread of its
+  own before any test runs (`TestUi` in `src/OpenXLR.Tests`), as the UI's
+  main thread has it. A test outside the X11 window fixtures that binds or
+  drives controls does that work through `TestUi.Run`.
 - The UI holds no colour, font size or corner radius of its own. A
   new surface reads an `Ox.*` resource with `DynamicResource`, and a new
   value is added to `src/OpenXLR.UI/Skinning/SkinTokens.cs`, then to its

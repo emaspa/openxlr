@@ -16,7 +16,6 @@ public partial class AboutWindow : Window
     private static void OpenUrl(string url) => ExternalLink.Open(url);
 
     private void OnRepo(object? sender, RoutedEventArgs e) => OpenUrl("https://github.com/emaspa/openxlr");
-    private void OnCredits(object? sender, RoutedEventArgs e) => OpenUrl("https://github.com/emaspa/openxlr#credits");
     private void OnDiscord(object? sender, RoutedEventArgs e) => OpenUrl("https://discord.gg/4bswtnGPW4");
     private void OnReddit(object? sender, RoutedEventArgs e) => OpenUrl("https://www.reddit.com/r/OpenXLR/");
     private void OnCoffee(object? sender, RoutedEventArgs e) => OpenUrl("https://buymeacoffee.com/emaspa");
@@ -27,8 +26,9 @@ public partial class AboutWindow : Window
 /// <summary>The app version, from the assembly (set once in Directory.Build.props).</summary>
 public static class AppVersion
 {
-    public static readonly string Current =
+    public static readonly string BuildVersion =
         Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
-            .InformationalVersion.Split('+')[0] ?? "0.0.0";
+            .InformationalVersion ?? "0.0.0";
+    public static readonly string Current = BuildVersion.Split('+')[0];
 }

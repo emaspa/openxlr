@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 
 namespace OpenXLR.UI;
 
-internal sealed record BrowserNativeTab(int Id, string Site, string Title, bool Capturing, string? Error = null, string? Activation = null);
+internal sealed record BrowserNativeTab(int Id, string Site, string Title, bool Capturing, string? Error = null, string? Activation = null, bool VolumeSupported = false, bool VolumeBoostSupported = false);
 
 /// <summary>A bounded native-messaging bridge. Only browser routing crosses its standard output.</summary>
 internal sealed class BrowserNativeHost(DaemonClient client, Stream input, Stream output, Func<long>? clock = null)
@@ -104,8 +104,11 @@ internal sealed class BrowserNativeHost(DaemonClient client, Stream input, Strea
             }
             _outgoing.Writer.TryWrite(new(new JsonObject { ["type"] = "activate", ["tabId"] = tabId, ["site"] = site }, generation));
         }
+        // Only the reason for being disconnected changes what is published.
+        void Presence(DaemonPresence found) { if (found != DaemonPresence.Reachable) _updates.Writer.TryWrite(true); }
         client.StateReceived += State;
         client.ConnectionChanged += Connection;
+        client.PresenceChanged += Presence;
         client.BrowserTabActivationReceived += Activate;
         var incoming = Channel.CreateBounded<QueuedMessage>(new BoundedChannelOptions(8)
             { FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = true });
@@ -126,6 +129,7 @@ internal sealed class BrowserNativeHost(DaemonClient client, Stream input, Strea
         {
             client.StateReceived -= State;
             client.ConnectionChanged -= Connection;
+            client.PresenceChanged -= Presence;
             client.BrowserTabActivationReceived -= Activate;
             await lifetime.CancelAsync();
             _updates.Writer.TryComplete();
@@ -161,7 +165,9 @@ internal sealed class BrowserNativeHost(DaemonClient client, Stream input, Strea
             lock (_gate) { state = _state; session = _session; generation = _generation; }
             if (state is null)
             {
-                await UnavailableAsync("The OpenXLR daemon connection was lost. Browser audio uses its normal output.", generation, cancel);
+                await UnavailableAsync(client.Presence == DaemonPresence.OlderDaemon
+                    ? DaemonProbe.Describe(DaemonPresence.OlderDaemon) + " Browser audio uses its normal output."
+                    : "The OpenXLR daemon connection was lost. Browser audio uses its normal output.", generation, cancel);
                 continue;
             }
             if (state["mixer"] is not JsonObject mixer)
@@ -350,7 +356,7 @@ internal sealed class BrowserNativeHost(DaemonClient client, Stream input, Strea
             if (await pending is { } error)
                 await ErrorAsync(error == "assignBrowserTab: the tab changed website; select it again"
                     ? "The tab changed website. Select it again in the browser extension."
-                    : "OpenXLR could not apply the browser routing change. Check the OpenXLR window.", generation, cancel);
+                    : "OpenXLR could not apply the browser routing change. Open the OpenXLR UI to see why.", generation, cancel);
         }
         finally { _commands.Release(); }
     }
@@ -416,7 +422,8 @@ internal sealed class BrowserNativeHost(DaemonClient client, Stream input, Strea
             // An address the daemon cannot take in the browser's own form, such
             // as a host holding "*" or an IPv4-mapped IPv6 address, leaves that
             // tab unlisted. The other tabs still register.
-            if (ValidSite(site)) tabs.Add(new(id, site, title, capturing, String(tab, "error"), String(tab, "activation")));
+            if (ValidSite(site)) tabs.Add(new(id, site, title, capturing, String(tab, "error"), String(tab, "activation"),
+                Bool(tab, "volumeSupported"), Bool(tab, "volumeBoostSupported")));
         }
         return tabs;
     }
@@ -452,6 +459,11 @@ internal sealed class BrowserNativeHost(DaemonClient client, Stream input, Strea
                     var copy = new JsonObject { ["id"] = id, ["site"] = site, ["title"] = title,
                         ["channelId"] = String(tab, "channelId"), ["remember"] = Bool(tab, "remember"), ["capturing"] = Bool(tab, "capturing") };
                     if (String(tab, "error") is { Length: <= 200 } error && !error.Any(char.IsControl)) copy["error"] = error;
+                    if (Bool(tab, "volumeSupported"))
+                    {
+                        copy["volume"] = tab["volume"] is JsonValue level && level.TryGetValue<double>(out double volume)
+                            && volume is >= 0 and <= 1.25 ? volume : null;
+                    }
                     tabs.Add(copy);
                 }
         return new JsonObject { ["type"] = "state",

@@ -3,14 +3,33 @@
 %global debug_package %{nil}
 %global __strip /usr/bin/true
 %global _build_id_links none
+# Nothing is stripped (above), so DeepFilterNet's Rust library is built
+# without the full debug information Fedora's RUSTFLAGS ask for, which
+# would make the native helper several times its size.
+%global rustflags_debuginfo 0
+# DeepFilterNet's version and model; native/Makefile checks the model
+# against its SHA-256.
+%global deepfilter_version 0.5.6
 
 Name:           openxlr
-Version: 0.2.3
+Version: 0.9.6
 Release:        1%{?dist}
 Summary:        Linux Wave Link replacement for Elgato XLR interfaces and Wave microphones
-License:        GPL-3.0-only
+# OpenXLR is GPL-3.0-only. The native helper links RNNoise (BSD-3-Clause),
+# Signalsmith Stretch and Signalsmith Linear (MIT), libDF and the
+# DeepFilterNet 3 model (MIT OR Apache-2.0) and the Rust
+# crates DeepFilterNet is built from: most give a choice of MIT or
+# Apache-2.0, some are MIT only, prost is Apache-2.0, and the memchr and
+# regex families offer Unlicense OR MIT. `cargo metadata --filter-platform
+# x86_64-unknown-linux-gnu` in native/deepfilter lists every crate. The
+# soundboard's starter sounds are CC0-1.0, each credited in their CREDITS.
+# The Windows plugin host links the MinGW-w64 runtime and winpthreads
+# statically (MIT, BSD-3-Clause and similar permissive notices), all in its
+# NOTICE.
+License:        GPL-3.0-only AND BSD-3-Clause AND MIT AND Apache-2.0 AND (MIT OR Apache-2.0) AND (Unlicense OR MIT) AND CC0-1.0 AND OFL-1.1
 URL:            https://github.com/emaspa/openxlr
 Source0:        %{name}-%{version}.tar.gz
+Source1:        https://raw.githubusercontent.com/Rikorose/DeepFilterNet/v%{deepfilter_version}/models/DeepFilterNet3_onnx.tar.gz#/DeepFilterNet3_onnx-%{deepfilter_version}.tar.gz
 ExclusiveArch:  x86_64
 
 BuildRequires:  dotnet-sdk-10.0
@@ -26,25 +45,45 @@ BuildRequires:  pipewire-devel
 BuildRequires:  lilv-devel
 BuildRequires:  lv2-devel
 BuildRequires:  libX11-devel
+BuildRequires:  libsndfile-devel
+# DeepFilterNet's noise removal is a Rust library linked into the helper.
+# Its crates come from crates.io during the build (COPR builds have the
+# network for the NuGet restore as well); Cargo.lock pins every one.
+BuildRequires:  cargo
+BuildRequires:  rust
+# The Windows plugin host, openxlr-winhost.exe, is built with mingw and
+# linked statically, so its C++ runtime and threads library are inside.
+# Wine runs it and is not needed to build it.
+BuildRequires:  mingw64-gcc
+BuildRequires:  mingw64-gcc-c++
+BuildRequires:  mingw64-winpthreads-static
+# The helper's Windows backend asks RTKit for a real-time thread over D-Bus.
+BuildRequires:  dbus-devel
 
 # Prebuilt .NET assemblies; dependencies are declared by hand, matching
 # the Debian and Arch packages.
 AutoReqProv:    no
 Requires:       aspnetcore-runtime-10.0
 Requires:       pipewire
+# pw-dump, pw-link, pw-cli and pw-loopback build the submix graph; minimal
+# and cloud installs leave this package out.
+Requires:       pipewire-utils
 Requires:       pipewire-pulseaudio
 Requires:       wireplumber
 Requires:       pulseaudio-libs
 Requires:       libusb1
 Requires:       lilv-libs
+Requires:       libsndfile
 Requires:       fontconfig
 Requires:       libX11
 Requires:       libICE
 Requires:       libSM
 Requires:       glib2
+Requires:       dbus-libs
 Recommends:     alsa-utils
 Recommends:     pulseaudio-utils
 Recommends:     xdg-utils
+Recommends:     /usr/bin/xprop
 # SVG application icons in the window are drawn through GdkPixbuf and its
 # librsvg loader; without them the window falls back to PNG icons.
 Recommends:     gdk-pixbuf2
@@ -52,6 +91,8 @@ Recommends:     librsvg2
 Suggests:       ladspa-swh-plugins
 Suggests:       lsp-plugins-lv2
 Suggests:       openxlr-yabridge
+# Runs Windows plugins on the Windows plugin host above.
+Suggests:       wine
 
 # Keep the platform's final processing, then hash the finished payload.
 %global __os_install_post %{__os_install_post}\
@@ -67,7 +108,8 @@ multi-output monitoring and a dedicated mix for a second computer on
 the USB Aux port, plus an OpenDeck plugin for Stream Deck control.
 
 Supported devices: Wave XLR Pro, XLR Dock and XLR Dock MK.2
-(Stream Deck+ modules), Wave XLR, Wave XLR MK.2, Wave:3 and Wave:1.
+(Stream Deck+ modules), Wave XLR, Wave XLR MK.2, Wave:3, Wave:3 MK.2
+and Wave:1.
 
 After installing, enable the per-user daemon with
 "systemctl --user enable --now openxlr-daemon" and replug the
@@ -75,10 +117,15 @@ interface once so the udev rule applies.
 
 %prep
 %autosetup
+install -Dm644 %{SOURCE1} native/deepfilter/model/DeepFilterNet3_onnx.tar.gz
 
 %build
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
        DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+# The native build fails rather than leave DeepFilterNet or the Windows
+# plugin host out.
+export DEEPFILTER=1
+export WINHOST=1
 dotnet publish src/OpenXLR.Daemon -c Release -r linux-x64 \
     --self-contained false -p:RestoreLockedMode=true \
     -p:EnableNativeLv2Host=true -o out/daemon
@@ -92,14 +139,16 @@ install -dm755 %{buildroot}%{_prefix}/lib/openxlr
 cp -r out/daemon %{buildroot}%{_prefix}/lib/openxlr/daemon
 cp -r out/ui %{buildroot}%{_prefix}/lib/openxlr/ui
 cp -r out/tui %{buildroot}%{_prefix}/lib/openxlr/tui
-# dotnet publish marks assemblies executable; only the apphosts are.
+# Assemblies are data; apphosts and the control launcher are executable.
 find %{buildroot}%{_prefix}/lib/openxlr -type f -exec chmod 644 {} +
 chmod 755 %{buildroot}%{_prefix}/lib/openxlr/daemon/OpenXLR.Daemon \
+    %{buildroot}%{_prefix}/lib/openxlr/daemon/openxlr-control \
     %{buildroot}%{_prefix}/lib/openxlr/daemon/openxlr-lv2-host \
     %{buildroot}%{_prefix}/lib/openxlr/ui/OpenXLR.UI \
     %{buildroot}%{_prefix}/lib/openxlr/tui/openxlr-tui
 
 install -dm755 %{buildroot}%{_bindir}
+ln -s ../lib/openxlr/daemon/openxlr-control %{buildroot}%{_bindir}/openxlr-control
 printf '#!/bin/sh\nexec %{_prefix}/lib/openxlr/daemon/OpenXLR.Daemon "$@"\n' \
     > %{buildroot}%{_bindir}/openxlr-daemon
 printf '#!/bin/sh\nexec %{_prefix}/lib/openxlr/ui/OpenXLR.UI "$@"\n' \
@@ -132,6 +181,8 @@ install -Dm644 packaging/52-openxlr-mk1-capture-hold.conf \
     %{buildroot}%{_datadir}/wireplumber/wireplumber.conf.d/52-openxlr-mk1-capture-hold.conf
 install -Dm644 packaging/53-openxlr-wave3-capture-hold.conf \
     %{buildroot}%{_datadir}/wireplumber/wireplumber.conf.d/53-openxlr-wave3-capture-hold.conf
+install -Dm644 packaging/55-openxlr-wave3-mk2-playback.conf \
+    %{buildroot}%{_datadir}/wireplumber/wireplumber.conf.d/55-openxlr-wave3-mk2-playback.conf
 
 # The reference unit points into a source checkout; the package runs
 # the wrapper.
@@ -141,6 +192,8 @@ install -Dm644 openxlr-daemon.service \
     %{buildroot}%{_userunitdir}/openxlr-daemon.service
 install -Dm644 packaging/pipewire-pulse-openxlr.conf \
     %{buildroot}%{_userunitdir}/pipewire-pulse.service.d/openxlr.conf
+install -Dm644 packaging/pipewire-openxlr.conf \
+    %{buildroot}%{_userunitdir}/pipewire.service.d/openxlr.conf
 
 install -Dm644 packaging/openxlr.desktop \
     %{buildroot}%{_datadir}/applications/openxlr.desktop
@@ -154,15 +207,42 @@ install -Dm644 src/OpenXLR.UI/Assets/icon.svg \
 # OpenDeck loads plugins from the user's config dir; ship it for copying.
 install -dm755 %{buildroot}%{_datadir}/openxlr
 cp -r plugin/com.emaspa.openxlr.sdPlugin %{buildroot}%{_datadir}/openxlr/
+install -dm755 %{buildroot}%{_datadir}/gnome-shell/extensions/openxlr-focus@emaspa.github.com
+install -m644 packaging/gnome/openxlr-focus@emaspa.github.com/* \
+    %{buildroot}%{_datadir}/gnome-shell/extensions/openxlr-focus@emaspa.github.com/
 find %{buildroot}%{_datadir}/openxlr -type f -exec chmod 644 {} +
 find %{buildroot}%{_datadir}/openxlr -type d -exec chmod 755 {} +
 
 install -Dm644 LICENSE %{buildroot}%{_licensedir}/openxlr/LICENSE
+# The notices of the code the native helper carries.
+install -Dm644 native/rnnoise/COPYING %{buildroot}%{_licensedir}/openxlr/rnnoise/COPYING
+install -Dm644 native/deepfilter/libdf/LICENSE-MIT \
+    %{buildroot}%{_licensedir}/openxlr/deepfilter/LICENSE-MIT
+install -Dm644 native/deepfilter/libdf/LICENSE-APACHE \
+    %{buildroot}%{_licensedir}/openxlr/deepfilter/LICENSE-APACHE
+install -Dm644 native/signalsmith/LICENSE.txt \
+    %{buildroot}%{_licensedir}/openxlr/signalsmith/stretch/LICENSE.txt
+install -Dm644 native/signalsmith/signalsmith-linear/LICENSE.txt \
+    %{buildroot}%{_licensedir}/openxlr/signalsmith/linear/LICENSE.txt
+install -Dm644 native/clap/LICENSE %{buildroot}%{_licensedir}/openxlr/clap/LICENSE
+install -Dm644 native/vst3/LICENSE %{buildroot}%{_licensedir}/openxlr/vst3/LICENSE
+# The MinGW-w64 runtime and winpthreads, linked statically into the Windows plugin host.
+install -Dm644 native/winhost/NOTICE %{buildroot}%{_licensedir}/openxlr/winhost/NOTICE
+# The starter sounds' sources and authors; the clips are installed beside the daemon.
+install -Dm644 packaging/starter-sounds/CREDITS \
+    %{buildroot}%{_licensedir}/openxlr/starter-sounds/CREDITS
+# Fira Sans Condensed, compiled into the UI for the Hi-Fi skins.
+install -Dm644 src/OpenXLR.UI/Assets/Fonts/OFL.txt \
+    %{buildroot}%{_licensedir}/openxlr/fira-sans/OFL.txt
+# OpenXLR Segment 7 and 14, from DSEG, compiled into the UI for the VFD skins.
+install -Dm644 src/OpenXLR.UI/Assets/Fonts/DSEG-OFL.txt \
+    %{buildroot}%{_licensedir}/openxlr/dseg/OFL.txt
 install -Dm644 README.md %{buildroot}%{_docdir}/openxlr/README.md
 
 %post
 /usr/bin/udevadm control --reload 2>/dev/null || :
-/usr/bin/udevadm trigger 2>/dev/null || :
+# The rule only concerns Elgato's vendor id; replay events for those devices alone.
+/usr/bin/udevadm trigger --subsystem-match=usb --attr-match=idVendor=0fd9 2>/dev/null || :
 cat <<'MSG'
 OpenXLR: replug your interface once so the udev rule applies.
 Start the daemon:  systemctl --user enable --now openxlr-daemon
@@ -174,10 +254,20 @@ MSG
 
 %files
 %license %{_licensedir}/openxlr/LICENSE
+%license %{_licensedir}/openxlr/rnnoise/
+%license %{_licensedir}/openxlr/deepfilter/
+%license %{_licensedir}/openxlr/signalsmith/
+%license %{_licensedir}/openxlr/clap/
+%license %{_licensedir}/openxlr/vst3/
+%license %{_licensedir}/openxlr/winhost/
+%license %{_licensedir}/openxlr/starter-sounds/
+%license %{_licensedir}/openxlr/fira-sans/
+%license %{_licensedir}/openxlr/dseg/
 %doc %{_docdir}/openxlr/README.md
 %{_prefix}/lib/openxlr/
 %{_bindir}/openxlr
 %{_bindir}/openxlr-daemon
+%{_bindir}/openxlr-control
 %{_bindir}/openxlr-tui
 %config(noreplace) %{_sysconfdir}/chromium/native-messaging-hosts/com.emaspa.openxlr.browser.json
 %config(noreplace) %{_sysconfdir}/opt/chrome/native-messaging-hosts/com.emaspa.openxlr.browser.json
@@ -188,13 +278,224 @@ MSG
 %{_datadir}/wireplumber/wireplumber.conf.d/51-openxlr-pro-raw-names.conf
 %{_datadir}/wireplumber/wireplumber.conf.d/52-openxlr-mk1-capture-hold.conf
 %{_datadir}/wireplumber/wireplumber.conf.d/53-openxlr-wave3-capture-hold.conf
+%{_datadir}/wireplumber/wireplumber.conf.d/55-openxlr-wave3-mk2-playback.conf
 %{_userunitdir}/openxlr-daemon.service
 %{_userunitdir}/pipewire-pulse.service.d/openxlr.conf
+%{_userunitdir}/pipewire.service.d/openxlr.conf
 %{_datadir}/applications/openxlr.desktop
 %{_datadir}/icons/hicolor/*/apps/openxlr.*
 %{_datadir}/openxlr/
+%{_datadir}/gnome-shell/extensions/openxlr-focus@emaspa.github.com/
 
 %changelog
+* Sun Nov 29 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.6-1
+- Every EQ has an overall gain from -20 to +20 dB, saved with each EQ profile; a Wave FX unit's EQ runs in software while it is not 0 dB.
+- Avalonia 12.2.
+
+* Sat Nov 28 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.5-1
+- Windows VST3 and CLAP plugins run on a Windows plugin host built into the package, editors included, with Wine as the only addition.
+- Inserts and plugin folders move from yabridge on update, with a host choice per plugin and for all of them; the companion is frozen.
+- French joins the languages, applications play up to 150% and routed browser tabs up to 125%.
+- Fixes in the plugin host, the daemon, the devices, the Deck plugin and the Omarchy bar plugin.
+
+* Tue Nov 24 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.4-1
+- An application's playback volume counts a separate gain PipeWire holds on its stream, and a change of the volume sets that gain back to unity.
+
+* Fri Nov 20 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.3-1
+- The UI and the terminal mixer read the chosen skin again when its files change, so a skin written by a theme tool follows the desktop.
+- Reload brings back a chosen skin whose folder was missing once the folder returns.
+- The Windows bridge companion's Debian recipe builds in Launchpad's tree.
+
+* Wed Nov 18 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.2-1
+- Windows plugin editors take clicks again on KWin 6.8.3: the plugin host shows the hidden Wine window again.
+- The LV2 catalogue is read by the plugin host in a scan of its own, and a bundle that crashes or stalls it is skipped.
+- Plugin host fixes for LV2 port kinds, CLAP port counts, CLAP editor requests and X errors on plugin threads.
+- Plugin and helper search paths keep only absolute entries.
+- The plugin host is built with hardening flags, and openxlr-yabridge revision 4 hardens the companion's plugin libraries.
+- The control socket directory and its parent are checked before use.
+- Skins cannot read outside their folder or stall the UI with a device or pipe.
+- The browser companion captures only tabs activated in its popup.
+- The Deck plugin drops a message it cannot use instead of exiting.
+- Release assets are built and attested from the tag before the release is published.
+
+* Wed Nov 18 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.1-1
+- Pro: Line Out's level is a control, set in the HEADPHONES card under Phones 2, and kept by hardware mixing
+- Mixer: the phantom power lamp on a matrix row's Mic button shows only while phantom power is on
+
+* Mon Nov 16 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.0-1
+- Mixer: linked sends, one fader for a channel in every mix, with a Deck key
+- Daemon: the mixer is rebuilt in place after a pipewire-pulse restart instead of the daemon restarting
+- Daemon: a restore that fails partway is retried, and mixer.json keeps a backup and a version
+- Daemon: mixer commands wait for the build, and errors are answered instead of closing the connection
+- UI: greyed sections and a notice when the daemon is down or refuses a change
+- Packaging: raise PipeWire's own open-file limit, so a WirePlumber restart no longer leaves streams unlinked
+
+* Sun Nov 15 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.8.1-1
+- Deck: OpenDeck's icon editor no longer flickers or drops typing on OpenXLR dials and keys
+- UI: Avalonia 12.1.6
+
+* Sat Nov 14 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.8.0-1
+- Mixer: undo and redo for levels, mutes, processing, insert chains and the unit's controls, shared by every client
+- UI, Deck and terminal mixer: undo and redo buttons, keys and shortcuts
+- Diagnostics: mark a glitch against a daemon event timeline, from the UI or a desktop key
+- Desktop keys: microphone mute and push to talk
+- Mic setup: measure the room for the expander's threshold
+- Devices: ClipGuard and the mic/PC crossfade on the original Wave XLR
+- Mixer: Stream, Chat and Aux carry their master and mute on the mix sink, one write per move
+- Mixer: an option lets a Bluetooth output switch to another device while its feed is silent
+- UI: faders send one value at a time; no older daemon warning during a restart
+
+* Fri Nov 13 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.7.1-1
+- Skins: Broadcast Amber and Broadcast Blue
+- Skins: VFD Amber, VFD Blue and VFD Classic, with the OpenXLR Segment fonts
+- Deck: keys and dial strips drawn as a display on the VFD skins
+- Docs: README, roadmap, features and manual brought to 0.7.0
+
+* Thu Nov 12 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.7.0-1
+- Mixer: playback volume for each application, remembered per program
+- Browser: playback volume for routed tabs, per tab or per website
+- Ducking: one to eight keys, and the Wave XLR Pro's own inputs as targets
+- Mixer: a maximizer per mix and section levels on the Wave XLR Pro in hardware mixing
+- Devices: raw capture before the unit's processing on the Wave XLR Pro and the Wave XLR MK.2
+- Devices: Wave XLR MK.2 LED ring, meters and status, ClipGuard and gain lock on firmware 1.0.15
+- Mixer: EQ band gains from -20 to +20 dB
+- Mixer: return pairs stay with their inputs in hardware mixing
+- Mixer: lock the active PipeWire output volume
+- UI: Higher voice EQ preset, Mic setup gain lock, green lock keys
+
+* Mon Nov 09 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.6.5-1
+- UI: Hi-Fi Classic, Hi-Fi with a green display whose meters turn yellow and then red
+- UI: the Profiles button names the active profile
+- Build: the native helper builds in parallel and rebuilds only what a change touches
+- Docs: keeping your settings on a new installation
+
+* Mon Nov 09 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.6.4-1
+- Mixer: a Windows game under Wine or Proton with no desktop entry shows the icon inside its executable
+- UI: Avalonia 12.1.5
+
+* Sat Nov 07 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.6.3-1
+- Skins: Hi-Fi and Hi-Fi Amber, a 1980s separates stack drawn with images, with Fira Sans Condensed carried in the UI
+- Skins: built-in skins can carry images, a skin can round the UI's corners and name the size the UI opens at
+- Skins: mix bank pickers as keys, backlit names, red icons on muted channels, lens lamps and the version beside the title
+- UI: wide windows widen the matrix and application tiles in Broadcast, Wave and Compact Desk
+- Mic setup: the Level step edits the input gain, with a field for an exact value
+- Daemon: a USB microphone capture whose hardware position stops is reopened
+
+* Fri Nov 06 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.6.2-1
+- Mixer: a capture input can run its device on its own clock, bridged into the mixer, for capture cards that garble or drop off USB while they follow another clock
+- Profiles: each capture input's own clock
+- UI: the Own clock switch in INPUTS, the mix matrix and the terminal mixer, with the bridge's delay and dropouts
+- Diagnostics: the USB controllers and their chips
+
+* Fri Nov 06 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.6.1-1
+- Mixer: an editable EQ on every output mix, with four listening curves, running ahead of the mix's plugins
+- Mixer: an EQ on stereo capture inputs, and a mute on a capture input's source beside its gain
+- Mixer: hear the microphones dry on chosen monitor mixes
+- Mixer: the audio clock in the state, Signal flow and Options, with a picker and the driven unit's input as the default clock
+- Mixer: WebKitGTK applications are told apart by name
+- Pro: hardware mixing keeps the Pro's sink with a Wave XLR MK.2 attached, and keeps a saved jack level above 0 dB
+- Daemon: settings saves are no longer held back while the Pro mixes
+- Profiles: each capture input's gain and source mute
+- UI: Options in five tabs, a first-launch guide, three microphone EQ presets, the EQ editor says when this computer runs the EQ
+- Browser and Deck: tab route controls in the popup, popup activation and clip key fixes
+
+* Wed Nov 04 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.6.0-1
+- Pro: hardware mixing (experimental) builds each jack's feed and the Aux mix in the unit, with per-channel ducking, processed microphones on return pairs and a cue pair for auditions
+- Pro: ducking on the unit reaches the USB Aux port
+- Pro: a profile recalled in hardware mixing keeps its headphone levels
+- Wave:3: the mute and headphone level the desktop restores after a replug are written back
+- Daemon: idle work cut (registry reads, ALSA control events, no repeated state broadcasts, cheaper USB scan, pw-link asked once per port change)
+- Mixer: ALSA clients are named after their program, and kded5 and kded6 read KDE
+- UI: five text sizes, Compact Desk fills wide layouts, volume chips on matrix rows and mix columns, application icons in the Manage window
+- Deck: the monitor output keys refill once the outputs arrive
+
+* Mon Nov 02 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.5.1-1
+- Daemon: a microphone card on a profile without capture is switched to one with capture, or the problem is reported
+- UI: each profile row saves over that profile, and deleting a profile asks first
+- Deck: a dial's step per tick is chosen in its settings
+- Deck: dial turns pending when the daemon disconnects are discarded
+- Packaging: the companion README explains the 5.1.1.54 label
+
+* Sun Nov 01 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.5.0-1
+- Mixer: a compressor and an expander per microphone, each with its own window
+- Devices: the compressor and expander run on the unit's own processor on the MK.2 units and the Pro
+- Mixer: custom ducking sensitivity, amount and speed, set with sliders that mark the presets
+- UI: EQ profiles in the EQ editor, kept by the daemon, with three built-in profiles
+- Deck: a key per EQ profile loads it on a microphone
+- Plugins: run a plugin on its own block of 1024 samples, which adds a fixed delay
+- Plugins: the controls window shows the measured plugin delay beside the reported one
+- Daemon: diagnostics hold the whole boot's journals, a kernel log and the ALSA device status
+- Packaging: openxlr-yabridge revision 3 gives Windows plugins the system disk's identity
+
+* Sat Oct 31 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.3.6-1
+- Wave XLR Pro: the zero-latency path turns off while XLR 1 has software processing, so the jacks play the processed voice
+- Wave XLR Pro: XLR 2 gets its own zero-latency path at its Monitor send's level
+- Wave XLR Pro: only the Monitor mix plays on the headphone jacks, other USB playback pairs are taken out of the jacks' mix
+- Mixer: noise removal reports its own delay, the voice changer reports its delay apart
+- Plugins: yabridge wrappers whose Windows source is missing are refused before they load
+
+* Fri Oct 30 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.3.5-1
+- Voice changer on every microphone with eleven voices, in its own window, the terminal mixer, Deck keys and the API
+- Wave XLR Pro: the microphone reaches the headphone jacks again through the real zero-latency path, at the Monitor send's level
+- Wave XLR Pro: the Mic/PC crossfade is removed, its byte is the microphone's level in the jacks' mix
+- Daemon: the Pro's output selector sync is serialised, so a sweep cannot undo a command
+
+* Fri Oct 30 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.3.4-1
+- Soundboard window opens on its own: it stays open when the UI is minimized and pressing a pad no longer brings the UI forward
+- About lists every supported device, and two hints say the UI instead of the window
+- Deck Toggle inspector names every feed it cycles
+- PPA source vendors every listed .NET runtime pack version
+- Documentation brought up to date with 0.3.3
+
+* Fri Oct 30 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.3.3-1
+- Soundboard: clips played into SFX, with pages, pad colours, audition in the monitor mixes, deck keys, desktop keys, a terminal tab and CC0 starter sounds
+- Wave:3 MK.2 support: gain, mute, headphones, crossfade, hardware EQ, low cut, expander, voice tune, compressor and ClipGuard
+- Wave:3 MK.2 headphones open as float, so the microphone keeps running while they play
+- Recover microphone in Options for a Wave:3 MK.2 whose capture stalls
+- The interface picked last is driven again after a restart
+- Focused application on Niri, X11 and for Flatpak apps, and an optional GNOME focus extension
+- Smaller noise removal blocks settle after two seconds
+
+* Wed Oct 28 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.3.1-1
+- Block size option in Options sets PipeWire's block for OpenXLR's graph
+- Level meters ask for PipeWire's default block instead of 50 ms
+- DeepFilterNet's delay follows the audio block
+- A plugin putting out NaN on pure silence keeps running
+- Capture gain range lookups retry after a failure
+- Mic setup keeps the microphone on the channel while it starts and stops
+- Fixes for the hardware EQ after long uptimes and for DeepFilterNet workers
+- Fixes for noise controls, update notices, preset export and Deck dials
+- Terminal mixer and browser companion fixes
+
+* Tue Oct 27 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.3.0-1
+- Mixer: noise removal per microphone with RNNoise or DeepFilterNet 3, built into every package.
+- Mic setup: a guided window for position, level, listening and shape, replacing Sound Check, with a gain suggestion.
+- Mixer: the microphone EQ takes one to sixteen bands; the terminal mixer and the Deck edit its bands.
+- Window: the separate mixer window scales to 125 to 300 percent, to fit the window or a custom size.
+- Mixer: automatic routing of new applications can be turned off.
+- Daemon: the control API moves to a Unix socket with peer credentials; no token or TCP port.
+
+* Mon Oct 26 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.2.6-1
+- Devices: the Wave XLR Pro no longer plays Line In straight to the headphone jacks beside its channel.
+- Devices: a Level Lock for the Wave XLR Pro's Line In, in the UI, the Deck and the terminal mixer.
+- Devices: the Wave XLR Pro's Line In gain is capped at 40 dB.
+- UI: a selected output that is unplugged keeps its name instead of its device id.
+
+* Sun Oct 25 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.2.5-1
+- Mixer: Line In on the Wave XLR Pro is its own channel with the jack's hardware gain, separate from Aux In.
+- Mixer: capture inputs on sources OpenXLR does not drive have a gain control, the device's own gain when it has one.
+- UI: the Aux In, Line In and capture input readouts show the gain and switch to the volume while the fader moves.
+- UI: the Compact Desk skin, Options beside the mixer, output rows sized for one headphone jack, and the Italian review.
+- Deck: focused application routing on Sway and Hyprland.
+- Plugins: a CLAP or VST3 plugin that keeps failing to process audio is restarted instead of leaving its chain silent.
+
+* Sun Oct 25 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.2.4-1
+- Mixer: internal effect stages are no longer offered as microphones or outputs, and the sweep holds them at full volume.
+- Devices: the Wave XLR Pro's headphone jacks play the Monitor mix at 0 dB even when Wave Link left that level lower on the unit.
+- Plugins: a native plugin host that sees NaN or infinite samples silences the block and is restarted under the chain's restart limit.
+- Sound Check: a session the plugin host ends says the host's last message, in the UI and in the daemon log.
+- Diagnostics: the archive records the UI's and the daemon's full build versions, with the source commit when the build has one.
+
 * Sat Oct 24 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.2.3-1
 - Devices: the Wave XLR keeps its ALSA mute and headphone controls in step with the unit, and its capture volume at the unit's gain, as the Wave:3 does; a missing amixer no longer stops polling.
 - UI: Restart daemon recovers a service stopped by systemd's start limit, and the software mixer switch restarts in the background.

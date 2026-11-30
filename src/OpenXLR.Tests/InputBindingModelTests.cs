@@ -69,6 +69,36 @@ public sealed class InputBindingModelTests
             + (unitInput is null ? "" : ",\"unitInput\":" + unitInput) + "}";
 
     [Fact]
+    public async Task TheStripCarryingTheInterfacesMicrophoneSaysWhenNoneIsPluggedIn()
+    {
+        await using var client = new DaemonClient("ws://127.0.0.1:1/ws");
+        var model = new MainViewModel(client);
+        using var rack = new InputRackViewModel(model);
+        InputStripViewModel RackStrip(string id) => rack.Strips.Single(s => s.Channel.Id == id);
+        string State(string status) => ProState($"{Xlr("xlr1", 0, Input(1))},{Xlr("xlr2", 1, Input(2))}")
+            .Replace("\"capabilities\":", "\"state\":{" + status + "},\"capabilities\":");
+
+        // A unit that reports nothing says nothing.
+        Apply(model, State("\"gainDb\":30"));
+        Assert.Null(model.MicConnected);
+        Assert.False(RackStrip("xlr1").Unit!.MicMissing);
+
+        Apply(model, State("\"gainDb\":30,\"micConnected\":false,\"headphonesConnected\":true"));
+        Assert.True(model.MicMissing);
+        Assert.True(RackStrip("xlr1").Unit!.MicMissing);
+        // Input 2 is not what the status block reports on.
+        Assert.False(RackStrip("xlr2").Unit!.MicMissing);
+
+        Apply(model, State("\"gainDb\":30,\"micConnected\":true"));
+        Assert.False(RackStrip("xlr1").Unit!.MicMissing);
+
+        // A unit that leaves takes it with it.
+        Apply(model, State("\"micConnected\":false"));
+        Apply(model, ProState(Xlr("xlr1", 0, null), connected: false));
+        Assert.False(model.MicMissing);
+    }
+
+    [Fact]
     public async Task TheInterfaceControlsFollowTheChannelThatCarriesItsMicrophone()
     {
         await using var client = new DaemonClient("ws://127.0.0.1:1/ws");
@@ -336,5 +366,48 @@ public sealed class InputBindingModelTests
         Assert.True(model.UnitInput1.OnStrip);
         Assert.Equal("", model.CrossfadeNote);
         Assert.Equal(Localizer.Text("Xlr1Jack"), model.Channels[0].BindingLabel);
+    }
+
+    [Fact]
+    public async Task AUnitWithADialOffersTheGainLockOnlyToReleaseIt()
+    {
+        await using var client = new DaemonClient("ws://127.0.0.1:1/ws");
+        var model = new MainViewModel(client);
+        JsonNode state = JsonNode.Parse(ProState($"{Xlr("xlr1", 0, Input(1))},{Xlr("xlr2", 1, Input(2))}"))!;
+        void Report(bool locked)
+        {
+            state["state"] = new JsonObject { ["gainLocked"] = locked };
+            Apply(model, state.ToJsonString());
+        }
+
+        // Unlocked: the dial would walk past a lock, so nothing offers one, and a write from a control is refused.
+        Report(false);
+        Assert.True(model.DeviceConnected);
+        Assert.False(model.ShowGainLock);
+        Assert.False(model.UnitInput1.CanSetGainLock);
+        Assert.False(model.UnitInput2.CanSetGainLock);
+        model.UnitInput1.GainLocked = true;
+        Assert.False(model.GainLocked);
+
+        // Locked from a Deck key, the terminal mixer or the API: both inputs show the lock so it can be released.
+        Report(true);
+        Assert.False(model.ShowGainLock);
+        Assert.True(model.UnitInput1.GainLocked);
+        Assert.True(model.UnitInput1.CanSetGainLock);
+        Assert.True(model.UnitInput2.CanSetGainLock);
+
+        // Released from either input, it is gone again.
+        model.UnitInput2.GainLocked = false;
+        Assert.False(model.GainLocked);
+        Assert.False(model.UnitInput1.CanSetGainLock);
+        Assert.False(model.UnitInput2.CanSetGainLock);
+
+        // A unit without a dial, an XLR Dock, always shows it.
+        state["capabilities"]!["physicalControls"] = false;
+        Report(false);
+        Assert.True(model.ShowGainLock);
+        Assert.True(model.UnitInput1.CanSetGainLock);
+        model.UnitInput1.GainLocked = true;
+        Assert.True(model.GainLocked);
     }
 }

@@ -233,9 +233,69 @@ public sealed class SkinDocumentTests
     }
 
     /// <summary>
-    /// The font weight names the document offers are names the reader takes.
-    /// They are the toolkit's, and "SemiBold" and "DemiBold" are the same 600,
-    /// so the list is worth checking rather than remembering.
+    /// The window section as the document and the schema state it: a row per
+    /// shape the reader takes, the default marked, the schema's enum and
+    /// default the same, and the example a skin the reader takes whole.
+    /// </summary>
+    [Fact]
+    public void TheWindowShapesAreDocumentedAndInTheSchema()
+    {
+        string section = Section(Document, "Window shape", "Window size");
+        string[] rows = [.. section[section.IndexOf("| Shape | What it is |", StringComparison.Ordinal)..].Split('\n').Skip(2)
+            .TakeWhile(line => line.StartsWith('|'))
+            .Select(line => System.Text.RegularExpressions.Regex.Match(line, @"^\| `([a-z]+)`").Groups[1].Value)];
+        Assert.Equal(SkinWindowShapes.All, rows);
+        Assert.Contains($"| `{SkinWindowShapes.Default}` (default) |", section, StringComparison.Ordinal);
+        Assert.Contains("| `window` | no |", Section(Document, "The file", "Controls"), StringComparison.Ordinal);
+
+        int start = section.IndexOf("```json\n", StringComparison.Ordinal) + "```json\n".Length;
+        string example = section[start..section.IndexOf("```", start, StringComparison.Ordinal)];
+        SkinReadResult read = SkinReader.Read("rounded", example, SkinOrigin.User, null);
+        Assert.True(read.Ok, string.Join("\n", read.Errors));
+        Assert.Equal(SkinWindowShapes.Rounded, read.Package!.WindowShape);
+
+        using JsonDocument schema = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "docs", "skin.schema.json")));
+        JsonElement window = schema.RootElement.GetProperty("properties").GetProperty("window");
+        Assert.False(window.GetProperty("additionalProperties").GetBoolean());
+        JsonElement shape = window.GetProperty("properties").GetProperty("shape");
+        Assert.Equal(SkinWindowShapes.All, shape.GetProperty("enum").EnumerateArray().Select(v => v.GetString()!));
+        Assert.Equal(SkinWindowShapes.Default, shape.GetProperty("default").GetString());
+        Assert.Equal(["shape", "size"], window.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+    }
+
+    /// <summary>
+    /// The window size as the document and the schema state it: the bounds
+    /// the reader holds a size to, in the prose and the schema alike, and the
+    /// example a skin the reader takes whole.
+    /// </summary>
+    [Fact]
+    public void TheWindowSizeIsDocumentedAndInTheSchema()
+    {
+        string section = Section(Document, "Window size", "Layout");
+        Assert.Contains($"The width is {SkinWindowSize.MinWidth}\nto {SkinWindowSize.MaxWidth} and the height {SkinWindowSize.MinHeight} to {SkinWindowSize.MaxHeight}",
+            section, StringComparison.Ordinal);
+        Assert.Contains($"its usual {SkinWindowSize.Default.Width} by {SkinWindowSize.Default.Height}", section, StringComparison.Ordinal);
+
+        int start = section.IndexOf("```json\n", StringComparison.Ordinal) + "```json\n".Length;
+        string example = section[start..section.IndexOf("```", start, StringComparison.Ordinal)];
+        SkinReadResult read = SkinReader.Read("wide", example, SkinOrigin.User, null);
+        Assert.True(read.Ok, string.Join("\n", read.Errors));
+        Assert.Equal(new SkinWindowSize(1668, 1174), read.Package!.WindowSize);
+
+        using JsonDocument schema = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "docs", "skin.schema.json")));
+        JsonElement size = schema.RootElement.GetProperty("properties").GetProperty("window").GetProperty("properties").GetProperty("size");
+        Assert.False(size.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(["width", "height"], size.GetProperty("required").EnumerateArray().Select(v => v.GetString()!));
+        JsonElement width = size.GetProperty("properties").GetProperty("width"), height = size.GetProperty("properties").GetProperty("height");
+        Assert.Equal((SkinWindowSize.MinWidth, SkinWindowSize.MaxWidth), (width.GetProperty("minimum").GetInt32(), width.GetProperty("maximum").GetInt32()));
+        Assert.Equal((SkinWindowSize.MinHeight, SkinWindowSize.MaxHeight), (height.GetProperty("minimum").GetInt32(), height.GetProperty("maximum").GetInt32()));
+    }
+
+    /// <summary>
+    /// The font weight names the document offers are exactly the names the
+    /// reader takes, and the schema lists the same ones. They are the
+    /// toolkit's, and "SemiBold" and "DemiBold" are the same 600, so the list
+    /// is worth checking rather than remembering.
     /// </summary>
     [Fact]
     public void TheWeightNamesTheDocumentOffersAreAccepted()
@@ -251,6 +311,20 @@ public sealed class SkinDocumentTests
                 SkinOrigin.BuiltIn, null);
             Assert.True(result.Ok, $"{name}: {string.Join("; ", result.Errors)}");
         }
+        Assert.Equal(Enum.GetNames<FontWeight>().Order(StringComparer.Ordinal), names.Order(StringComparer.Ordinal));
+
+        using JsonDocument schema = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "docs", "skin.schema.json")));
+        JsonElement text = schema.RootElement.GetProperty("$defs").GetProperty("fontWeight").GetProperty("oneOf")
+            .EnumerateArray().Single(e => e.GetProperty("type").GetString() == "string");
+        string description = text.GetProperty("description").GetString()!;
+        var listed = System.Text.RegularExpressions.Regex.Matches(description[(description.IndexOf(':') + 1)..], "[A-Z][A-Za-z]+")
+            .Select(m => m.Value).ToList();
+        Assert.Equal(names.Order(StringComparer.Ordinal), listed.Order(StringComparer.Ordinal));
+        // The schema's pattern turns away what the reader turns away for its
+        // shape: a number in quotes, a sign, a space, two names joined.
+        var pattern = new System.Text.RegularExpressions.Regex(text.GetProperty("pattern").GetString()!);
+        Assert.All(names, name => Assert.Matches(pattern, name.ToLowerInvariant()));
+        Assert.All(new[] { "999999", "0", "-5", " Bold", "Bold, Thin" }, bad => Assert.DoesNotMatch(pattern, bad));
     }
 
     /// <summary>The numbers in the prose are the limits a package is actually read under.</summary>
@@ -436,8 +510,8 @@ public sealed class SkinDocumentTests
             .Select(line => System.Text.RegularExpressions.Regex.Match(line, @"^\| `([A-Za-z.-]+)` \|").Groups[1].Value)];
         Assert.Equal(SkinLayoutRegions.All, Table("| Region | What it is |"));
         Assert.Equal(SkinHeaderActions.All, Table("| Action | What it is |"));
-        Assert.Equal(["visibility", "width", "height", "actions", "overflow"], Table("| Option | Region | What it is |"));
-        Assert.Equal(["template", "strip", "orientation", "visibleBanks", "selectionDefaults", "master", "perColumn", "matrix", "popOut"], Table("| Option | Template | What it is |"));
+        Assert.Equal(["visibility", "width", "height", "actions", "overflow", "version"], Table("| Option | Region | What it is |"));
+        Assert.Equal(["template", "strip", "orientation", "visibleBanks", "selectionDefaults", "master", "picker", "perColumn", "matrix", "popOut"], Table("| Option | Template | What it is |"));
         Assert.Equal(["rowHead", "columnHead", "cell", "meter"], Table("| Matrix option | What it is |"));
         Assert.Equal(SkinMatrixParts.RowHead.Concat(SkinMatrixParts.ColumnHead).Concat(SkinMatrixParts.Cell).Distinct(),
             Table("| Matrix part | Where | What it is |"));
@@ -610,8 +684,10 @@ public sealed class SkinDocumentTests
         Assert.Equal(SkinLayoutTemplates.Inputs, Strings(inputs.GetProperty("template").GetProperty("enum")));
         Assert.Equal("#/$defs/layoutInputStrip", inputs.GetProperty("strip").GetProperty("$ref").GetString());
         JsonElement submixer = Properties("layoutSubmixerOptions");
-        Assert.Equal(["visibility", "width", "height", "template", "orientation", "visibleBanks", "selectionDefaults", "strip", "master", "matrix", "popOut"],
+        Assert.Equal(["visibility", "width", "height", "template", "orientation", "visibleBanks", "selectionDefaults", "strip", "master", "picker", "matrix", "popOut"],
             Names(submixer));
+        Assert.Equal(SkinLayoutTemplates.BankPickers, Strings(submixer.GetProperty("picker").GetProperty("enum")));
+        Assert.Equal(SkinLayoutTemplates.PickerDropdown, submixer.GetProperty("picker").GetProperty("default").GetString());
         Assert.Equal("#/$defs/layoutMatrix", submixer.GetProperty("matrix").GetProperty("$ref").GetString());
         // matrix is refused without mix-matrix, as the reader refuses it.
         JsonElement matrixRule = Assert.Single(Definition("layoutSubmixerOptions").GetProperty("allOf").EnumerateArray());
@@ -653,7 +729,7 @@ public sealed class SkinDocumentTests
         Assert.Equal("input-rack", Definition("layoutInputsOptions").GetProperty("if").GetProperty("properties").GetProperty("template").GetProperty("const").GetString());
         Assert.Equal(["strip"], Strings(Definition("layoutInputsOptions").GetProperty("else").GetProperty("not").GetProperty("required")));
         Assert.Equal("mix-banks", Definition("layoutSubmixerOptions").GetProperty("if").GetProperty("properties").GetProperty("template").GetProperty("const").GetString());
-        Assert.Equal(["orientation", "visibleBanks", "selectionDefaults", "strip", "master"],
+        Assert.Equal(["orientation", "visibleBanks", "selectionDefaults", "strip", "master", "picker"],
             Definition("layoutSubmixerOptions").GetProperty("else").GetProperty("not").GetProperty("anyOf").EnumerateArray()
                 .Select(b => Strings(b.GetProperty("required")).Single()));
 
@@ -693,7 +769,8 @@ public sealed class SkinDocumentTests
             Assert.Equal(SkinFormat.MinRegionSize, options.GetProperty(dimension).GetProperty("minimum").GetDouble());
             Assert.Equal(SkinFormat.MaxRegionSize, options.GetProperty(dimension).GetProperty("maximum").GetDouble());
         }
-        Assert.Equal(["actions", "overflow"], Names(Properties("layoutHeaderOptions")));
+        Assert.Equal(["actions", "overflow", "version"], Names(Properties("layoutHeaderOptions")));
+        Assert.Equal(["row", "title"], Strings(Properties("layoutHeaderOptions").GetProperty("version").GetProperty("enum")));
         Assert.Equal(SkinHeaderActions.All, Strings(Definition("layoutHeaderAction").GetProperty("enum")));
         Assert.All(new[] { "actions", "overflow" }, list =>
             Assert.Equal(SkinHeaderActions.All.Count, Properties("layoutHeaderOptions").GetProperty(list).GetProperty("maxItems").GetInt32()));

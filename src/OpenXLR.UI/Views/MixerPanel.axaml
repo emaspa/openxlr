@@ -19,7 +19,7 @@
     <!-- A bank's cell, by the skin's strip template. -->
     <layout:StripTemplateSelector x:Key="BankCells">
       <DataTemplate x:Key="vertical-strip" x:DataType="layout:BankCellViewModel">
-        <Border Classes="tile strip upright" Name="BankCell" IsVisible="{Binding Shown}" Classes.revealed="{Binding Send.Revealed}" VerticalAlignment="Top">
+        <Border Classes="tile strip upright" Name="BankCell" IsVisible="{Binding Shown}" Classes.revealed="{Binding Revealed}" VerticalAlignment="Top">
           <DockPanel>
             <Button DockPanel.Dock="Top" Classes="ghost reorderHandle" Classes.fixedPlace="{Binding HandleHidden}"
                     Content="↔" Tag="{Binding Channel}" HorizontalAlignment="Left" Margin="0,0,0,4"
@@ -27,40 +27,60 @@
                     ToolTip.Tip="{loc:Text Key=DragOntoAnotherChannelYouCanEdit}"/>
             <layout:StripPanel Spec="{Binding Spec}" Spacing="6">
               <StackPanel layout:StripPanel.Part="identity" Spacing="2">
-                <vm:LayoutIconBlock Icon="{Binding Channel.Appearance.Icon}" Fallback="{Binding Channel.Appearance.DefaultIcon}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
+                <vm:LayoutIconBlock Icon="{Binding Channel.Appearance.Icon}" Fallback="{Binding Channel.Appearance.DefaultIcon}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}" Classes.muted="{Binding Muted}"
                            HorizontalAlignment="Center" IsVisible="{Binding ShowsIcon}"
                            AutomationProperties.Name="{Binding Channel.Name}" ToolTip.Tip="{Binding Channel.Name}"/>
-                <TextBlock Text="{Binding Channel.Name}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
-                           TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" IsVisible="{Binding ShowsName}"
-                           ToolTip.Tip="{Binding Channel.Name}"/>
+                <skin:LitText Text="{Binding Channel.Name}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
+                              TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" IsVisible="{Binding ShowsName}"
+                              ToolTip.Tip="{Binding Channel.Name}"/>
               </StackPanel>
               <StackPanel layout:StripPanel.Part="meter" Orientation="{Binding Spec.MeterPairOrientation}" Spacing="1"
-                          ToolTip.Tip="{loc:Text Key=ChannelMeterTip}">
+                          ToolTip.Tip="{Binding MeterTip}">
                 <skin:LevelMeter Orientation="{Binding Spec.MeterOrientation}" Level="{Binding Channel.MeterL}"
                                  AutomationProperties.Name="{Binding LeftLevelName}"/>
                 <skin:LevelMeter Orientation="{Binding Spec.MeterOrientation}" Level="{Binding Channel.MeterR}" Classes.monoSpare="{Binding Channel.MonoMeter}"
                                  AutomationProperties.Name="{Binding RightLevelName}"/>
               </StackPanel>
               <Panel layout:StripPanel.Part="fader">
+                <!-- the send's level, or in the volume view the channel's own volume -->
                 <Slider Classes="stripFader" vm:FaderInput.Step="0.01" Minimum="0" Maximum="1"
                         Orientation="{Binding Spec.FaderOrientation}" IsDirectionReversed="{Binding Spec.FaderReversed}"
-                        Value="{Binding Send.Level, Mode=TwoWay}" AutomationProperties.Name="{Binding SendName}"/>
+                        Value="{Binding Level, Mode=TwoWay}" IsVisible="{Binding HasFader}"
+                        vm:FaderInput.IsAdjusting="{Binding Adjusting, Mode=OneWayToSource}"
+                        AutomationProperties.Name="{Binding SendName}" ToolTip.Tip="{Binding FaderTip}"/>
               </Panel>
               <Panel layout:StripPanel.Part="value">
-                <TextBlock Text="{Binding Send.LevelText}" Classes="val" FontSize="11" HorizontalAlignment="Center"/>
+                <skin:LitText Text="{Binding LevelText}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Center"
+                              IsVisible="{Binding HasFader}"/>
               </Panel>
-              <Panel layout:StripPanel.Part="mute">
-                <ToggleButton Classes="mute mutemini" IsChecked="{Binding Send.Muted, Mode=TwoWay}"
-                              Padding="7,2" FontSize="11" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+              <!-- the channel's link chip over the mute: a bank shows one send of the channel, and
+                   the chip links all of them; the volume view has no send to link -->
+              <StackPanel layout:StripPanel.Part="mute" Spacing="4" HorizontalAlignment="Center">
+                <ToggleButton Name="BankLinkSends" Classes="linkChip" Content="{loc:Text Key=LinkSends}"
+                              Padding="5,1" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Center"
+                              MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" HorizontalContentAlignment="Center"
+                              IsChecked="{Binding Channel.LinkedSends, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding Channel.LinkedSendsName}" ToolTip.Tip="{loc:Text Key=LinkSendsTip}">
+                  <ToggleButton.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                      <Binding Path="Channel.HasLinkedSends"/>
+                      <Binding Path="!ShowsVolume"/>
+                    </MultiBinding>
+                  </ToggleButton.IsVisible>
+                </ToggleButton>
+                <!-- the send's mute, or in the volume view the channel's own where it has one -->
+                <ToggleButton Classes="mute mutemini" IsChecked="{Binding Muted, Mode=TwoWay}"
+                              IsVisible="{Binding HasMute}" IsEnabled="{Binding CanMute}"
+                              Padding="7,2" FontSize="{DynamicResource UiText.FontSize11}" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                               HorizontalAlignment="Center" AutomationProperties.Name="{Binding MuteName}"
-                              ToolTip.Tip="{Binding MuteName}"/>
-              </Panel>
+                              ToolTip.Tip="{Binding MuteTip}"/>
+              </StackPanel>
             </layout:StripPanel>
           </DockPanel>
         </Border>
       </DataTemplate>
       <DataTemplate x:Key="send-list" x:DataType="layout:BankCellViewModel">
-        <Border Classes="strip" Name="BankCell" IsVisible="{Binding Shown}" Classes.revealed="{Binding Send.Revealed}" Padding="0,2">
+        <Border Classes="strip" Name="BankCell" IsVisible="{Binding Shown}" Classes.revealed="{Binding Revealed}" Padding="0,2">
           <DockPanel>
             <Button DockPanel.Dock="Left" Classes="ghost reorderHandle alongY" Classes.fixedPlace="{Binding HandleHidden}"
                     Content="↔" Tag="{Binding Channel}" Margin="0,0,4,0"
@@ -70,33 +90,51 @@
               <!-- a fixed column, so the rows' faders line up; the name shortens to fit it -->
               <DockPanel layout:StripPanel.Part="identity" VerticalAlignment="Center" Width="{DynamicResource Ox.Mixer.StripWidth}">
                 <vm:LayoutIconBlock DockPanel.Dock="Left" Icon="{Binding Channel.Appearance.Icon}" Fallback="{Binding Channel.Appearance.DefaultIcon}" Classes="strip"
-                           Classes.layoutAccent="{Binding Channel.Appearance.HasColour}" Margin="0,0,4,0"
+                           Classes.layoutAccent="{Binding Channel.Appearance.HasColour}" Classes.muted="{Binding Muted}" Margin="0,0,4,0"
                            VerticalAlignment="Center" IsVisible="{Binding ShowsIcon}"
                            AutomationProperties.Name="{Binding Channel.Name}" ToolTip.Tip="{Binding Channel.Name}"/>
-                <TextBlock Text="{Binding Channel.Name}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
-                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding ShowsName}"
-                           ToolTip.Tip="{Binding Channel.Name}"/>
+                <skin:LitText Text="{Binding Channel.Name}" Classes="strip" Classes.layoutAccent="{Binding Channel.Appearance.HasColour}"
+                              TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding ShowsName}"
+                              ToolTip.Tip="{Binding Channel.Name}"/>
               </DockPanel>
               <StackPanel layout:StripPanel.Part="meter" Orientation="{Binding Spec.MeterPairOrientation}" Spacing="1"
-                          VerticalAlignment="Center" ToolTip.Tip="{loc:Text Key=ChannelMeterTip}">
+                          VerticalAlignment="Center" ToolTip.Tip="{Binding MeterTip}">
                 <skin:LevelMeter Orientation="{Binding Spec.MeterOrientation}" Level="{Binding Channel.MeterL}"
                                  AutomationProperties.Name="{Binding LeftLevelName}"/>
                 <skin:LevelMeter Orientation="{Binding Spec.MeterOrientation}" Level="{Binding Channel.MeterR}" Classes.monoSpare="{Binding Channel.MonoMeter}"
                                  AutomationProperties.Name="{Binding RightLevelName}"/>
               </StackPanel>
               <Panel layout:StripPanel.Part="fader" VerticalAlignment="Center">
+                <!-- the send's level, or in the volume view the channel's own volume -->
                 <Slider Classes="stripFader" vm:FaderInput.Step="0.01" Minimum="0" Maximum="1"
                         Orientation="{Binding Spec.FaderOrientation}" IsDirectionReversed="{Binding Spec.FaderReversed}"
-                        Value="{Binding Send.Level, Mode=TwoWay}" AutomationProperties.Name="{Binding SendName}"/>
+                        Value="{Binding Level, Mode=TwoWay}" IsVisible="{Binding HasFader}"
+                        vm:FaderInput.IsAdjusting="{Binding Adjusting, Mode=OneWayToSource}"
+                        AutomationProperties.Name="{Binding SendName}" ToolTip.Tip="{Binding FaderTip}"/>
               </Panel>
               <Panel layout:StripPanel.Part="value" VerticalAlignment="Center" MinWidth="28">
-                <TextBlock Text="{Binding Send.LevelText}" Classes="val" FontSize="11" HorizontalAlignment="Right"/>
+                <skin:LitText Text="{Binding LevelText}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Right"
+                              IsVisible="{Binding HasFader}"/>
               </Panel>
-              <Panel layout:StripPanel.Part="mute" VerticalAlignment="Center">
-                <ToggleButton Classes="mute mutemini" IsChecked="{Binding Send.Muted, Mode=TwoWay}"
-                              Padding="7,2" FontSize="11" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
-                              AutomationProperties.Name="{Binding MuteName}" ToolTip.Tip="{Binding MuteName}"/>
-              </Panel>
+              <!-- the channel's link chip before the mute: a bank shows one send of the channel, and
+                   the chip links all of them; the volume view has no send to link -->
+              <StackPanel layout:StripPanel.Part="mute" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <ToggleButton Name="BankLinkSends" Classes="linkChip" Content="{loc:Text Key=LinkSends}"
+                              Padding="5,1" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
+                              IsChecked="{Binding Channel.LinkedSends, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding Channel.LinkedSendsName}" ToolTip.Tip="{loc:Text Key=LinkSendsTip}">
+                  <ToggleButton.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                      <Binding Path="Channel.HasLinkedSends"/>
+                      <Binding Path="!ShowsVolume"/>
+                    </MultiBinding>
+                  </ToggleButton.IsVisible>
+                </ToggleButton>
+                <ToggleButton Classes="mute mutemini" IsChecked="{Binding Muted, Mode=TwoWay}"
+                              IsVisible="{Binding HasMute}" IsEnabled="{Binding CanMute}"
+                              Padding="7,2" FontSize="{DynamicResource UiText.FontSize11}" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                              AutomationProperties.Name="{Binding MuteName}" ToolTip.Tip="{Binding MuteTip}"/>
+              </StackPanel>
             </layout:StripPanel>
           </DockPanel>
         </Border>
@@ -107,11 +145,15 @@
          mix the bank shows, never rebound from one to the next. -->
     <layout:StripTemplateSelector x:Key="BankMasters">
       <DataTemplate x:Key="master-card" x:DataType="layout:BankMasterViewModel">
-        <Border Classes="tile" Name="BankMaster" Padding="10">
+        <Border Classes="tile" Name="BankMaster" Padding="10" VerticalAlignment="Top">
           <StackPanel Spacing="6">
+            <!-- Arrange mode's handle on the mix, as the classic mix tile has it -->
+            <Button Name="BankMasterHandle" Classes="ghost reorderHandle" Classes.fixedPlace="{Binding !Mix.IsEditable}" Content="↔" Tag="{Binding Mix}"
+                    HorizontalAlignment="Left" AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MoveItem}}"
+                    ToolTip.Tip="{loc:Text Key=DragOntoAnotherMixYouAddedArrow}"/>
             <layout:StripPanel Spec="{Binding Spec}" Spacing="6">
               <Grid layout:StripPanel.Part="identity" ColumnDefinitions="Auto,*" ColumnSpacing="6">
-                <vm:LayoutIconBlock Icon="{Binding Mix.Appearance.Icon}" Fallback="{Binding Mix.Appearance.DefaultIcon}" Classes="strip" Classes.layoutAccent="{Binding Mix.Appearance.HasColour}"
+                <vm:LayoutIconBlock Icon="{Binding Mix.Appearance.Icon}" Fallback="{Binding Mix.Appearance.DefaultIcon}" Classes="strip" Classes.layoutAccent="{Binding Mix.Appearance.HasColour}" Classes.muted="{Binding Mix.Muted}"
                            AutomationProperties.Name="{Binding Mix.Name}" ToolTip.Tip="{Binding Mix.Name}">
                   <vm:LayoutIconBlock.IsVisible>
                     <MultiBinding Converter="{x:Static BoolConverters.And}">
@@ -120,15 +162,15 @@
                     </MultiBinding>
                   </vm:LayoutIconBlock.IsVisible>
                 </vm:LayoutIconBlock>
-                <TextBlock Grid.Column="1" Text="{Binding Mix.Name}" Classes="strip" Classes.layoutAccent="{Binding Mix.Appearance.HasColour}"
-                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Mix.Name}">
-                  <TextBlock.IsVisible>
+                <skin:LitText Grid.Column="1" Text="{Binding Mix.Name}" Classes="strip" Classes.layoutAccent="{Binding Mix.Appearance.HasColour}"
+                              TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Mix.Name}">
+                  <skin:LitText.IsVisible>
                     <MultiBinding Converter="{x:Static BoolConverters.Or}">
                       <Binding Path="Spec.WantsName"/>
                       <Binding Path="!Mix.Appearance.HasIcon"/>
                     </MultiBinding>
-                  </TextBlock.IsVisible>
-                </TextBlock>
+                  </skin:LitText.IsVisible>
+                </skin:LitText>
               </Grid>
               <StackPanel layout:StripPanel.Part="meter" Orientation="{Binding Spec.MeterPairOrientation}" Spacing="1">
                 <skin:LevelMeter Orientation="{Binding Spec.MeterOrientation}" Level="{Binding Mix.MeterL}" AutomationProperties.Name="{loc:Text Key=LeftLevel}"/>
@@ -141,28 +183,66 @@
                         AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MixFaderName}}"/>
               </Panel>
               <Panel layout:StripPanel.Part="value">
-                <TextBlock Text="{Binding Mix.VolumeText}" Classes="val" HorizontalAlignment="Right"/>
+                <skin:LitText Text="{Binding Mix.VolumeText}" Classes="val" HorizontalAlignment="Right"/>
               </Panel>
-              <Grid layout:StripPanel.Part="mute" ColumnDefinitions="*,Auto">
+              <Grid layout:StripPanel.Part="mute" ColumnDefinitions="*,Auto,Auto">
                 <ToggleButton Content="{loc:Text Key=Mute}" Classes="mute" IsChecked="{Binding Mix.Muted, Mode=TwoWay}"
                               AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MixMuteName}}"/>
                 <ToggleButton Grid.Column="1" Content="150%" IsChecked="{Binding Mix.VolumeRange.Boost, Mode=TwoWay}"
                               IsVisible="{Binding Mix.IsMonitor}" Margin="6,0,0,0"
                               ToolTip.Tip="{loc:Text Key=AllowThisMonitorMixAbove100Up}"/>
+                <!-- the monitor mix's dry switch, as the matrix head has it -->
+                <ToggleButton Grid.Column="2" Name="MixDry" Classes="dryChip" Content="{loc:Text Key=MonitorDry}" Padding="5,0" Margin="6,0,0,0"
+                              VerticalAlignment="Stretch" IsChecked="{Binding Mix.MonitorDry, Mode=TwoWay}" IsVisible="{Binding Mix.HasMonitorDry}"
+                              AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MonitorDryName}}" ToolTip.Tip="{loc:Text Key=MonitorDryTip}"/>
               </Grid>
             </layout:StripPanel>
+            <!-- the mix's EQ, before its plugins as the signal meets them -->
+            <Button Name="MixEq" Content="{loc:Text Key=Eq}" HorizontalAlignment="Stretch" Classes="fx"
+                    Classes.fxOn="{Binding Mix.Eq.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Mix.Eq.IsFaulty, FallbackValue=False}"
+                    HorizontalContentAlignment="Center" Padding="8,4" FontSize="{DynamicResource UiText.FontSize12}" Click="OnMixEq"
+                    IsVisible="{Binding Mix.HasEq}" IsEnabled="{Binding Mix.Eq.CanOpen, FallbackValue=False}" ToolTip.ShowOnDisabled="True"
+                    AutomationProperties.Name="{Binding Mix.Eq.ButtonName, FallbackValue=''}" ToolTip.Tip="{Binding Mix.Eq.ButtonTip, FallbackValue=''}"/>
+            <!-- the Wave XLR Pro's maximizer, while hardware mixing builds the mix on the unit -->
+            <Button Name="MixMaximizer" HorizontalAlignment="Stretch" Classes="fx" Classes.fxOn="{Binding Mix.MaximizerOn}"
+                    HorizontalContentAlignment="Center" Padding="8,4" FontSize="{DynamicResource UiText.FontSize12}"
+                    IsVisible="{Binding Mix.ShowMaximizer}" IsEnabled="{Binding Mix.CanMaximize}" ToolTip.ShowOnDisabled="True"
+                    AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MaximizerName}}" ToolTip.Tip="{Binding Mix.MaximizerTip}">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock Text="{loc:Text Key=Maximizer}"/>
+                <TextBlock Text="{Binding Mix.MaximizerText}"/>
+              </StackPanel>
+              <Button.Flyout>
+                <Flyout Placement="Bottom">
+                  <StackPanel Name="MixMaximizerPanel" Width="240" Spacing="6">
+                    <TextBlock Text="{loc:Text Key=MaximizerTitle}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}"/>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <Slider Name="MixMaximizerAmount" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                              TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding Mix.Maximizer, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MaximizerName}}"/>
+                      <skin:LitText Grid.Column="1" Text="{Binding Mix.MaximizerText}" Classes="val" VerticalAlignment="Center"/>
+                    </Grid>
+                    <skin:LitText Text="{Binding Mix.MaximizerReductionText}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}"/>
+                    <TextBlock Text="{loc:Text Key=MaximizerTip}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
             <Button Content="{Binding Mix.Inserts.ButtonText}" HorizontalAlignment="Stretch" Classes="fx" Classes.fxOn="{Binding Mix.Inserts.IsProcessing}" Classes.fxOff="{Binding Mix.Inserts.IsOff}"
-                    HorizontalContentAlignment="Center" Padding="8,4" FontSize="12" Click="OnMixInserts"
-                    ToolTip.Tip="{loc:Text Key=StereoPluginsProcessingThisMixBeforeItReaches}"/>
+                    HorizontalContentAlignment="Center" Padding="8,4" FontSize="{DynamicResource UiText.FontSize12}" Click="OnMixInserts"
+                    ToolTip.Tip="{Binding Mix.Inserts.ButtonTip}"/>
             <ItemsControl ItemsSource="{Binding Mix.Inserts.Items}" IsVisible="{Binding Mix.Inserts.HasItems}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:InsertViewModel">
                   <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="0,2,0,0">
-                    <skin:StatusLed IsOn="{Binding IsActive}" Kind="Insert" Margin="0,0,6,0"
+                    <skin:StatusLed Classes="insertLamp" IsOn="{Binding IsActive}" Kind="Insert" Margin="0,0,6,0"
                                     AutomationProperties.Name="{loc:Text Key=PluginState}"/>
-                    <TextBlock Grid.Column="1" Text="{Binding Label}" Classes="insertName body"
-                               FontSize="11" VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+                    <!-- the name in a chip a skin can draw as a badge, lettered for a bypassed or failing plugin -->
+                    <Border Grid.Column="1" Classes="insertChip" Classes.off="{Binding !IsActive}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Label}" Classes="insertName body"
+                                 FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+                    </Border>
                     <ToggleButton Grid.Column="2" Content="{loc:Text Key=NativeHostLetter}" Classes="insertmini"
                                   IsChecked="{Binding NativeHost, Mode=TwoWay}"
                                   IsVisible="{Binding CanChooseNativeHost}"
@@ -189,11 +269,42 @@
         </Border>
       </DataTemplate>
       <DataTemplate x:Key="master-strip" x:DataType="layout:BankMasterViewModel">
-        <Border Classes="tile strip upright" Name="BankMaster" VerticalAlignment="Top">
-          <StackPanel Spacing="6">
+        <!-- Upright, the master's keys stand in a column beside its fader, so the
+             master is no taller than the strips beside it, and the tile grows to
+             their height with its parts at the foot, its fader level with
+             theirs; flat, under a send list, the keys follow the strip as before. -->
+        <Border Classes="tile strip" Classes.upright="{Binding !Spec.FaderUpright}" Classes.beside="{Binding Spec.FaderUpright}" Name="BankMaster">
+          <Border.Styles>
+            <Style Selector="Border#BankMaster">
+              <Setter Property="VerticalAlignment" Value="Top"/>
+            </Style>
+            <Style Selector="Border#BankMaster.beside">
+              <Setter Property="VerticalAlignment" Value="Stretch"/>
+            </Style>
+            <Style Selector="Border#BankMaster.beside > Grid#BankMasterLayout">
+              <Setter Property="VerticalAlignment" Value="Bottom"/>
+            </Style>
+          </Border.Styles>
+          <Grid Name="BankMasterLayout" ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto" Classes.beside="{Binding Spec.FaderUpright}">
+            <Grid.Styles>
+              <Style Selector="Grid#BankMasterLayout > StackPanel#BankMasterKeys">
+                <Setter Property="Grid.Row" Value="1"/>
+                <Setter Property="Margin" Value="0,6,0,0"/>
+              </Style>
+              <Style Selector="Grid#BankMasterLayout.beside > StackPanel#BankMasterKeys">
+                <Setter Property="Grid.Row" Value="0"/>
+                <Setter Property="Grid.Column" Value="1"/>
+                <Setter Property="Margin" Value="6,0,0,0"/>
+                <Setter Property="VerticalAlignment" Value="Bottom"/>
+              </Style>
+            </Grid.Styles>
             <layout:StripPanel Spec="{Binding Spec}" Spacing="6">
               <StackPanel layout:StripPanel.Part="identity" Spacing="2">
-                <vm:LayoutIconBlock Icon="{Binding Mix.Appearance.Icon}" Fallback="{Binding Mix.Appearance.DefaultIcon}" Classes="strip" Classes.layoutAccent="{Binding Mix.Appearance.HasColour}"
+                <!-- Arrange mode's handle on the mix, over its name as a bank strip has its channel's -->
+                <Button Name="BankMasterHandle" Classes="ghost reorderHandle" Classes.fixedPlace="{Binding !Mix.IsEditable}" Content="↔" Tag="{Binding Mix}"
+                        HorizontalAlignment="Left" Margin="0,0,0,2" AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MoveItem}}"
+                        ToolTip.Tip="{loc:Text Key=DragOntoAnotherMixYouAddedArrow}"/>
+                <vm:LayoutIconBlock Icon="{Binding Mix.Appearance.Icon}" Fallback="{Binding Mix.Appearance.DefaultIcon}" Classes="strip" Classes.layoutAccent="{Binding Mix.Appearance.HasColour}" Classes.muted="{Binding Mix.Muted}"
                            HorizontalAlignment="Center" AutomationProperties.Name="{Binding Mix.Name}" ToolTip.Tip="{Binding Mix.Name}">
                   <vm:LayoutIconBlock.IsVisible>
                     <MultiBinding Converter="{x:Static BoolConverters.And}">
@@ -202,15 +313,15 @@
                     </MultiBinding>
                   </vm:LayoutIconBlock.IsVisible>
                 </vm:LayoutIconBlock>
-                <TextBlock Text="{Binding Mix.Name}" Classes="strip" Classes.layoutAccent="{Binding Mix.Appearance.HasColour}"
-                           TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" ToolTip.Tip="{Binding Mix.Name}">
-                  <TextBlock.IsVisible>
+                <skin:LitText Text="{Binding Mix.Name}" Classes="strip" Classes.layoutAccent="{Binding Mix.Appearance.HasColour}"
+                              TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" ToolTip.Tip="{Binding Mix.Name}">
+                  <skin:LitText.IsVisible>
                     <MultiBinding Converter="{x:Static BoolConverters.Or}">
                       <Binding Path="Spec.WantsName"/>
                       <Binding Path="!Mix.Appearance.HasIcon"/>
                     </MultiBinding>
-                  </TextBlock.IsVisible>
-                </TextBlock>
+                  </skin:LitText.IsVisible>
+                </skin:LitText>
               </StackPanel>
               <StackPanel layout:StripPanel.Part="meter" Orientation="{Binding Spec.MeterPairOrientation}" Spacing="1">
                 <skin:LevelMeter Orientation="{Binding Spec.MeterOrientation}" Level="{Binding Mix.MeterL}" AutomationProperties.Name="{loc:Text Key=LeftLevel}"/>
@@ -223,40 +334,83 @@
                         AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MixFaderName}}"/>
               </Panel>
               <Panel layout:StripPanel.Part="value">
-                <TextBlock Text="{Binding Mix.VolumeText}" Classes="val" FontSize="11" HorizontalAlignment="Center"/>
+                <skin:LitText Text="{Binding Mix.VolumeText}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Center"/>
               </Panel>
               <Panel layout:StripPanel.Part="mute">
                 <ToggleButton Classes="mute mutemini" IsChecked="{Binding Mix.Muted, Mode=TwoWay}"
-                              Padding="7,2" FontSize="11" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                              Padding="7,2" FontSize="{DynamicResource UiText.FontSize11}" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                               HorizontalAlignment="Center"
                               AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MixMuteName}}"
                               ToolTip.Tip="{Binding Mix.Name, StringFormat={loc:Text Key=MixMuteName}}"/>
               </Panel>
             </layout:StripPanel>
-            <ToggleButton Content="150%" IsChecked="{Binding Mix.VolumeRange.Boost, Mode=TwoWay}" IsVisible="{Binding Mix.IsMonitor}"
-                          Padding="4,2" FontSize="11" ToolTip.Tip="{loc:Text Key=AllowThisMonitorMixAbove100Up}"/>
-            <!-- compact effects access: the chain's button and one lamp per
-                 plugin, failing ones lit in the alert colour; bypass and the
-                 rest live in the chain window -->
-            <Button Click="OnMixInserts" Padding="4,2" FontSize="11" HorizontalAlignment="Stretch" Classes="fx" Classes.fxOn="{Binding Mix.Inserts.IsProcessing}" Classes.fxOff="{Binding Mix.Inserts.IsOff}"
-                    HorizontalContentAlignment="Center" ToolTip.Tip="{loc:Text Key=StereoPluginsProcessingThisMixBeforeItReaches}">
-              <TextBlock Text="{Binding Mix.Inserts.ButtonText}" TextTrimming="CharacterEllipsis"/>
-            </Button>
-            <ItemsControl ItemsSource="{Binding Mix.Inserts.Items}" IsVisible="{Binding Mix.Inserts.HasItems}" HorizontalAlignment="Center">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate><WrapPanel ItemSpacing="3" LineSpacing="3"/></ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:InsertViewModel">
-                  <skin:StatusLed IsOn="{Binding IsActive}" Kind="Insert" ToolTip.Tip="{Binding Label}"
-                                  AutomationProperties.Name="{Binding Label}"/>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <ToggleButton Content="{loc:Text Key=ToUSBAuxPort}" IsChecked="{Binding Mix.AuxPortEnabled, Mode=TwoWay}"
-                          IsVisible="{Binding Mix.ShowAuxPortToggle}" Padding="4,2" FontSize="11"
-                          ToolTip.Tip="{loc:Text Key=SendThisMixToTheSecondComputerOn}"/>
-          </StackPanel>
+            <StackPanel Name="BankMasterKeys" Spacing="4">
+              <ToggleButton Content="150%" IsChecked="{Binding Mix.VolumeRange.Boost, Mode=TwoWay}" IsVisible="{Binding Mix.IsMonitor}"
+                            Padding="4,2" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            ToolTip.Tip="{loc:Text Key=AllowThisMonitorMixAbove100Up}"/>
+              <!-- the monitor mix's dry switch, as the mix card and the matrix head have it -->
+              <ToggleButton Name="MixDryCompact" Content="{loc:Text Key=MonitorDry}" Padding="4,2" FontSize="{DynamicResource UiText.FontSize11}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            IsChecked="{Binding Mix.MonitorDry, Mode=TwoWay}" IsVisible="{Binding Mix.HasMonitorDry}"
+                            AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MonitorDryName}}" ToolTip.Tip="{loc:Text Key=MonitorDryTip}"/>
+              <!-- the mix's EQ, before its plugins as the signal meets them -->
+              <Button Name="MixEqCompact" Content="{loc:Text Key=Eq}" Padding="4,2" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Stretch" Classes="fx"
+                      Classes.fxOn="{Binding Mix.Eq.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Mix.Eq.IsFaulty, FallbackValue=False}"
+                      HorizontalContentAlignment="Center" Click="OnMixEq"
+                      IsVisible="{Binding Mix.HasEq}" IsEnabled="{Binding Mix.Eq.CanOpen, FallbackValue=False}" ToolTip.ShowOnDisabled="True"
+                      AutomationProperties.Name="{Binding Mix.Eq.ButtonName, FallbackValue=''}" ToolTip.Tip="{Binding Mix.Eq.ButtonTip, FallbackValue=''}"/>
+              <!-- the Wave XLR Pro's maximizer, as the mix card has it -->
+              <Button Name="MixMaximizerCompact" Padding="4,2" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Stretch" Classes="fx"
+                      Classes.fxOn="{Binding Mix.MaximizerOn}" HorizontalContentAlignment="Center"
+                      IsVisible="{Binding Mix.ShowMaximizer}" IsEnabled="{Binding Mix.CanMaximize}" ToolTip.ShowOnDisabled="True"
+                      AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MaximizerName}}" ToolTip.Tip="{Binding Mix.MaximizerTip}">
+                <StackPanel Orientation="Horizontal" Spacing="3">
+                  <TextBlock Text="{loc:Text Key=Maximizer}"/>
+                  <TextBlock Text="{Binding Mix.MaximizerText}"/>
+                </StackPanel>
+                <Button.Flyout>
+                  <Flyout Placement="Right">
+                    <StackPanel Width="240" Spacing="6">
+                      <TextBlock Text="{loc:Text Key=MaximizerTitle}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}"/>
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <Slider Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                                TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding Mix.Maximizer, Mode=TwoWay}"
+                                AutomationProperties.Name="{Binding Mix.Name, StringFormat={loc:Text Key=MaximizerName}}"/>
+                        <skin:LitText Grid.Column="1" Text="{Binding Mix.MaximizerText}" Classes="val" VerticalAlignment="Center"/>
+                      </Grid>
+                      <skin:LitText Text="{Binding Mix.MaximizerReductionText}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}"/>
+                      <TextBlock Text="{loc:Text Key=MaximizerTip}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Flyout>
+                </Button.Flyout>
+              </Button>
+              <!-- compact effects access: the chain's button and one lamp per
+                   plugin, failing ones lit in the alert colour; bypass and the
+                   rest live in the chain window -->
+              <Button Click="OnMixInserts" Padding="4,2" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Stretch" Classes="fx" Classes.fxOn="{Binding Mix.Inserts.IsProcessing}" Classes.fxOff="{Binding Mix.Inserts.IsOff}"
+                      HorizontalContentAlignment="Center" ToolTip.Tip="{Binding Mix.Inserts.ButtonTip}">
+                <TextBlock Text="{Binding Mix.Inserts.ButtonText}" TextTrimming="CharacterEllipsis"/>
+              </Button>
+              <!-- in a panel of its own, so a skin that draws its chips as badges can drop the lamps:
+                   the list's own visibility is bound, and a binding outranks a style -->
+              <Panel Classes="insertLamps">
+                <ItemsControl ItemsSource="{Binding Mix.Inserts.Items}" IsVisible="{Binding Mix.Inserts.HasItems}" HorizontalAlignment="Center">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel ItemSpacing="3" LineSpacing="3"/></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:InsertViewModel">
+                      <skin:StatusLed IsOn="{Binding IsActive}" Kind="Insert" ToolTip.Tip="{Binding Label}"
+                                      AutomationProperties.Name="{Binding Label}"/>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Panel>
+              <ToggleButton Content="{loc:Text Key=ToUSBAuxPort}" IsChecked="{Binding Mix.AuxPortEnabled, Mode=TwoWay}"
+                            IsVisible="{Binding Mix.ShowAuxPortToggle}" Padding="4,2" FontSize="{DynamicResource UiText.FontSize11}"
+                            ToolTip.Tip="{loc:Text Key=SendThisMixToTheSecondComputerOn}"/>
+            </StackPanel>
+          </Grid>
         </Border>
       </DataTemplate>
     </layout:StripTemplateSelector>
@@ -279,19 +433,42 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="layout:MixBankViewModel">
             <Border Classes="tile" Name="Bank" Padding="8" VerticalAlignment="Top">
-              <DockPanel>
-                <ComboBox DockPanel.Dock="Top" Name="BankPicker" ItemsSource="{Binding Available}"
-                          SelectedItem="{Binding Mix, Mode=TwoWay}" HorizontalAlignment="Stretch" Margin="0,0,0,8"
-                          AutomationProperties.Name="{Binding PickerName}" ToolTip.Tip="{loc:Text Key=BankPickerTip}">
-                  <ComboBox.ItemTemplate>
-                    <DataTemplate x:DataType="vm:MixViewModel">
-                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-                    </DataTemplate>
-                  </ComboBox.ItemTemplate>
-                </ComboBox>
+              <DockPanel HorizontalAlignment="{Binding ContentAlignment}">
+                <!-- the picker's row: the volume key, which shows every channel's own
+                     volume in the bank, ahead of the dropdown or the mixes' keys -->
+                <DockPanel DockPanel.Dock="Top" Name="BankPickerRow">
+                  <ToggleButton DockPanel.Dock="Left" Name="BankVolumeKey" Content="{loc:Text Key=Volume}" IsChecked="{Binding ShowsVolume, Mode=OneWay}"
+                                Click="OnBankVolumeKey" Margin="0,0,4,4" MinWidth="64" HorizontalContentAlignment="Center" VerticalAlignment="Top"
+                                AutomationProperties.Name="{loc:Text Key=BankVolumeKeyName}" ToolTip.Tip="{loc:Text Key=BankVolumeTip}"/>
+                  <ComboBox DockPanel.Dock="Top" Name="BankPicker" ItemsSource="{Binding Available}" IsVisible="{Binding PickerDropdown}"
+                            SelectedItem="{Binding Mix, Mode=TwoWay}" HorizontalAlignment="Stretch" Margin="0,0,0,8"
+                            AutomationProperties.Name="{Binding PickerName}" ToolTip.Tip="{loc:Text Key=BankPickerTip}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:MixViewModel">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <!-- the same pick as a row of keys, one per mix, the shown mix's key lit -->
+                  <ItemsControl DockPanel.Dock="Top" Name="BankKeys" ItemsSource="{Binding Choices}" IsVisible="{Binding PickerButtons}"
+                                Margin="0,0,0,4" AutomationProperties.Name="{Binding PickerName}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal"/>
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="layout:BankChoiceViewModel">
+                        <ToggleButton Name="BankKey" Content="{Binding Mix.Name}" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                      Click="OnBankKey" Margin="0,0,4,4" MinWidth="64" HorizontalContentAlignment="Center"
+                                      AutomationProperties.Name="{Binding Mix.Name}" ToolTip.Tip="{loc:Text Key=BankPickerTip}"/>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </DockPanel>
                 <ContentControl Name="BankMasterHost" DockPanel.Dock="{Binding MasterDock}" Content="{Binding Master}"
                                 ContentTemplate="{StaticResource BankMasters}" Margin="{Binding MasterMargin}"
-                                HorizontalContentAlignment="Stretch" VerticalAlignment="Top" Classes.revealed="{Binding Mix.Revealed}"/>
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Classes.revealed="{Binding Mix.Revealed}"/>
                 <ScrollViewer Name="BankCells" HorizontalScrollBarVisibility="{Binding CellsScrollAcross}"
                               VerticalScrollBarVisibility="Disabled">
                   <ItemsControl ItemsSource="{Binding Cells}" ItemTemplate="{StaticResource BankCells}">

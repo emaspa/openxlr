@@ -108,6 +108,30 @@ public sealed class StreamLifecycleTests
         Assert.False(graph.Mixer.SyncStreams());
     }
 
+    [Theory]
+    [InlineData("Steam", "Steam Voice Settings")]
+    [InlineData("Steam Voice Settings", "Steam")]
+    public void AnAppWithSeveralClientsSettlesOnOneLabel(string first, string second)
+    {
+        // Steam registers "Steam" and "Steam Voice Settings" under one
+        // identity. Neither order may swap the label on every sweep: each
+        // swap was a state change, and a full state went to every client
+        // once a second.
+        using var graph = new Graph();
+        string Client(int id, string name) => $$$$"""
+            {"id":{{{{id}}}},"type":"PipeWire:Interface:Client","info":{"props":{
+                "application.process.binary":"steam","application.name":{{{{JsonSerializer.Serialize(name)}}}}
+            }}}
+            """;
+        File.WriteAllText(Path.Combine(graph.Folder, "graph.json"), "[" + Client(20, first) + "," + Client(21, second) + "]");
+        graph.Retire();
+
+        Assert.True(graph.Mixer.SyncStreams());
+        Assert.Equal("Steam", Assert.Single(graph.Mixer.Snapshot().Streams).Label);
+        Assert.False(graph.Mixer.SyncStreams());
+        Assert.False(graph.Mixer.SyncStreams());
+    }
+
     [Fact]
     public void AnAppCarriesTheIconItsDesktopEntryNamesAndKeepsItOnceGone()
     {
@@ -301,5 +325,60 @@ public sealed class StreamLifecycleTests
         StreamAssignment[] apps = [.. graph.Mixer.Snapshot().Streams.OrderBy(a => a.Identity, StringComparer.Ordinal)];
         Assert.Equal(["Discord", "Firefox"], apps.Select(a => a.Label));
         Assert.All(apps, app => Assert.False(app.Running));
+    }
+
+    /// <summary>
+    /// An application saved under WebKitGTK's shared web process, from
+    /// before such applications were told apart by name, comes back under
+    /// its own name with its channel, and the shared process keeps no
+    /// choice of its own.
+    /// </summary>
+    [Fact]
+    public void ASavedWebKitApplicationMovesToItsName()
+    {
+        using var graph = new Graph();
+        graph.Mixer.ApplySettings(new MixerSettings
+        {
+            AppOverrides = new() { ["WebKitWebProcess"] = "music" },
+            KnownApps = [new("WebKitWebProcess", "whatrust", "music")],
+        });
+        StreamAssignment app = Assert.Single(graph.Mixer.Snapshot().Streams);
+        Assert.Equal("whatrust", app.Identity);
+        Assert.Equal("music", app.ChannelId);
+        Assert.Equal("music", graph.Mixer.Matcher.Overrides["whatrust"]);
+        Assert.False(graph.Mixer.Matcher.Overrides.ContainsKey("WebKitWebProcess"));
+    }
+
+    [Fact]
+    public void AnAlsaClientKeepsItsSavedChannelUnderItsProgramsName()
+    {
+        // Saved before ALSA clients were named after their program: the
+        // entry's label is pipewire-alsa's wrapper name.
+        using var graph = new Graph();
+        graph.Mixer.ApplySettings(new MixerSettings
+        {
+            AppOverrides = new() { ["kded6"] = "music" },
+            KnownApps = [new("kded6", "PipeWire ALSA [kded6]", "music")],
+        });
+        Assert.Equal("KDE", Assert.Single(graph.Mixer.Snapshot().Streams).Label);
+
+        File.WriteAllText(Path.Combine(graph.Folder, "graph.json"), """
+            [
+              {"id":20,"type":"PipeWire:Interface:Client","info":{"props":{
+                "application.name":"PipeWire ALSA [kded6]","application.process.binary":"kded6"}}},
+              {"id":10,"type":"PipeWire:Interface:Node","info":{"props":{
+                "application.name":"PipeWire ALSA [kded6]","client.id":20,"object.serial":100,
+                "media.class":"Stream/Output/Audio","media.name":"ALSA Playback"}}}
+            ]
+            """);
+        File.WriteAllText(Path.Combine(graph.Folder, "inputs"), "100\t3\n");
+        graph.Retire();
+        File.WriteAllText(Path.Combine(graph.Folder, "writes"), "");
+        Assert.True(graph.Mixer.SyncStreams());
+
+        Assert.Contains("move-sink-input 100 OpenXLR_ch_music", graph.Writes);
+        StreamAssignment app = Assert.Single(graph.Mixer.Snapshot().Streams);
+        Assert.Equal(("kded6", "KDE", "music", true), (app.Identity, app.Label, app.ChannelId, app.Active));
+        Assert.False(graph.Mixer.SyncStreams());
     }
 }

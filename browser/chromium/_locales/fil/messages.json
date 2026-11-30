@@ -119,6 +119,9 @@
   "siteChanged": {
     "message": "Nagbago ang website ng tab na ito. Buksan muli ang pagpili ng channel bago ito italaga."
   },
+  "siteChangedReopen": {
+    "message": "Nagbago ang website ng tab na ito. Buksan muli ang OpenXLR sa tab."
+  },
   "channelUnavailable": {
     "message": "Hindi magagamit ang OpenXLR channel na ito."
   },
@@ -166,5 +169,17 @@
   },
   "outputGone": {
     "message": "Nawala ang napiling OpenXLR output. Normal na muling nagpe-play ang tab."
+  },
+  "popupActiveRoutes": {
+    "message": "Mga aktibong ruta"
+  },
+  "popupStopAll": {
+    "message": "Ihinto ang lahat ng ruta"
+  },
+  "popupShowRoute": {
+    "message": "Ipakita ang tab na $1"
+  },
+  "popupStopRoute": {
+    "message": "Ihinto ang ruta para sa $1"
   }
 }

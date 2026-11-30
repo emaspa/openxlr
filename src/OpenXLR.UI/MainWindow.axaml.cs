@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -27,14 +28,23 @@ public partial class MainWindow : Window
     private (bool Toolbar, bool Stacked)? _monitorStacked;
     private string _monitorTemplate = Skinning.SkinLayoutTemplates.OutputPanel;
 
+    /// <summary>The manual section on a card profile without a microphone input.</summary>
+    internal const string CardProfileManualLink = "https://github.com/emaspa/openxlr/blob/main/docs/manual.md#card-profile";
+
+    /// <summary>The manual section on a microphone that sounds garbled, which starts with the audio clock.</summary>
+    internal const string GarbledMicrophoneManualLink = "https://github.com/emaspa/openxlr/blob/main/docs/manual.md#garbled-mic";
+
     public MainWindow() : this(new DaemonClient(), syncDesktopVolume: true) { }
+
+    /// <summary>Ctrl+G, the UI's key for marking a glitch, in the main window and the separate mixer window.</summary>
+    internal static bool IsGlitchKey(KeyEventArgs e) => e.Key == Key.G && e.KeyModifiers == KeyModifiers.Control;
 
     /// <summary>
     /// For the window tests, which point the client at a port nothing serves
     /// so a developer's running daemon is not part of the test. They also
     /// leave the desktop's volume range alone.
     /// </summary>
-    internal MainWindow(DaemonClient client, bool syncDesktopVolume = false)
+    internal MainWindow(DaemonClient client, bool syncDesktopVolume = false, bool showWelcomeGuide = false)
     {
         _client = client;
         InitializeComponent();
@@ -49,17 +59,39 @@ public partial class MainWindow : Window
             Activated += (_, _) => _volumeRange.Refresh();
         }
         _desktopKeys = new DesktopKeys(_client);
+        _vm.Soundboard.LibraryReported += fresh => _desktopKeys.SetClips(_vm.Soundboard.Clips.Select(c =>
+            new DesktopKeys.SoundClip(c.Id, c.Name, c.Mode, c.Seconds, c.Loop, c.Playing)), fresh);
+        // A glitch marked from a desktop key shows above the mixer, as Ctrl+G's does.
+        _desktopKeys.GlitchMarked += text => Dispatcher.UIThread.Post(() => _vm.ShowNotice(text));
         _ = _desktopKeys.StartAsync();
         DataContext = _vm;
+        SetupHistory();
         _client.Start();          // connects, and keeps retrying if the daemon isn't up yet
         // Queued rather than awaited: Options calls the restart on the UI thread.
-        StartupIntegration.AttachedRestart = () => { _ = _client.RestartDaemonAsync(); return _vm.DaemonConnected; };
+        // A daemon from before the control socket answers only on its old port.
+        StartupIntegration.AttachedRestart = () =>
+        {
+            if (!_vm.DaemonConnected && _client.Presence == DaemonPresence.OlderDaemon) return LegacyDaemonRestart.Request();
+            _ = _client.RestartDaemonAsync();
+            return _vm.DaemonConnected;
+        };
         HeaderVersion.Text = $"v{AppVersion.Current}";
+        // The skin's outline. Only this window takes it: the separate mixer
+        // window and the dialogs keep the platform's own frame.
+        Frame = new WindowFrame(this);
+        SetupSkinSize();
         UpdateControlSizing();
         Skinning.SkinService.Changed += UpdateControlSizing;
         SetupTray();
         RestoreSectionState();
         SetupReordering();
+        // Ctrl+G marks a glitch from anywhere in the window, a text box included.
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (!IsGlitchKey(e)) return;
+            e.Handled = true;
+            _ = _vm.MarkGlitchAsync();
+        }, RoutingStrategies.Tunnel);
         Opened += async (_, _) =>
         {
             if (_automaticUpdateCheckStarted) return;
@@ -95,6 +127,7 @@ public partial class MainWindow : Window
                     else await Dialogs.ConfirmAsync(this, "OpenXLR Flatpak", problem, Localizer.Text("Close"));
                 }
             }
+            if (showWelcomeGuide && IsVisible && !_reallyExit) OpenWelcomeGuide(firstLaunch: true);
             await _vm.Updates.CheckAsync(manual: false, cancellation: _lifetime.Token);
         };
 
@@ -140,27 +173,43 @@ public partial class MainWindow : Window
         };
         Closed += async (_, _) =>
         {
-            Skinning.SkinService.Changed -= UpdateControlSizing;
-            _reallyExit = true;
-            _hideToTrayPending = false;
-            _mixerWindow?.Close();
-            _lifetime.Cancel();
-            DisposeTray();
-            _desktopKeys.Dispose();
-            if (_volumeRange is not null)
+            try
             {
-                _vm.DesktopVolumeBoostRequested -= _volumeRange.Set;
-                await _volumeRange.DisposeAsync();
+                Skinning.SkinService.Changed -= UpdateControlSizing;
+                Frame.Dispose();
+                _reallyExit = true;
+                _hideToTrayPending = false;
+                _mixerWindow?.Close();
+                _options?.Close();
+                _welcomeGuide?.Close();
+                SoundboardWindow.Current?.Close();
+                VoiceChangerWindow.Current?.Close();
+                _lifetime.Cancel();
+                DisposeTray();
+                // Before the client goes: push to talk held open mutes on the way out.
+                await _desktopKeys.ShutdownAsync();
+                if (_volumeRange is not null)
+                {
+                    _vm.DesktopVolumeBoostRequested -= _volumeRange.Set;
+                    await _volumeRange.DisposeAsync();
+                }
+                await _client.DisposeAsync();
+                _lifetime.Dispose();
             }
-            await _client.DisposeAsync();
-            _lifetime.Dispose();
-            // A window that started hidden is not the lifetime's MainWindow,
-            // so closing it for real must end the process explicitly.
-            if (Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
-                && desktop.ShutdownMode == ShutdownMode.OnExplicitShutdown)
-                desktop.Shutdown();
+            finally
+            {
+                // Every start path leaves the shutdown to this handler (see
+                // App.UseLifetime), so it is asked for here, after the
+                // teardown, even when a step above failed. Any window still
+                // open closes with it.
+                if (Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                    desktop.Shutdown();
+            }
         };
     }
+
+    /// <summary>The outline the skin gives this window, and its own caption and edges while it draws one.</summary>
+    internal WindowFrame Frame { get; }
 
     /// <summary>True when the window should stay unshown until the tray asks for it.</summary>
     public bool StartsHidden { get; }
@@ -173,6 +222,7 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         ApplyPendingPopOut();
+        if (_welcomeGuide is { IsVisible: false } guide) guide.Show(this);
     }
 
     internal void Quit()
@@ -183,6 +233,17 @@ public partial class MainWindow : Window
     }
 
     private void OnMonitorSizeChanged(object? sender, SizeChangedEventArgs e) => LayOutMonitor(e.NewSize.Width);
+
+    private void LayOutHeadphones()
+    {
+        bool twoJacks = _watchedView?.HasHp2 == true;
+        ColumnDefinitions columns = HeadphoneControls.ColumnDefinitions;
+        columns[0].SharedSizeGroup = columns[4].SharedSizeGroup = twoJacks ? "HeadphoneLabel" : null;
+        columns[3].Width = new GridLength(twoJacks ? 20 : 0);
+        columns[4].Width = twoJacks ? GridLength.Auto : new GridLength(0);
+        columns[5].Width = twoJacks ? GridLength.Star : new GridLength(0);
+        columns[6].Width = new GridLength(twoJacks ? 64 : 0);
+    }
 
     /// <summary>
     /// Stand MONITOR's controls as its template and its width call for. The
@@ -198,14 +259,22 @@ public partial class MainWindow : Window
     {
         bool toolbar = _monitorTemplate == Skinning.SkinLayoutTemplates.OutputToolbar;
         bool stacked = width < Skinning.SkinLayoutDefaults.MonitorStackWidth;
-        if (_monitorStacked == (toolbar, stacked)) return;
+        // A long device name must trim within its share instead of taking
+        // the volume fader's space. Recompute even within the same row mode.
+        MonitorDestination.MaxWidth = stacked ? double.PositiveInfinity
+            : Math.Max(0, (width - (toolbar ? 76 : 264)) / 2);
+        if (_monitorStacked == (toolbar, stacked))
+        {
+            LimitMonitorTracks();
+            return;
+        }
         _monitorStacked = (toolbar, stacked);
         MonitorDevicesLabel.IsVisible = MonitorVolumeLabel.IsVisible = !toolbar;
         ToolTip.SetTip(OutputVolumeSlider, toolbar ? Localizer.Text("Volume") : null);
         MonitorControls.ColumnDefinitions = new((toolbar, stacked) switch
         {
-            (false, false) => "90,*,20,90,*,64",
-            (false, true) => "90,*,64",
+            (false, false) => "Auto,*,20,Auto,*,64",
+            (false, true) => "Auto,*,64",
             (true, false) => "*,12,*,64",
             (true, true) => "*,64",
         });
@@ -228,6 +297,17 @@ public partial class MainWindow : Window
         Grid.SetRow(OutputVolumeSlider, stacked ? 1 : 0);
         Grid.SetColumn(MonitorVolumeReadout, readout);
         Grid.SetRow(MonitorVolumeReadout, stacked ? 1 : 0);
+        LimitMonitorTracks();
+    }
+
+    private void LimitMonitorTracks()
+    {
+        // A skin without the limit leaves the tracks as wide as the row.
+        double width = this.TryFindResource("Ox.Main.FaderMaxWidth", out object? value) && value is double limit
+            ? limit : double.PositiveInfinity;
+        var columns = MonitorControls.ColumnDefinitions;
+        columns[Grid.GetColumn(MonitorDestination)].MaxWidth = width;
+        columns[Grid.GetColumn(OutputVolumeSlider)].MaxWidth = width;
     }
 
     /// <summary>A gamescope session, which SteamOS and Bazzite call Game Mode.</summary>
@@ -238,7 +318,7 @@ public partial class MainWindow : Window
     {
         if (FlatpakEnvironment.IsFlatpak)
         {
-            _flatpakTray = new FlatpakTray(ShowMixer, Quit);
+            _flatpakTray = new FlatpakTray(ShowMixer, Quit, soundboard: OpenSoundboard);
             return;
         }
         try
@@ -246,9 +326,12 @@ public partial class MainWindow : Window
             var menu = new NativeMenu();
             var show = new NativeMenuItem(Localizer.Text("ShowMixer"));
             show.Click += (_, _) => Dispatcher.UIThread.Post(ShowMixer);
+            var soundboard = new NativeMenuItem(Localizer.Text("Soundboard"));
+            soundboard.Click += (_, _) => Dispatcher.UIThread.Post(OpenSoundboard);
             var quit = new NativeMenuItem(Localizer.Text("QuitOpenXLR"));
             quit.Click += (_, _) => Dispatcher.UIThread.Post(Quit);
             menu.Items.Add(show);
+            menu.Items.Add(soundboard);
             menu.Items.Add(new NativeMenuItemSeparator());
             menu.Items.Add(quit);
 
@@ -284,8 +367,28 @@ public partial class MainWindow : Window
         _tray = null;
     }
 
-    private void OnOptions(object? sender, RoutedEventArgs e)
-        => new OptionsWindow(new OptionsViewModel(_client, _vm) { ResetArrangement = ResetSkinArrangement }, _desktopKeys).ShowDialog(this);
+    private OptionsWindow? _options;
+
+    /// <summary>One owned Options window, leaving the mixer available while settings are changed.</summary>
+    private void OnOptions(object? sender, RoutedEventArgs e) => OpenOptions();
+
+    internal OptionsWindow OpenOptions()
+    {
+        if (_options is { } open)
+        {
+            if (open.DataContext is OptionsViewModel vm) vm.RefreshMixerView();
+            if (!open.IsVisible) open.Show(this);
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            open.Activate();
+            return open;
+        }
+        var window = new OptionsWindow(new OptionsViewModel(_client, _vm) { ResetArrangement = ResetSkinArrangement }, _desktopKeys);
+        _options = window;
+        window.WelcomeGuideRequested += () => OpenWelcomeGuide();
+        window.Closed += (_, _) => { if (_options == window) _options = null; };
+        window.Show(this);
+        return window;
+    }
 
     private void OnManageApps(object? sender, RoutedEventArgs e)
         => new AppsWindow { DataContext = _vm }.ShowDialog(this);
@@ -293,6 +396,17 @@ public partial class MainWindow : Window
     private BrowserTabsWindow? _browserTabs;
 
     private void OnManageBrowserTabs(object? sender, RoutedEventArgs e) => OpenBrowserTabs();
+
+    private void OnCardProfileManual(object? sender, RoutedEventArgs e) => ExternalLink.Open(CardProfileManualLink);
+
+    private void OnClockManual(object? sender, RoutedEventArgs e) => ExternalLink.Open(GarbledMicrophoneManualLink);
+
+    /// <summary>The warning's action: the microphone's interface becomes the audio clock, with the restart offered in the same window.</summary>
+    private async void OnMakeClock(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || !vm.HasClockAction) return;
+        if (await Dialogs.MakeClockAsync(this, vm.ClockActionDevice) is bool restart) await vm.MakeClockAsync(restart);
+    }
 
     /// <summary>
     /// Opens the browser tabs dialog the way Manage opens its window, owned by
@@ -316,8 +430,34 @@ public partial class MainWindow : Window
     private void OnEditLayout(object? sender, RoutedEventArgs e)
         => new MixerSetupWindow { DataContext = _vm }.ShowDialog(this);
 
+    /// <summary>Mic setup on the primary microphone, or the open window moved to it.</summary>
+    private void OnMicSetup(object? sender, RoutedEventArgs e)
+    {
+        if (_vm.MicSetupInputs.Primary is { } primary) MicSetupWindow.Open(this, primary.Setup);
+    }
+
     private void OnDucking(object? sender, RoutedEventArgs e)
         => DuckingWindow.Open(this, _vm.Ducking);
+
+    private void OnLedRing(object? sender, RoutedEventArgs e)
+        => new LedRingWindow(_vm.LedRing).ShowDialog(this);
+
+    /// <summary>The SUBMIXER header's Soundboard button, which stays in this window while the mixer is popped out.</summary>
+    private void OnSoundboard(object? sender, RoutedEventArgs e)
+        => OpenSoundboard();
+
+    /// <summary>The tray's Soundboard entry: over the mixer while it shows, mid-screen while it waits in the tray.</summary>
+    internal void OpenSoundboard()
+    {
+        if (_reallyExit) return;
+        SoundboardWindow.Open(this, _vm.Soundboard);
+    }
+
+    /// <summary>The SUBMIXER header's Voice changer button, which stays in this window while the mixer is popped out.</summary>
+    private void OnVoiceChanger(object? sender, RoutedEventArgs e)
+    {
+        if (!_reallyExit) VoiceChangerWindow.Open(this, _vm.VoiceChanger);
+    }
 
     private void OnAbout(object? sender, RoutedEventArgs e)
         => new AboutWindow().ShowDialog(this);
@@ -340,6 +480,14 @@ public partial class MainWindow : Window
         ProfileNameBox.Text = "";
     }
 
+    /// <summary>A row's Save: the current scene over that profile, after the same question a typed name gets.</summary>
+    private async void OnProfileSaveOver(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.Tag is not string name) return;
+        if (await ConfirmAsync(Localizer.Text("OverwriteProfileTitle"), Localizer.Format("ProfileOverwriteMessage", name)))
+            _vm.SaveProfile(name);
+    }
+
     private Task<bool> ConfirmAsync(string title, string message, string? yesLabel = null)
         => Dialogs.ConfirmAsync(this, title, message, yesLabel ?? Localizer.Text("Overwrite"));
 
@@ -348,9 +496,12 @@ public partial class MainWindow : Window
         if ((sender as Button)?.Content is string name) _vm.LoadProfile(name);
     }
 
-    private void OnProfileDelete(object? sender, RoutedEventArgs e)
+    private async void OnProfileDelete(object? sender, RoutedEventArgs e)
     {
-        if ((sender as Button)?.Tag is string name) _vm.DeleteProfile(name);
+        if ((sender as Button)?.Tag is not string name) return;
+        if (await ConfirmAsync(Localizer.Text("DeleteProfileTitle"), Localizer.Format("ProfileDeleteMessage", name),
+                Localizer.Text("Delete")))
+            _vm.DeleteProfile(name);
     }
 
     private void OnPickDevice(object? sender, RoutedEventArgs e)
@@ -398,6 +549,13 @@ public partial class MainWindow : Window
     {
         if ((sender as Control)?.DataContext is MixViewModel mix)
             InsertWindows.OpenChain(TopLevel.GetTopLevel((Control)sender!) as Window ?? this, mix.Inserts, $"mix:{mix.Id}");
+    }
+
+    /// <summary>A classic mix tile's EQ button: open the mix's EQ editor.</summary>
+    private void OnMixEq(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is MixViewModel { Eq: { CanOpen: true } eq })
+            EqWindows.Show(TopLevel.GetTopLevel((Control)sender!) as Window ?? this, eq);
     }
 
     private void OnInsertUp(object? sender, RoutedEventArgs e)

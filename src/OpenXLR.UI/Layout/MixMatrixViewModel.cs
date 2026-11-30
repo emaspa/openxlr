@@ -119,6 +119,8 @@ public sealed class MixMatrixViewModel : ViewModelBase, IDisposable
     {
         InputStripKind.Xlr1 or InputStripKind.Xlr2 => SkinMatrixParts.RowHead,
         InputStripKind.AuxIn => [SkinStripParts.Identity, SkinStripParts.Meter, SkinStripParts.Gain],
+        // Line In's processing part is its Raw Capture switch, where the unit takes it.
+        InputStripKind.LineIn => [SkinStripParts.Identity, SkinStripParts.Meter, SkinStripParts.Gain, SkinMatrixParts.Processing],
         // A capture channel's gain part holds its channel volume, under the
         // interface's gain while it carries the interface's microphone, which
         // also brings the interface's mute and switches. Its source and its
@@ -366,6 +368,90 @@ public sealed class MatrixColumnViewModel : ViewModelBase
 
     public string MuteName => Localizer.Format("MixMuteName", Mix.Name);
 
+    /// <summary>Starts the hold and calls back when it ends; tests run it by hand.</summary>
+    internal Func<TimeSpan, Action, IDisposable> StartVolumeHold { get; set; } =
+        (after, elapsed) => Avalonia.Threading.DispatcherTimer.RunOnce(elapsed, after);
+
+    private IDisposable? _volumeHold;
+    private bool _volumeAdjusting, _showsVolume;
+
+    /// <summary>
+    /// True while the user moves the mix's master fader; the fader writes it.
+    /// The chip opposite the name then shows the mix's volume, and keeps it for
+    /// <see cref="ChannelViewModel.VolumeReadoutHold"/> after the fader stops,
+    /// as a channel row's does.
+    /// </summary>
+    public bool VolumeAdjusting
+    {
+        get => _volumeAdjusting;
+        set
+        {
+            if (_volumeAdjusting == value) return;
+            _volumeAdjusting = value;
+            Raise(nameof(VolumeAdjusting));
+            _volumeHold?.Dispose();
+            _volumeHold = null;
+            if (value) ShowsVolume = true;
+            else if (_showsVolume && !_detached)
+            {
+                IDisposable? hold = null;
+                hold = StartVolumeHold(ChannelViewModel.VolumeReadoutHold, () =>
+                {
+                    if (!ReferenceEquals(_volumeHold, hold)) return;
+                    _volumeHold = null;
+                    ShowsVolume = false;
+                });
+                _volumeHold = hold;
+            }
+            else ShowsVolume = false;
+        }
+    }
+
+    private bool ShowsVolume
+    {
+        set
+        {
+            if (_showsVolume == value) return;
+            _showsVolume = value;
+            Raise(nameof(ShowsVolumeChip));
+            Raise(nameof(ShowsVolumeOnlyChip));
+            Raise(nameof(DryChipText));
+        }
+    }
+
+    /// <summary>
+    /// True when the mix's volume shows at the right end of the name line
+    /// now, opposite the name: the head draws the master, and the fader is
+    /// moving or stopped less than the hold ago. The head has no value of its
+    /// own, so the chip is the only place the volume reads while the fader
+    /// moves.
+    /// </summary>
+    public bool ShowsVolumeChip => _showsVolume && ControlSpec.Parts.Contains(SkinMatrixParts.Master);
+
+    /// <summary>
+    /// The volume-only chip: every mix but a monitor mix with the dry switch,
+    /// whose own chip shows the volume in its place while the fader moves.
+    /// </summary>
+    public bool ShowsVolumeOnlyChip => ShowsVolumeChip && !ShowsDryChip;
+
+    /// <summary>A monitor mix's head carries the dry switch, from a daemon that reports it, always visible.</summary>
+    public bool ShowsDryChip => Mix.IsMonitor && Mix.HasMonitorDry;
+
+    /// <summary>
+    /// The dry switch stands before the maximizer's chip while the maximizer
+    /// is on, so the chip and the amount under it hold the head's right edge;
+    /// after it otherwise.
+    /// </summary>
+    public bool DryLeadsMaximizer => ShowsDryChip && Mix.ShowMaximizer && Mix.MaximizerOn;
+
+    /// <summary>The dry switch after the maximizer's chip, or alone: every case <see cref="DryLeadsMaximizer"/> is not.</summary>
+    public bool DryTrailsMaximizer => ShowsDryChip && !DryLeadsMaximizer;
+
+    /// <summary>The dry switch's face: "Dry", or the mix's volume while the fader moves and for the hold after.</summary>
+    public string DryChipText => ShowsVolumeChip ? Mix.VolumeText : Localizer.Text("MonitorDry");
+
+    public string DryName => Localizer.Format("MonitorDryName", Mix.Name);
+
     internal void RefreshOutputs()
     {
         Raise(nameof(Outputs));
@@ -379,13 +465,34 @@ public sealed class MatrixColumnViewModel : ViewModelBase
             case nameof(MixViewModel.Name):
                 Raise(nameof(MasterName));
                 Raise(nameof(MuteName));
+                Raise(nameof(DryName));
                 foreach (MatrixRowViewModel row in Matrix.Rows) row.RefreshNames(this);
                 break;
             case nameof(MixViewModel.Kind) or nameof(MixViewModel.IsEditable):
                 Raise(nameof(HandleHidden));
                 RefreshOutputs();
+                Raise(nameof(ShowsDryChip));
+                Raise(nameof(ShowsVolumeOnlyChip));
+                RaiseDryPlace();
+                break;
+            case nameof(MixViewModel.HasMonitorDry):
+                Raise(nameof(ShowsDryChip));
+                Raise(nameof(ShowsVolumeOnlyChip));
+                RaiseDryPlace();
+                break;
+            case nameof(MixViewModel.ShowMaximizer) or nameof(MixViewModel.MaximizerOn):
+                RaiseDryPlace();
+                break;
+            case nameof(MixViewModel.VolumeText):
+                if (ShowsVolumeChip) Raise(nameof(DryChipText));
                 break;
         }
+    }
+
+    private void RaiseDryPlace()
+    {
+        Raise(nameof(DryLeadsMaximizer));
+        Raise(nameof(DryTrailsMaximizer));
     }
 
     private void OnAppearanceChanged(object? sender, PropertyChangedEventArgs e)
@@ -398,6 +505,8 @@ public sealed class MatrixColumnViewModel : ViewModelBase
     {
         if (_detached) return;
         _detached = true;
+        _volumeHold?.Dispose();
+        _volumeHold = null;
         Mix.PropertyChanged -= OnMixChanged;
         Mix.Appearance.PropertyChanged -= OnAppearanceChanged;
     }
@@ -461,7 +570,8 @@ public sealed class MatrixRowViewModel : ViewModelBase
     /// Whether this channel has the part now. The gain, the mute and the
     /// switches belong to the interface's input: an XLR row bound to another
     /// source has none of them, and a capture channel carrying the
-    /// interface's microphone has them all. The switches also need an
+    /// interface's microphone has them all. A capture input with a gain of
+    /// its own has its source's mute in the mute part. The switches also need an
     /// interface that has one, and XLR 1 keeps the part for its software low
     /// cut and ClipGuard, whatever feeds it, as the INPUTS panel does.
     /// The gain part also holds the channel's own volume, which every channel
@@ -470,11 +580,13 @@ public sealed class MatrixRowViewModel : ViewModelBase
     /// </summary>
     private bool Available(string part) => (Kind, part) switch
     {
-        (InputStripKind.Xlr1 or InputStripKind.Xlr2 or InputStripKind.Capture, SkinStripParts.Mute) => CarriesUnit || CarriesExtraUnit,
+        (InputStripKind.Xlr1 or InputStripKind.Xlr2 or InputStripKind.Capture, SkinStripParts.Mute) => CarriesUnit || CarriesExtraUnit || ShowsCaptureMute,
         (InputStripKind.Xlr1 or InputStripKind.Xlr2 or InputStripKind.Capture, SkinMatrixParts.Processing) =>
-            Unit is { HasSwitches: true } || ExtraUnit is { HasSwitches: true } || ShowsSoftware,
+            Unit is { HasSwitches: true } || ExtraUnit is { HasSwitches: true } || ShowsSoftware || ShowsNoise || ShowsDynamics || ShowsOwnClock,
         (InputStripKind.AuxIn, SkinStripParts.Gain) => Main.CapAuxInput || Channel.HasVolume,
-        (_, SkinStripParts.Gain) => CarriesUnit || CarriesExtraUnit || Channel.HasVolume,
+        (InputStripKind.LineIn, SkinStripParts.Gain) => Main.CapLineInput || Channel.HasVolume,
+        (InputStripKind.LineIn, SkinMatrixParts.Processing) => Main.CapLineInRawCapture,
+        (_, SkinStripParts.Gain) => CarriesUnit || CarriesExtraUnit || Channel.HasVolume || ShowsCaptureGain,
         (InputStripKind.Capture, SkinStripParts.Effects) => Channel.HasInserts && CapturePartOrdered(part),
         _ => true,
     };
@@ -485,12 +597,15 @@ public sealed class MatrixRowViewModel : ViewModelBase
     {
         Spec = CreateSpec();
         Raise(nameof(Spec));
+        Raise(nameof(ShowsCaptureGain));
+        Raise(nameof(ShowsCaptureMute));
         Raise(nameof(HasGainFader));
         Raise(nameof(ShowsVolume));
         Raise(nameof(VolumeShowsMeter));
         Raise(nameof(Stacked));
         Raise(nameof(ShowsReadout));
         Raise(nameof(Tall));
+        Raise(nameof(ShowsVolumeChip));
         RaiseReadout();
     }
 
@@ -514,8 +629,9 @@ public sealed class MatrixRowViewModel : ViewModelBase
 
     /// <summary>
     /// The head draws the processing button, at the end of the name column:
-    /// the skin shows the part and the input the row carries has a switch, or
-    /// the row is XLR 1 with its software low cut or ClipGuard.
+    /// the skin shows the part and the input the row carries has a switch,
+    /// the row is XLR 1 with its software low cut or ClipGuard, or the row is
+    /// Line In on a unit that takes raw capture on it.
     /// </summary>
     public bool ShowsProcessing => Matrix.Options.RowHead.Shows(SkinMatrixParts.Processing)
         && MixMatrixViewModel.RowPartsOf(Kind).Contains(SkinMatrixParts.Processing) && Available(SkinMatrixParts.Processing);
@@ -523,12 +639,57 @@ public sealed class MatrixRowViewModel : ViewModelBase
     /// <summary>The processing part holds XLR 1's software low cut or ClipGuard: the row is XLR 1 and one of them applies.</summary>
     public bool ShowsSoftware => Kind == InputStripKind.Xlr1 && Main.ShowSoftwareControls;
 
+    /// <summary>The processing part holds the microphone's noise removal: the daemon reports it for the channel and the mixer is there.</summary>
+    public bool ShowsNoise => Channel.HasNoise && Main.HasMixer;
+
+    /// <summary>The processing part holds the microphone's expander and compressor on this computer, as it holds noise removal.</summary>
+    public bool ShowsDynamics => Channel.HasDynamics && Main.HasMixer;
+
+    /// <summary>The processing part holds a capture input's Own clock switch: the daemon reports one for it.</summary>
+    public bool ShowsOwnClock => Kind == InputStripKind.Capture && Channel.HasOwnClock;
+
+    /// <summary>
+    /// The processing part holds the Own clock switch and nothing else, no
+    /// interface switches, noise removal or dynamics. The head then draws
+    /// the switch itself, a button that turns it on and off, instead of a
+    /// Mic button with a flyout.
+    /// </summary>
+    public bool OwnClockOnly => ShowsOwnClock && !CarriesUnit && !CarriesExtraUnit && !ShowsSoftware && !ShowsNoise && !ShowsDynamics;
+
+    /// <summary>
+    /// The head draws the Mic button and its flyout: the processing part
+    /// shows and holds more than the Own clock switch, on a row that is not
+    /// Line In.
+    /// </summary>
+    public bool ShowsSwitchesButton => ShowsProcessing && !OwnClockOnly && Kind != InputStripKind.LineIn;
+
+    /// <summary>
+    /// The head draws Line In's Raw Capture switch in the processing part's
+    /// place: the row is Line In, the unit takes raw capture on it and the
+    /// skin shows the part. The switch is all the part holds there, so it
+    /// is a button that turns it on and off, as a lone Own clock is.
+    /// </summary>
+    public bool ShowsLineInRawButton => ShowsProcessing && Kind == InputStripKind.LineIn;
+
+    /// <summary>The head draws the Own clock button in the processing part's place: the part shows and the switch is all it holds.</summary>
+    public bool ShowsOwnClockButton => ShowsProcessing && OwnClockOnly;
+
+    /// <summary>The Own clock button's name for a screen reader, with the channel's name.</summary>
+    public string OwnClockName => Localizer.Format("MatrixOwnClockName", Channel.Name);
+
+    /// <summary>The Own clock button's tooltip: what the switch does, and under it what the bridge does while it runs.</summary>
+    public string OwnClockTip => Channel.OwnClockTip;
+
     /// <summary>
     /// The processing button is lit: a switch the input's interface has is
-    /// on, or XLR 1's software low cut or ClipGuard is.
+    /// on, XLR 1's software low cut or ClipGuard is, noise removal runs, or
+    /// a capture input runs on its own clock.
     /// </summary>
     public bool ProcessingOn => Unit is { SwitchesOn: true } || ExtraUnit is { SwitchesOn: true }
-        || ShowsSoftware && (Main.ShowSoftLowCut && Main.SoftLowCutOn || Main.ShowSoftClipGuard && Main.SoftClipGuard);
+        || ShowsSoftware && (Main.ShowSoftLowCut && Main.SoftLowCutOn || Main.ShowSoftClipGuard && Main.SoftClipGuard)
+        || ShowsNoise && Channel.Noise is { IsLit: true }
+        || ShowsDynamics && Channel.Dynamics is { IsLit: true }
+        || ShowsOwnClock && Channel.OwnClock;
 
     /// <summary>The processing button says that phantom power is on, or settling, without being opened.</summary>
     public bool PhantomOn => Unit is { PhantomShown: true } || ExtraUnit is { PhantomShown: true };
@@ -543,10 +704,22 @@ public sealed class MatrixRowViewModel : ViewModelBase
 
     /// <summary>
     /// The head's gain part draws a gain: the interface's while the row
-    /// carries its input, an additional interface's, or Aux In's level where
-    /// the interface has the stage.
+    /// carries its input, an additional interface's, Aux In's level where
+    /// the interface has the stage, Line In's gain where it has the input,
+    /// or a capture input's own gain where the daemon reports one.
     /// </summary>
-    public bool HasGainFader => CarriesUnit || CarriesExtraUnit || Kind == InputStripKind.AuxIn && Main.CapAuxInput;
+    public bool HasGainFader => CarriesUnit || CarriesExtraUnit || Kind == InputStripKind.AuxIn && Main.CapAuxInput
+        || Kind == InputStripKind.LineIn && Main.CapLineInput || ShowsCaptureGain;
+
+    /// <summary>
+    /// The head draws a capture input's own gain, its source's volume: the
+    /// daemon reports one, which it does only while the row carries no Wave
+    /// unit's input, whose gain the head draws instead.
+    /// </summary>
+    public bool ShowsCaptureGain => Kind == InputStripKind.Capture && Channel.ShowsCaptureGain;
+
+    /// <summary>The head's mute part draws a capture input's own mute, its source's, beside that gain.</summary>
+    public bool ShowsCaptureMute => Kind == InputStripKind.Capture && Channel.ShowsCaptureMute;
 
     /// <summary>The head's gain part draws the channel's own volume: the daemon reports one.</summary>
     public bool ShowsVolume => Channel.HasVolume;
@@ -580,31 +753,50 @@ public sealed class MatrixRowViewModel : ViewModelBase
     public bool Tall => Stacked || ShowsReadout || ShowsEq && Spec.Parts.Contains(SkinStripParts.Effects, StringComparer.Ordinal);
 
     /// <summary>
-    /// The name column draws a readout under the processing button: the row
-    /// carries an interface's input and the head draws its gain. The row is
-    /// then tall, so the button and the readout fit at every control size.
+    /// The name column draws a readout: under the processing button while the
+    /// row carries an interface's input and the head draws its gain, and on
+    /// Aux In, Line In and a capture input with a gain of its own while the
+    /// head draws that level or gain. The row is then tall, so the button and
+    /// the readout fit at every control size.
     /// </summary>
-    public bool ShowsReadout => (CarriesUnit || CarriesExtraUnit) && Spec.Parts.Contains(SkinStripParts.Gain, StringComparer.Ordinal);
+    public bool ShowsReadout => (CarriesUnit || CarriesExtraUnit || ReadsChannelReadout && HasGainFader)
+        && Spec.Parts.Contains(SkinStripParts.Gain, StringComparer.Ordinal);
 
-    private bool _volumeAdjusting;
-    /// <summary>True while the user is moving the row's volume fader; the fader writes it.</summary>
+    /// <summary>
+    /// The readout is the channel's own (<see cref="ChannelViewModel.Readout"/>):
+    /// Aux In's level, Line In's gain or a capture input's gain, each holding
+    /// the volume while its fader moves. A row carrying a unit's input reads
+    /// the unit's gain here instead.
+    /// </summary>
+    private bool ReadsChannelReadout => Kind is InputStripKind.AuxIn or InputStripKind.LineIn || ShowsCaptureGain;
+
+    /// <summary>
+    /// True while the user is moving the row's volume fader; the fader writes
+    /// it, and the channel holds the readout on the volume for a moment after.
+    /// </summary>
     public bool VolumeAdjusting
     {
-        get => _volumeAdjusting;
-        set
-        {
-            if (!Set(ref _volumeAdjusting, value)) return;
-            Raise(nameof(Readout));
-            Raise(nameof(ReadoutName));
-        }
+        get => Channel.VolumeAdjusting;
+        set => Channel.VolumeAdjusting = value;
     }
 
-    /// <summary>The readout's text: the input's gain, or the channel's volume while its fader moves.</summary>
-    public string Readout => _volumeAdjusting ? Channel.VolumeText : Unit?.GainText ?? ExtraUnit?.GainText ?? "";
+    /// <summary>The readout's text: the input's gain, or the channel's volume while its fader moves and shortly after.</summary>
+    public string Readout => ReadsChannelReadout ? Channel.Readout
+        : Channel.ShowsVolumeReadout ? Channel.VolumeText : Unit?.GainText ?? ExtraUnit?.GainText ?? "";
+
+    /// <summary>
+    /// The channel's volume shows over its fader now, as a send's level does
+    /// over the cell's: the head draws the volume, has no readout of its own
+    /// to show it in, and the fader is moving or stopped less than
+    /// <see cref="ChannelViewModel.VolumeReadoutHold"/> ago. The value is
+    /// drawn over the head, so the row keeps its height and widths.
+    /// </summary>
+    public bool ShowsVolumeChip => Channel.ShowsVolumeReadout && ShowsVolume && !ShowsReadout
+        && Spec.Parts.Contains(SkinStripParts.Gain, StringComparer.Ordinal);
 
     /// <summary>What the readout shows, for a screen reader and its tooltip.</summary>
-    public string ReadoutName => _volumeAdjusting
-        ? Localizer.Format("ChannelVolumeName", Channel.Name)
+    public string ReadoutName => ReadsChannelReadout ? Channel.ReadoutName
+        : Channel.ShowsVolumeReadout ? Localizer.Format("ChannelVolumeName", Channel.Name)
         : Unit?.GainName ?? ExtraUnit?.GainName ?? "";
 
     /// <summary>The head draws the input's binding under the name, unless the skin hides it.</summary>
@@ -701,13 +893,20 @@ public sealed class MatrixRowViewModel : ViewModelBase
                 Raise(nameof(LeftLevelName));
                 Raise(nameof(RightLevelName));
                 Raise(nameof(ProcessingName));
-                if (_volumeAdjusting) Raise(nameof(ReadoutName));
+                Raise(nameof(OwnClockName));
                 foreach (MatrixCellViewModel cell in Cells) cell.RefreshNames();
                 break;
-            case nameof(ChannelViewModel.VolumeText) when _volumeAdjusting: Raise(nameof(Readout)); break;
-            case nameof(ChannelViewModel.HasVolume): RefreshSpec(); break;
+            case nameof(ChannelViewModel.Readout) or nameof(ChannelViewModel.ReadoutName): RaiseReadout(); break;
+            case nameof(ChannelViewModel.VolumeAdjusting): Raise(nameof(VolumeAdjusting)); break;
+            case nameof(ChannelViewModel.ShowsVolumeReadout): Raise(nameof(ShowsVolumeChip)); break;
+            case nameof(ChannelViewModel.VolumeText) when Channel.ShowsVolumeReadout: Raise(nameof(Readout)); break;
+            case nameof(ChannelViewModel.HasVolume) or nameof(ChannelViewModel.ShowsCaptureGain) or nameof(ChannelViewModel.ShowsCaptureMute): RefreshSpec(); break;
             case nameof(ChannelViewModel.Inserts): Raise(nameof(Inserts)); Raise(nameof(InsertsKey)); RefreshSpec(); break;
             case nameof(ChannelViewModel.HasEq): Raise(nameof(ShowsEq)); Raise(nameof(Tall)); break;
+            case nameof(ChannelViewModel.Noise): WatchUnits(); Raise(nameof(ShowsNoise)); RaiseSwitches(); break;
+            case nameof(ChannelViewModel.Dynamics): WatchUnits(); Raise(nameof(ShowsDynamics)); RaiseSwitches(); break;
+            case nameof(ChannelViewModel.HasOwnClock) or nameof(ChannelViewModel.OwnClock): Raise(nameof(ShowsOwnClock)); RaiseSwitches(); break;
+            case nameof(ChannelViewModel.OwnClockStatus): Raise(nameof(OwnClockTip)); break;
             case nameof(ChannelViewModel.ShownUnitInput):
                 Raise(nameof(Unit)); Raise(nameof(CarriesUnit)); WatchUnits(); RefreshSpec(); RaiseSwitches();
                 break;
@@ -722,7 +921,9 @@ public sealed class MatrixRowViewModel : ViewModelBase
         switch (e.PropertyName)
         {
             case nameof(MainViewModel.CapAuxInput) when Kind == InputStripKind.AuxIn: RefreshSpec(); break;
-            case nameof(MainViewModel.HasMixer): Raise(nameof(ShowsEq)); Raise(nameof(Tall)); break;
+            case nameof(MainViewModel.CapLineInput) when Kind == InputStripKind.LineIn: RefreshSpec(); break;
+            case nameof(MainViewModel.CapLineInRawCapture) when Kind == InputStripKind.LineIn: RaiseSwitches(); break;
+            case nameof(MainViewModel.HasMixer): Raise(nameof(ShowsEq)); Raise(nameof(Tall)); Raise(nameof(ShowsNoise)); Raise(nameof(ShowsDynamics)); RaiseSwitches(); break;
             case nameof(MainViewModel.ShowSoftLowCut) or nameof(MainViewModel.ShowSoftClipGuard) when Kind == InputStripKind.Xlr1:
                 Raise(nameof(ShowsSoftware)); RaiseSwitches(); break;
             case nameof(MainViewModel.SoftLowCutHz) or nameof(MainViewModel.SoftClipGuard) when Kind == InputStripKind.Xlr1:
@@ -731,10 +932,12 @@ public sealed class MatrixRowViewModel : ViewModelBase
     }
 
     // The input view models this row's switches come from: the primary
-    // unit's, which live as long as the window's model, and an additional
-    // unit's while the row carries it.
+    // unit's, which live as long as the window's model, an additional
+    // unit's while the row carries it, and the channel's noise removal.
     private UnitInputViewModel? _watchedUnit;
     private WaveUnitInputViewModel? _watchedExtra;
+    private MicNoiseViewModel? _watchedNoise;
+    private ChannelDynamicsViewModel? _watchedDynamics;
 
     private void WatchUnits()
     {
@@ -752,6 +955,25 @@ public sealed class MatrixRowViewModel : ViewModelBase
             _watchedExtra = extra;
             if (extra is not null) extra.PropertyChanged += OnUnitChanged;
         }
+        MicNoiseViewModel? noise = _detached ? null : Channel.Noise;
+        if (!ReferenceEquals(_watchedNoise, noise))
+        {
+            if (_watchedNoise is not null) _watchedNoise.PropertyChanged -= OnNoiseChanged;
+            _watchedNoise = noise;
+            if (noise is not null) noise.PropertyChanged += OnNoiseChanged;
+        }
+        ChannelDynamicsViewModel? dynamics = _detached ? null : Channel.Dynamics;
+        if (!ReferenceEquals(_watchedDynamics, dynamics))
+        {
+            if (_watchedDynamics is not null) _watchedDynamics.PropertyChanged -= OnNoiseChanged;
+            _watchedDynamics = dynamics;
+            if (dynamics is not null) dynamics.PropertyChanged += OnNoiseChanged;
+        }
+    }
+
+    private void OnNoiseChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is null or nameof(MicNoiseViewModel.IsLit)) Raise(nameof(ProcessingOn));
     }
 
     private void OnUnitChanged(object? sender, PropertyChangedEventArgs e)
@@ -769,6 +991,10 @@ public sealed class MatrixRowViewModel : ViewModelBase
         Raise(nameof(PhantomOn));
         Raise(nameof(HasPhantom));
         Raise(nameof(ProcessingName));
+        Raise(nameof(OwnClockOnly));
+        Raise(nameof(ShowsSwitchesButton));
+        Raise(nameof(ShowsOwnClockButton));
+        Raise(nameof(ShowsLineInRawButton));
     }
 
     private void OnSendsChanged(object? sender, NotifyCollectionChangedEventArgs e)

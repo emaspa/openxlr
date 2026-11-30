@@ -4,7 +4,9 @@ Priority: optional
 Maintainer: Emanuele Sparvoli <sparvoli@gmail.com>
 Build-Depends: debhelper-compat (= 13), dotnet-sdk-10.0, python3,
  gcc, g++, make, pkg-config, wireplumber,
- libpipewire-0.3-dev, liblilv-dev, lv2-dev, libx11-dev
+ libpipewire-0.3-dev, liblilv-dev, lv2-dev, libx11-dev, libsndfile1-dev,
+ cargo, rustc,
+ gcc-mingw-w64-x86-64-posix, g++-mingw-w64-x86-64-posix, libdbus-1-dev
 Standards-Version: 4.7.0
 Homepage: https://github.com/emaspa/openxlr
 Vcs-Git: https://github.com/emaspa/openxlr.git
@@ -21,13 +23,15 @@ Depends: ${misc:Depends},
  libpulse0,
  libusb-1.0-0,
  liblilv-0-0,
+ libsndfile1,
  libglib2.0-bin,
  libfontconfig1,
  libx11-6,
  libice6,
- libsm6
-Recommends: alsa-utils, pulseaudio-utils, xdg-utils, libgdk-pixbuf-2.0-0, librsvg2-common
-Suggests: swh-plugins, lsp-plugins-lv2, openxlr-yabridge
+ libsm6,
+ libdbus-1-3
+Recommends: alsa-utils, pulseaudio-utils, xdg-utils, libgdk-pixbuf-2.0-0, librsvg2-common, x11-utils
+Suggests: swh-plugins, lsp-plugins-lv2, openxlr-yabridge, wine
 Description: Linux Wave Link replacement for Elgato XLR interfaces and Wave microphones
  A Wave Link replacement for Linux. It controls Elgato XLR interfaces
  and the Wave microphones over reverse-engineered USB protocols: gain, DSP,
@@ -37,7 +41,8 @@ Description: Linux Wave Link replacement for Elgato XLR interfaces and Wave micr
  the USB Aux port, plus an OpenDeck plugin for Stream Deck control.
  .
  Supported devices: Wave XLR Pro, XLR Dock and XLR Dock MK.2
- (Stream Deck+ modules), Wave XLR, Wave XLR MK.2, Wave:3 and Wave:1.
+ (Stream Deck+ modules), Wave XLR, Wave XLR MK.2, Wave:3, Wave:3 MK.2
+ and Wave:1.
  .
  After installing, enable the per-user daemon with
  "systemctl --user enable --now openxlr-daemon" and replug the

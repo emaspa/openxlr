@@ -28,7 +28,12 @@ attached unit is driven whatever its id, so a unit without a serial still
 connects after a port change.
 
 Only the header picker (`setActiveDevice`) moves the primary, and the
-journal says when it does. Until a unit is picked, the primary is a unit of
+journal says when it does. The daemon saves the pick in
+`~/.config/openxlr/active-device.json` and drives the same unit after a
+restart, ahead of `OPENXLR_DEVICE`. At start it waits up to 10 seconds for
+that unit, so one that enumerates after the others is still the first one
+driven. If it stays away, another unit stands in as below until it comes
+back. Until a unit is picked, the primary is a unit of
 the model `OPENXLR_DEVICE` names, or the first attached unit. Enabling or
 disabling an additional interface never changes it, and a unit enabled as
 additional is never driven as the primary in place of an absent one. Another
@@ -89,7 +94,7 @@ in the mixer.
 
 ## Additional interfaces
 
-Options, INTERFACE, **Additional interfaces** lists every attached unit, and
+Options → Audio → **Additional interfaces** lists every attached unit, and
 every unit enabled before that is not attached now. The button shows once
 more than one unit is attached or one is enabled. Tick **Drive as an
 additional interface** to enable a unit. The choice is kept in
@@ -105,7 +110,7 @@ UI shows gain, mute, low cut, ClipGuard and phantom power for each input
 the model has; the API reaches every control the model exposes. The software
 low cut and ClipGuard stay on the primary's XLR 1 and the XLR inserts on its
 XLR channels; an additional unit's capture channel has an insert chain of its
-own and, when mono, Sound Check, and the inserts on the mixes it feeds process
+own and, when mono, Mic setup, and the inserts on the mixes it feeds process
 it too.
 
 Two Wave XLR Pros that the node name cannot tell apart cannot be made
@@ -122,6 +127,14 @@ controls disappear. Deletion uses the saved `captureUnit`, even while the
 unit is unplugged, with unambiguous source names as a fallback for older
 entries. Other units' channels stay. An unplugged unit that remains enabled
 keeps its channels, silent until it returns.
+
+The daemon journal records when an enabled unit stops showing its state
+while it is still attached. It says so once when an enabled unit leaves the
+USB scan, and once when one on the bus shows no state for 5 s, with the
+reason: no manager drives it, its manager has no connection to it, or it is
+connected but nothing has been read from it yet. A second line follows when
+the state is back. The journal also says when a unit's USB helper exits
+without a failed transfer.
 
 ## Adding its microphone
 
@@ -141,7 +154,7 @@ channel. Bind the strip to the unit's source from the strip's chip
 ([input bindings](api.md#input-bindings)). The binding dialog lists every
 attached unit's sources except the primary's own and, for a unit not driven
 yet, offers **Also drive this interface**, which enables it as above. A
-strip on an additional unit has the strip's inserts and Sound Check, and,
+strip on an additional unit has the strip's inserts and Mic setup, and,
 while the unit is driven, the unit's gain and switches, the same controls as
 in this window drawn by the same view, on the strip in the input rack, the
 mix matrix and the classic INPUTS panel. In the state the strip's
@@ -162,7 +175,7 @@ bound again.
 Disabling the unit takes its controls off the strip and leaves the binding.
 The strip keeps its audio, and is silent while the unit is unplugged. The
 strip is named by what feeds it: XLR 1 or XLR 2 on an XLR Dock's or a Wave
-XLR's jack, Mic 1 or Mic 2 on a Wave:3's or Wave:1's capsule.
+XLR's jack, Mic 1 or Mic 2 on a Wave:3's, Wave:3 MK.2's or Wave:1's capsule.
 
 ## Profiles
 
@@ -177,8 +190,11 @@ choice of additional units are not part of a profile.
 A Wave XLR Pro as the primary with an XLR Dock as an additional interface has
 run on real hardware: the dock was listed by its instance id, driven with its
 settings restored and its source preselected, and a capture channel was added
-from it and removed again when it was disabled. The rest rests on the code and
-on tests with simulated units and a private PipeWire server:
+from it and removed again when it was disabled. A Wave:3 beside the same Pro
+has run too: its controls were written and read back while the Pro's were
+left alone ([hardware-support.md](hardware-support.md#input-bindings)). The
+rest rests on the code and on tests with simulated units and a private
+PipeWire server:
 
 - Two Wave XLRs, two MK.2s or two XLR Docks: each opens at its own address,
   the instance ids stay put across replugs, and the daemon finds the

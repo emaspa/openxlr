@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia;
 using OpenXLR.UI;
@@ -72,6 +73,32 @@ public sealed class EqEditorModelTests
     private static readonly Rect Plot = new(30, 6, 640, 300);
 
     [Fact]
+    public void TheBadgeSaysWhetherThisComputerOrTheUnitRunsTheEq()
+    {
+        var (mic, _) = Model();
+        mic.Apply(State(true, Defaults), null);
+        Assert.True(mic.InSoftware);
+        Assert.False(mic.OnDevice);
+        // Off, a microphone's EQ runs nowhere yet: no badge.
+        mic.Apply(State(false, Defaults, "null"), null);
+        Assert.False(mic.InSoftware);
+        mic.Apply(State(true, Defaults, "\"device\""), null);
+        Assert.True(mic.OnDevice);
+        Assert.False(mic.InSoftware);
+
+        // A mix's EQ and a capture input's can only run here, on or off.
+        foreach (string channel in new[] { MicEqViewModel.MixPrefix + "stream", "guest" })
+        {
+            var eq = new MicEqViewModel(new Recorder(), channel, channel, TimeSpan.Zero, new ManualTime());
+            eq.Apply(State(false, Defaults, "null"), null);
+            Assert.True(eq.InSoftware);
+            Assert.False(eq.OnDevice);
+            eq.Apply(JsonNode.Parse($$"""{"enabled":true,"bands":[{{Defaults}}],"backend":null,"available":false,"error":"The native plugin host is not installed."}""")!, null);
+            Assert.False(eq.InSoftware);
+        }
+    }
+
+    [Fact]
     public void TheCurveIsTheDaemonsResponseAtEveryPointOnALogAxis()
     {
         // The texts below are written as an English desktop formats numbers.
@@ -84,7 +111,7 @@ public sealed class EqEditorModelTests
             new() { Enabled = false, Type = MicEq.Notch, Frequency = 3000, Q = MicEq.SnapQ(10) },
         ];
         DaemonBand[] daemon = [.. bands.Select(b => new DaemonBand { Enabled = b.Enabled, Type = b.Type, Frequency = b.Frequency, Gain = b.Gain, Q = b.Q })];
-        Point[] sum = EqCurve.Sum(bands, Plot, 256);
+        Point[] sum = EqCurve.Sum(bands, 2.25, Plot, 256);
         Assert.Equal(256, sum.Length);
         for (int i = 0; i < sum.Length; i++)
         {
@@ -92,7 +119,7 @@ public sealed class EqEditorModelTests
             Assert.Equal(EqCurve.FrequencyOf(i, 256), hz, 1e-6 * hz);
             // Evenly spaced on the axis: equal steps in log frequency.
             Assert.Equal(Plot.Left + Plot.Width * i / 255, sum[i].X, 1e-9);
-            double expected = DaemonResponse.CascadeDb(daemon, 48000, hz);
+            double expected = 2.25 + DaemonResponse.CascadeDb(daemon, 48000, hz);
             Assert.Equal(EqCurve.Y(expected, Plot), sum[i].Y, 1e-6);
             Assert.Equal(expected, EqCurve.GainAt(sum[i].Y, Plot), 1e-6);
         }
@@ -104,11 +131,13 @@ public sealed class EqEditorModelTests
             for (int i = 0; i < curve.Length; i++)
                 Assert.Equal(EqCurve.Y(DaemonResponse.MagnitudeDb(c, 48000, EqCurve.FrequencyOf(i, 64)), Plot), curve[i].Y, 1e-6);
         }
-        // The axis: 20 Hz at the left edge, 20 kHz at the right, 1 kHz two thirds in; +12 dB at the top.
+        // The axis: 20 Hz at the left edge, 20 kHz at the right, 1 kHz two thirds in; +20 dB at the top, the band gain's range.
         Assert.Equal(Plot.Left, EqCurve.X(20, Plot), 1e-9);
         Assert.Equal(Plot.Right, EqCurve.X(20000, Plot), 1e-9);
         Assert.Equal(Plot.Left + Plot.Width * 2 / 3, EqCurve.X(2000, Plot), 1e-9);
-        Assert.Equal(Plot.Top, EqCurve.Y(12, Plot), 1e-9);
+        Assert.Equal(Plot.Top, EqCurve.Y(20, Plot), 1e-9);
+        Assert.Equal(Plot.Bottom, EqCurve.Y(-20, Plot), 1e-9);
+        Assert.Equal(MicEq.MaxGain, EqCurve.GainRange);
         Assert.Equal(Plot.Center.Y, EqCurve.Y(0, Plot), 1e-9);
         Assert.Equal(["20", "80", "300", "1.4k", "5k", "12k", "20k"], EqCurve.Edges.Select(EqCurve.Label));
         // A gainless band's handle sits on the 0 dB line, whatever gain it keeps.
@@ -121,7 +150,7 @@ public sealed class EqEditorModelTests
     {
         var (eq, sent) = Model();
         EqBandViewModel band = eq.Bands[1];
-        // Two thirds across is 2 kHz; a quarter down is +6 dB.
+        // Two thirds across is 2 kHz; a quarter down is +10 dB.
         band.BeginDrag();
         Assert.Same(band, eq.SelectedBand);
         Point at = new(Plot.Left + Plot.Width * 2 / 3 + 0.3, Plot.Top + Plot.Height / 4 + 0.4);
@@ -131,15 +160,15 @@ public sealed class EqEditorModelTests
         double hz = Math.Round(EqCurve.FrequencyAt(at.X, Plot));
         Assert.InRange(hz, 2001, 2012);
         Assert.Equal(hz, change.Frequency);
-        Assert.Equal(6, change.Gain);
+        Assert.Equal(10, change.Gain);
         Assert.Null(change.Q);
         Assert.Equal(hz, band.Frequency);
-        Assert.Equal(6, band.Gain);
+        Assert.Equal(10, band.Gain);
         // Past the graph: held to the ranges, never refused by the daemon.
         band.DragTo(EqCurve.FrequencyAt(Plot.Right + 50, Plot), EqCurve.GainAt(Plot.Bottom + 80, Plot));
         (_, change) = sent.Band();
         Assert.Equal(20000, change.Frequency);
-        Assert.Equal(-12, change.Gain);
+        Assert.Equal(-20, change.Gain);
         // Only what moved goes out.
         band.DragTo(20000.2, -11.6);
         (_, change) = sent.Band();
@@ -188,7 +217,7 @@ public sealed class EqEditorModelTests
         Assert.True(eq.IsLit);
         Assert.Empty(sent.Sent);
 
-        // An edit, then a report from before it: the edit stays until its echo comes.
+        // An edit, then a report from before it: the edit stays through the settling interval.
         string Report(double gain) => """
             {"enabled":true,"type":"lowCut","frequency":36,"gain":0,"q":0.7046930689671475},
             {"enabled":true,"type":"peak","frequency":310,"gain":GAIN,"q":1.4125375446227544},
@@ -201,7 +230,8 @@ public sealed class EqEditorModelTests
         Assert.Equal(3, band.Gain);
         eq.Apply(State(true, Report(3)), null);
         Assert.Equal(3, band.Gain);
-        // After the echo, the daemon's word is the editor's, whoever changed it.
+        // A matching echo need not be the last outstanding report. External changes win after settling.
+        time.Advance(MicEqViewModel.EchoWait);
         eq.Apply(State(true, Report(-2)), null);
         Assert.Equal(-2, band.Gain);
         // During a drag the hand wins; once it ends, a report after its last edit is shown.
@@ -212,6 +242,7 @@ public sealed class EqEditorModelTests
         Assert.Equal(4, band.Gain);
         band.EndDrag();
         eq.Apply(State(true, Report(4)), null);
+        time.Advance(MicEqViewModel.EchoWait);
         eq.Apply(State(true, Report(5)), null);
         Assert.Equal(5, band.Gain);
         Assert.Equal(2, band.Number);
@@ -302,7 +333,7 @@ public sealed class EqEditorModelTests
         eq.Bands[1].FrequencyValue = 999.6m;
         Assert.Equal(1000, sent.Band().Change.Frequency);
         eq.Bands[1].GainValue = -40m;
-        Assert.Equal(-12, sent.Band().Change.Gain);
+        Assert.Equal(-20, sent.Band().Change.Gain);
     }
 
     /// <summary>A sender on a clock the test moves, recording each command with the clock's time.</summary>
@@ -471,6 +502,10 @@ public sealed class EqEditorModelTests
         var (first, sentFirst) = Model("xlr1");
         var (second, sentSecond) = Model("xlr2");
         Assert.False(second.CanPaste);
+        JsonNode defaults = JsonSerializer.SerializeToNode(MicEq.Default, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        first.Apply(defaults, GlobalGainLimits);
+        second.Apply(defaults, GlobalGainLimits);
+        first.GainDbValue = -3.5m;
         first.Bands[1].DragTo(1000, 6);
         first.Bands[3].Enabled = true;
         first.Enabled = true;
@@ -482,6 +517,7 @@ public sealed class EqEditorModelTests
         Assert.Equal("xlr2", pasted.Channel);
         Assert.Equal(first.Current, (MicEq)pasted.Value);
         Assert.Equal(first.Current, second.Current);
+        Assert.Equal(-3.5, second.GainDb);
         Assert.Equal(1000, second.Bands[1].Frequency);
 
         second.Reset();
@@ -530,13 +566,49 @@ public sealed class EqEditorModelTests
         Assert.False(matrix.Rows.Single(r => r.Channel.Id == "game").ShowsEq);
         // The Flow window's step, first in the input's card.
         string processing = FlowGraph.From(model).Nodes.Single(n => n.Key == "ch:xlr1").Processing;
-        Assert.Equal(Localizer.Format("FlowEq", 3), processing.Split('\n')[0]);
+        Assert.Equal(Localizer.Format("FlowEq", 3, 4), processing.Split('\n')[0]);
 
         // The daemon stops reporting it: the model goes with it, and so does the button.
         ApplyMixer.Invoke(model, [JsonNode.Parse(Mixer(""))]);
         Assert.Null(xlr1.Eq);
         Assert.False(row.ShowsEq);
-        Assert.DoesNotContain(FlowGraph.From(model).Nodes.Single(n => n.Key == "ch:xlr1").Processing.Split('\n'), l => l == Localizer.Format("FlowEq", 3));
+        Assert.DoesNotContain(FlowGraph.From(model).Nodes.Single(n => n.Key == "ch:xlr1").Processing.Split('\n'), l => l == Localizer.Format("FlowEq", 3, 4));
+    }
+
+    private static JsonNode GlobalGainLimits => JsonNode.Parse("""{"gainDb":{"min":-20,"max":20,"step":0.25}}""")!;
+
+    [Fact]
+    public void GainEditsKeepComparisonBypassedAndRequireSoftwareUntilGainReturnsToZero()
+    {
+        var time = new ManualTime();
+        var (eq, sent) = Model(time: time);
+        using var editor = eq;
+        JsonNode report = OnUnit(true, "device", "device", "1.0.15", ready: true);
+        eq.Apply(report, null);
+        Assert.False(eq.SupportsGainDb);
+        eq.GainDbValue = 3;
+        Assert.Empty(sent.Sent);
+        eq.Apply(report, GlobalGainLimits);
+        eq.Comparing = true;
+        sent.Sent.Clear();
+        eq.GainDbValue = 3.13m;
+        var command = Assert.Single(sent.Sent);
+        Assert.Equal("setEq", command.Command);
+        Assert.Equal(eq.Current with { Enabled = false }, command.Value);
+        Assert.Equal(3.25, eq.GainDb);
+        Assert.True(eq.Enabled && eq.Comparing);
+        Assert.False(eq.OnDevice);
+        Assert.False(eq.CanProcessOnDevice);
+        Assert.Equal(Localizer.Text("EqDeviceGlobalGainLimit"), eq.EditorNote);
+        eq.Apply(report, GlobalGainLimits);
+        Assert.Equal(3.25, eq.GainDb);
+        eq.EndComparison();
+        Assert.Equal("setEqEnabled", sent.Sent.Last().Command);
+        Assert.Equal(true, sent.Sent.Last().Value);
+        time.Advance(MicEqViewModel.EchoWait);
+        eq.Apply(report, GlobalGainLimits);
+        Assert.Equal(0, eq.GainDb);
+        Assert.True(eq.OnDevice && eq.CanProcessOnDevice);
     }
 
     private static JsonNode OnUnit(bool enabled, string backend, string processing, string firmware, bool ready, string? reason = null)
@@ -621,7 +693,7 @@ public sealed class EqEditorModelTests
         Assert.False(eq.HasProcessingChoice);
         eq.ChooseProcessing("software");
         Assert.Empty(sent.Sent);
-        Assert.True(eq.ProcessOnDevice);
+        Assert.Equal("device", eq.Processing);
         // A unit but no choice in the state, which no daemon sends: still no switch.
         JsonNode noChoice = OnUnit(true, "device", "device", "1.0.15", ready: true);
         noChoice.AsObject().Remove("processing");
@@ -684,7 +756,8 @@ public sealed class EqEditorModelTests
         eq.Apply(OnUnit(true, "software", "software", "1.0.15", ready: true), null);
         Assert.True(eq.ProcessInSoftware);
 
-        // A unit that is not ready: the switch stays, showing the choice, and the note under it says why.
+        // A unit that cannot take the EQ: the switch stays, lit on software where the EQ runs, the
+        // unit's side cannot be pressed and its tooltip says why, as does the note under the switch.
         foreach ((string reason, string firmware, string expected) in new[]
         {
             ("firmwareOld", "1.0.0", Localizer.Format("EqDeviceFirmwareOld", "Wave XLR Dock MK.2", "1.0.0", "1.0.15")),
@@ -695,7 +768,13 @@ public sealed class EqEditorModelTests
         {
             eq.Apply(OnUnit(true, "software", "device", firmware, ready: false, reason), null);
             Assert.True(eq.HasProcessingChoice, reason);
-            Assert.True(eq.ProcessOnDevice, reason);
+            Assert.Equal("device", eq.Processing);
+            Assert.False(eq.ProcessOnDevice, reason);
+            Assert.True(eq.ProcessInSoftware, reason);
+            Assert.False(eq.CanProcessOnDevice, reason);
+            Assert.Equal(expected, eq.ProcessOnDeviceTip);
+            eq.ChooseProcessing("device");
+            Assert.Empty(sent.Sent);
             Assert.Equal(expected, eq.EditorNote);
             Assert.True(eq.HasEditorNote);
             Assert.Equal(Localizer.Text("EqStatusSoftware"), eq.Status);
@@ -711,6 +790,83 @@ public sealed class EqEditorModelTests
     }
 
     [Fact]
+    public void MoreBandsThanTheUnitHoldsLightTheSoftwareSideAndKeepTheChoice()
+    {
+        var (eq, sent) = Model();
+        static JsonNode Five(string processing)
+        {
+            JsonNode state = OnUnit(true, "software", processing, "1.0.15", ready: true);
+            state["bands"]!.AsArray().Add(JsonNode.Parse("""{"enabled":true,"type":"peak","frequency":1000,"gain":3,"q":0.7046930689671475}"""));
+            return state;
+        }
+        string limit = Localizer.Format("EqDeviceBandLimit", "Wave XLR Dock MK.2", MicEq.BandCount);
+
+        // Five bands with the unit chosen: the EQ runs in software, and the switch says so.
+        eq.Apply(Five("device"), null);
+        Assert.Equal(5, eq.Bands.Count);
+        Assert.Equal("device", eq.Processing);
+        Assert.False(eq.ProcessOnDevice);
+        Assert.True(eq.ProcessInSoftware);
+        Assert.False(eq.CanProcessOnDevice);
+        Assert.Equal(limit, eq.ProcessOnDeviceTip);
+        Assert.Equal(limit, eq.EditorNote);
+        // The unit's side cannot be asked for while the bands do not fit.
+        eq.ChooseProcessing("device");
+        Assert.Empty(sent.Sent);
+
+        // Back to four bands: the kept choice puts the EQ on the unit again.
+        eq.Apply(OnUnit(true, "device", "device", "1.0.15", ready: true), null);
+        Assert.True(eq.ProcessOnDevice);
+        Assert.False(eq.ProcessInSoftware);
+        Assert.True(eq.CanProcessOnDevice);
+        Assert.Equal(Localizer.Format("EqProcessingDeviceTip", "Wave XLR Dock MK.2"), eq.ProcessOnDeviceTip);
+
+        // Pressing the software side while the bands do not fit makes software the choice.
+        eq.Apply(Five("device"), null);
+        eq.ChooseProcessing("software");
+        Assert.True(sent.Sent.TryDequeue(out var choice));
+        Assert.Equal(("setEqProcessing", "xlr1", (object)"software"), choice);
+        Assert.Equal("software", eq.Processing);
+        Assert.True(eq.ProcessInSoftware);
+    }
+
+    [Fact]
+    public void ABandGainBeyondTheUnitsRangeLightsTheSoftwareSideAndSaysWhy()
+    {
+        var (eq, sent) = Model();
+        static JsonNode Loud(double gain, double? maxGain)
+        {
+            JsonNode state = OnUnit(true, "software", "device", "1.0.15", ready: true);
+            state["bands"]![1]!["gain"] = gain;
+            if (maxGain is { } widest) state["device"]!["maxGain"] = widest;
+            return state;
+        }
+
+        // A daemon that does not report the unit's range: 12 dB, as every unit was written before.
+        eq.Apply(Loud(15, null), null);
+        string limit = Localizer.Format("EqDeviceGainLimit", "Wave XLR Dock MK.2", 12.0);
+        Assert.False(eq.ProcessOnDevice);
+        Assert.True(eq.ProcessInSoftware);
+        Assert.False(eq.CanProcessOnDevice);
+        Assert.Equal(limit, eq.ProcessOnDeviceTip);
+        Assert.Equal(limit, eq.EditorNote);
+        eq.ChooseProcessing("device");
+        Assert.Empty(sent.Sent);
+
+        // The same band on a unit written 20 dB fits.
+        eq.Apply(Loud(15, 20), null);
+        Assert.True(eq.CanProcessOnDevice);
+        Assert.Null(eq.EditorNote);
+
+        // Cuts count the same way, and the edge of the range fits.
+        eq.Apply(Loud(-12.25, 12), null);
+        Assert.False(eq.CanProcessOnDevice);
+        eq.Apply(Loud(-12, 12), null);
+        Assert.True(eq.CanProcessOnDevice);
+        Assert.True(eq.ProcessOnDevice);
+    }
+
+    [Fact]
     public void TheFlowWindowsEqStepSaysWhereTheEqRuns()
     {
         var model = new MainViewModel(new DaemonClient());
@@ -721,10 +877,10 @@ public sealed class EqEditorModelTests
         ChannelViewModel xlr1 = model.Channels.Single(c => c.Id == "xlr1");
         Assert.True(xlr1.Eq!.OnDevice);
         string Step() => FlowGraph.From(model).Nodes.Single(n => n.Key == "ch:xlr1").Processing.Split('\n')[0];
-        Assert.Equal(Localizer.Format("FlowEqDevice", 3, "Wave XLR Dock MK.2"), Step());
+        Assert.Equal(Localizer.Format("FlowEqDevice", 3, "Wave XLR Dock MK.2", 4), Step());
         Assert.Contains("Wave XLR Dock MK.2", Step());
         ApplyMixer.Invoke(model, [JsonNode.Parse(Mixer("software", "software"))]);
-        Assert.Equal(Localizer.Format("FlowEq", 3), Step());
+        Assert.Equal(Localizer.Format("FlowEq", 3, 4), Step());
     }
 
     /// <summary>
@@ -733,8 +889,8 @@ public sealed class EqEditorModelTests
     /// the Flow card show it ahead of the input's plugins, and the editor
     /// offers no unit, no choice and no badge even from a state that named
     /// one, and says the EQ runs at the head of the input before the plugins.
-    /// A capture input on a stereo pair, which the daemon reports no EQ for,
-    /// gets none.
+    /// A capture input on a stereo pair has the same EQ; one an older daemon
+    /// reports no EQ for gets none.
     /// </summary>
     [Fact]
     public void ACaptureInputHasTheSameEqRunningOnThisComputer()
@@ -746,7 +902,9 @@ public sealed class EqEditorModelTests
         string mixer = """
             {"channels":[{"id":"guest","name":"Guest","captureSource":"usb.guest","captureMonoChannel":0,"captureConnected":true,
                           "microphone":true,"chainWidth":1,"volume":1,"eq":EQ},
-                         {"id":"camera","name":"Camera","captureSource":"usb.camera","captureConnected":true,"chainWidth":2,"volume":1}],
+                         {"id":"camera","name":"Camera","captureSource":"usb.camera","captureConnected":true,
+                          "microphone":false,"chainWidth":2,"volume":1,"eq":EQ},
+                         {"id":"older","name":"Older","captureSource":"usb.older","captureConnected":true,"chainWidth":2,"volume":1}],
              "mixes":[{"id":"monitor","name":"Monitor A"}],
              "inserts":{"guest":[{"insert":{"id":"comp","plugin":"urn:comp","kind":"lv2","label":"Compressor","params":{}}}]}}
             """.Replace("EQ", software.ToJsonString());
@@ -754,9 +912,14 @@ public sealed class EqEditorModelTests
         using var matrix = new MixMatrixViewModel(model);
         ChannelViewModel guest = model.Channels.Single(c => c.Id == "guest");
         MicEqViewModel eq = Assert.IsType<MicEqViewModel>(guest.Eq);
-        Assert.Null(model.Channels.Single(c => c.Id == "camera").Eq);
+        MicEqViewModel stereo = Assert.IsType<MicEqViewModel>(model.Channels.Single(c => c.Id == "camera").Eq);
+        Assert.True(stereo.IsCaptureInput);
+        Assert.False(stereo.HasProcessingChoice);
+        Assert.Equal(Localizer.Text("EqStatusSoftwareCapture"), stereo.Status);
+        Assert.Null(model.Channels.Single(c => c.Id == "older").Eq);
         Assert.True(matrix.Rows.Single(r => r.Channel.Id == "guest").ShowsEq);
-        Assert.False(matrix.Rows.Single(r => r.Channel.Id == "camera").ShowsEq);
+        Assert.True(matrix.Rows.Single(r => r.Channel.Id == "camera").ShowsEq);
+        Assert.False(matrix.Rows.Single(r => r.Channel.Id == "older").ShowsEq);
         Assert.Equal("guest", eq.Channel);
         Assert.True(eq.IsCaptureInput);
         Assert.False(eq.HasProcessingChoice);
@@ -767,7 +930,7 @@ public sealed class EqEditorModelTests
         Assert.DoesNotContain("ClipGuard", eq.Status);
         Assert.Equal(Localizer.Format("EqWindowTitle", "Guest"), eq.Title);
         string[] steps = FlowGraph.From(model).Nodes.Single(n => n.Key == "ch:guest").Processing.Split('\n');
-        Assert.Equal(Localizer.Format("FlowEq", 3), steps[0]);
+        Assert.Equal(Localizer.Format("FlowEq", 3, 4), steps[0]);
         Assert.Contains("Compressor", steps[1]);
 
         // A state that names a unit and a device backend still offers neither.

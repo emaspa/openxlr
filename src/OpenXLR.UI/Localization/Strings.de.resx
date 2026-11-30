@@ -31,7 +31,7 @@
     <value>Aufnahmeeingang hinzufügen</value>
   </data>
   <data name="AddCaptureInputHint" xml:space="preserve">
-    <value>Wähle eine Quelle und einen Mono-Port oder ein Stereo-Paar. Mono-Eingänge können Sound Check nutzen. Der neue Eingang ist anfangs in jedem Mix stumm und bleibt stumm, solange seine Quelle offline ist.</value>
+    <value>Wähle eine Quelle und einen Mono-Port oder ein Stereo-Paar. Mono-Eingänge können das Mikrofon-Setup nutzen. Der neue Eingang ist anfangs in jedem Mix stumm und bleibt stumm, solange seine Quelle offline ist.</value>
   </data>
   <data name="AddChannel" xml:space="preserve">
     <value>Kanal hinzufügen</value>
@@ -115,7 +115,7 @@
     <value>Dunkel</value>
   </data>
   <data name="AppearanceDialogHint" xml:space="preserve">
-    <value>Das Fenster, der Terminal-Mixer und die Stream-Deck-Tasten zeigen das Symbol und die Farbe. Routing und Pegel bleiben unverändert.</value>
+    <value>Die Oberfläche, der Terminal-Mixer und die Stream-Deck-Tasten zeigen das Symbol und die Farbe. Routing und Pegel bleiben unverändert.</value>
   </data>
   <data name="AppearanceLight" xml:space="preserve">
     <value>Hell</value>
@@ -177,6 +177,18 @@
   <data name="AutostartRemovedOutside" xml:space="preserve">
     <value>Der Autostart-Eintrag des Mixers wurde außerhalb von OpenXLR entfernt und bleibt entfernt. Schalte diese Option aus und wieder ein, um ihn neu anzulegen.</value>
   </data>
+  <data name="BlockSize" xml:space="preserve">
+    <value>Blockgröße</value>
+  </data>
+  <data name="BlockSizeAuto" xml:space="preserve">
+    <value>Automatisch</value>
+  </data>
+  <data name="BlockSizeFrames" xml:space="preserve">
+    <value>{0} Samples ({1} ms)</value>
+  </data>
+  <data name="BlockSizeHint" xml:space="preserve">
+    <value>Wie viel Audio PipeWire auf einmal in dem Graphen verarbeitet, in dem OpenXLR läuft, für jede Anwendung darin. Kleinere Blöcke verkürzen die Verzögerung der Rauschentfernung und der Plugins und brauchen mehr Prozessorleistung. Automatisch überlässt die Wahl PipeWire. Eine Änderung öffnet das Gerät neu, was als kurze Lücke zu hören ist.</value>
+  </data>
   <data name="BridgeAgainEveryFolderYabridgeKnowsForWindows" xml:space="preserve">
     <value>Alle bei yabridge registrierten Ordner für neu installierte Windows-Plugins erneut einbinden</value>
   </data>
@@ -194,6 +206,21 @@
   </data>
   <data name="BuyMeACoffee" xml:space="preserve">
     <value>Spendiere einen Kaffee</value>
+  </data>
+  <data name="OlderDaemonCannotConnectNote" xml:space="preserve">
+    <value>Ein Daemon von vor dem Update läuft noch, und diese Oberfläche (v{0}) kann sich nicht mit ihm verbinden. Starte den Daemon neu, um die Verbindung herzustellen.</value>
+  </data>
+  <data name="OlderDaemonRunning" xml:space="preserve">
+    <value>Älterer Daemon läuft</value>
+  </data>
+  <data name="OlderDaemonRunningSentence" xml:space="preserve">
+    <value>Ein Daemon von vor dem Update läuft noch.</value>
+  </data>
+  <data name="RecallLastSettings" xml:space="preserve">
+    <value>letzte Einstellungen</value>
+  </data>
+  <data name="RecallNoProfile" xml:space="preserve">
+    <value>keins</value>
   </data>
   <data name="SupportMeOnKoFi" xml:space="preserve">
     <value>Unterstütze mich auf Ko-fi</value>
@@ -233,6 +260,33 @@
   </data>
   <data name="CaptureConnectedPort" xml:space="preserve">
     <value>Verbunden · Port {0}</value>
+  </data>
+  <data name="CaptureGainName" xml:space="preserve">
+    <value>Gain von {0}</value>
+  </data>
+  <data name="CaptureGainHardwareTip" xml:space="preserve">
+    <value>Die eigene Aufnahmeverstärkung des Geräts, wie sein ALSA-Regler sie anzeigt. Andere Programme können sie ebenfalls ändern; der Kanal folgt ihnen.</value>
+  </data>
+  <data name="CaptureGainSoftwareTip" xml:space="preserve">
+    <value>Der Pegel der Quelle in PipeWire; bei 0 dB bleibt der Klang, wie das Gerät ihn sendet. Andere Programme können ihn ebenfalls ändern; der Kanal folgt ihnen.</value>
+  </data>
+  <data name="CaptureMuteTip" xml:space="preserve">
+    <value>Schaltet die Quelle für jedes Programm stumm, das sie aufnimmt, wie es die Toneinstellungen des Desktops tun. Andere Programme können das ebenfalls ändern; der Kanal folgt ihnen.</value>
+  </data>
+  <data name="CaptureOwnClock" xml:space="preserve">
+    <value>Eigener Takt</value>
+  </data>
+  <data name="CaptureOwnClockDropouts" xml:space="preserve">
+    <value>Im eigenen Takt, {0} ms Verzögerung, {1} Aussetzer</value>
+  </data>
+  <data name="CaptureOwnClockRunning" xml:space="preserve">
+    <value>Im eigenen Takt, {0} ms Verzögerung</value>
+  </data>
+  <data name="CaptureOwnClockTip" xml:space="preserve">
+    <value>Lässt dieses Gerät in einem eigenen Takt laufen statt im Takt des Mixers. Für ein Gerät, dessen Klang verzerrt oder das aussetzt, solange es dem Takt eines anderen Geräts folgt. Fügt eine kurze Verzögerung hinzu.</value>
+  </data>
+  <data name="CaptureOwnClockWaiting" xml:space="preserve">
+    <value>Im eigenen Takt, wartet auf das Gerät</value>
   </data>
   <data name="CaptureOfflinePair" xml:space="preserve">
     <value>Nicht verbunden · Paar {0}</value>
@@ -343,6 +397,45 @@
   <data name="ColourPlaceholder" xml:space="preserve">
     <value>#RRGGBB oder leer für die Skin-Farben</value>
   </data>
+  <data name="ColourNone" xml:space="preserve">
+    <value>Keine Farbe</value>
+  </data>
+  <data name="ColourRed" xml:space="preserve">
+    <value>Rot</value>
+  </data>
+  <data name="ColourOrange" xml:space="preserve">
+    <value>Orange</value>
+  </data>
+  <data name="ColourYellow" xml:space="preserve">
+    <value>Gelb</value>
+  </data>
+  <data name="ColourLime" xml:space="preserve">
+    <value>Hellgrün</value>
+  </data>
+  <data name="ColourGreen" xml:space="preserve">
+    <value>Grün</value>
+  </data>
+  <data name="ColourTeal" xml:space="preserve">
+    <value>Petrol</value>
+  </data>
+  <data name="ColourCyan" xml:space="preserve">
+    <value>Cyan</value>
+  </data>
+  <data name="ColourBlue" xml:space="preserve">
+    <value>Blau</value>
+  </data>
+  <data name="ColourIndigo" xml:space="preserve">
+    <value>Indigo</value>
+  </data>
+  <data name="ColourPurple" xml:space="preserve">
+    <value>Violett</value>
+  </data>
+  <data name="ColourPink" xml:space="preserve">
+    <value>Pink</value>
+  </data>
+  <data name="ColourBrown" xml:space="preserve">
+    <value>Braun</value>
+  </data>
   <data name="CompactShowsOneChannelStripWithEvery" xml:space="preserve">
     <value>Kompakt zeigt einen Kanal mit allen Sends. Mini zeigt den Send dieses Kanals in einen Mix und dessen Master-Regler. EINGÄNGE, KOPFHÖRER und ANWENDUNGEN werden ausgeblendet. Wähle Kanal und Mix oberhalb des Submixers. Pegel und Routing bleiben unverändert.</value>
   </data>
@@ -360,9 +453,6 @@
   </data>
   <data name="ConnectionLostUnconfirmed" xml:space="preserve">
     <value>Verbindung verloren. Die Änderung konnte nicht bestätigt werden.</value>
-  </data>
-  <data name="ContributorsAndCredits" xml:space="preserve">
-    <value>Mitwirkende und Danksagung</value>
   </data>
   <data name="Controls" xml:space="preserve">
     <value>Regler</value>
@@ -445,8 +535,17 @@
   <data name="DaemonRestartedSubmixerOn" xml:space="preserve">
     <value>Daemon mit aktiviertem Submixer neu gestartet.</value>
   </data>
+  <data name="DaemonStateUnreadableNote" xml:space="preserve">
+    <value>Der Daemon (v{0}) hat einen Zustand gesendet, den dieses Fenster (v{1}) nicht lesen kann; die Regler zeigen den letzten lesbaren Zustand. Starte den Daemon neu, um die installierte Version zu verwenden.</value>
+  </data>
   <data name="DaemonVersionNote" xml:space="preserve">
     <value>Der Daemon ist v{0}, dieses Fenster v{1}. Starte den Daemon neu, um die installierte Version zu verwenden.</value>
+  </data>
+  <data name="DeepDiagnostics" xml:space="preserve">
+    <value>Deep Trace einschließen</value>
+  </data>
+  <data name="DeepDiagnosticsHint" xml:space="preserve">
+    <value>Fügt diesem Export laufende Programme und Speicherkennzahlen hinzu. Prüfe das Archiv, bevor du es weitergibst.</value>
   </data>
   <data name="DeepWineTraceForPluginScans" xml:space="preserve">
     <value>Detaillierte Wine-Protokollierung für die Plugin-Suche</value>
@@ -502,6 +601,9 @@
   <data name="DeletePreset" xml:space="preserve">
     <value>Voreinstellung löschen</value>
   </data>
+  <data name="DeleteProfileTitle" xml:space="preserve">
+    <value>Profil löschen?</value>
+  </data>
   <data name="DeleteThisProfile" xml:space="preserve">
     <value>Dieses Profil löschen</value>
   </data>
@@ -545,10 +647,13 @@
     <value>Das Routing der fokussierten Anwendung über OpenDeck ist aktiviert. Wähle unten Kanäle aus, um PC-Tastenkürzel zuzuweisen.</value>
   </data>
   <data name="DesktopKeysIntro" xml:space="preserve">
-    <value>Das Routing der fokussierten Anwendung verwendet KDE Plasma. Aktiviere es für OpenDeck-Tasten und wähle unten Kanäle für PC-Tastenkürzel über den Berechtigungsdialog des Desktops. OpenXLR muss weiterlaufen, auch im Tray.</value>
+    <value>Das Routing der fokussierten Anwendung verwendet KDE Plasma, Sway, Hyprland, Niri, X11 oder GNOME Shell mit der Erweiterung OpenXLR Focus. Aktiviere es für OpenDeck-Tasten und wähle unten Kanäle für PC-Tastenkürzel über den Berechtigungsdialog des Desktops. OpenXLR muss weiterlaufen, auch im Tray.</value>
   </data>
   <data name="DesktopKeysNote" xml:space="preserve">
-    <value>Tastenkürzel für Anwendungskanäle, Lautstärke und Systemausgang sowie das Routing der fokussierten Anwendung über OpenDeck. Letzteres benötigt KDE Plasma.</value>
+    <value>Tastenkürzel für Anwendungskanäle, Lautstärke und Systemausgang sowie das Routing der fokussierten Anwendung über OpenDeck. Letzteres benötigt KDE Plasma, Sway, Hyprland, Niri, X11 oder GNOME Shell mit der Fokus-Erweiterung.</value>
+  </data>
+  <data name="DesktopKeysShortcutsUnavailable" xml:space="preserve">
+    <value>Dieser Desktop bietet keine globalen Tastenkürzel über das Portal an. Das Routing der fokussierten Anwendung über OpenDeck bleibt verfügbar.</value>
   </data>
   <data name="DesktopKeysTitle" xml:space="preserve">
     <value>OpenXLR-Tastenkürzel</value>
@@ -573,6 +678,18 @@
   </data>
   <data name="DiagnosticsSavedTo" xml:space="preserve">
     <value>Gespeichert unter {0}</value>
+  </data>
+  <data name="MarkGlitch" xml:space="preserve">
+    <value>Störung markieren</value>
+  </data>
+  <data name="MarkGlitchHint" xml:space="preserve">
+    <value>Ein Knacken oder einen Aussetzer gehört? Markiere ihn gleich, hier oder mit Ctrl+G im Hauptfenster, und sammle dann die Diagnose: timeline.txt im Archiv zeigt, was sich in den 30 Sekunden vor jeder Markierung geändert hat.</value>
+  </data>
+  <data name="GlitchMarkedAt" xml:space="preserve">
+    <value>Störung um {0} markiert</value>
+  </data>
+  <data name="GlitchNotMarked" xml:space="preserve">
+    <value>Nicht markiert: {0}</value>
   </data>
   <data name="DirectMonitorBlendLeftOnlyYourMicRight" xml:space="preserve">
     <value>Direktes Monitoring: links nur Mikrofon, rechts nur PC-Audio</value>
@@ -603,6 +720,33 @@
   </data>
   <data name="DockMixer" xml:space="preserve">
     <value>Mixer ins Hauptfenster zurückholen</value>
+  </data>
+  <data name="MixerScale" xml:space="preserve">
+    <value>Mixergröße</value>
+  </data>
+  <data name="MixerScaleFit" xml:space="preserve">
+    <value>An Fenster anpassen</value>
+  </data>
+  <data name="MixerScalePercent" xml:space="preserve">
+    <value>{0} %</value>
+  </data>
+  <data name="MixerScaleHint" xml:space="preserve">
+    <value>Zeichnet den Mixer in diesem Fenster größer. An Fenster anpassen wählt die größte Größe, bei der jedes Bedienelement ohne Scrollen zu sehen ist.</value>
+  </data>
+  <data name="MixerScaleNotSaved" xml:space="preserve">
+    <value>Die Mixergröße gilt, bis dieses Fenster geschlossen wird, konnte aber nicht gespeichert werden: {0}</value>
+  </data>
+  <data name="MixerScaleCustom" xml:space="preserve">
+    <value>Benutzerdefiniert</value>
+  </data>
+  <data name="MixerScaleCustomName" xml:space="preserve">
+    <value>Benutzerdefinierte Mixergröße in Prozent</value>
+  </data>
+  <data name="MixerScaleCustomHint" xml:space="preserve">
+    <value>Jede Größe von 100 % bis 300 %. Größe eingeben und Enter drücken oder mit den Pfeilen in 5-%-Schritten ändern.</value>
+  </data>
+  <data name="MixerScaleCustomUnit" xml:space="preserve">
+    <value>%</value>
   </data>
   <data name="DoNotLeaveThisOnTheSwitchIs" xml:space="preserve">
     <value>Nicht dauerhaft eingeschaltet lassen. Der Schalter wird bei Daemon-Neustarts nicht gespeichert. Eine in der Startumgebung aktivierte Protokollierung gilt weiterhin. Ein explizites WINEDEBUG behält seine eigenen Kanäle.</value>
@@ -712,6 +856,18 @@
   <data name="Flow" xml:space="preserve">
     <value>Signalfluss</value>
   </data>
+  <data name="FlowClock" xml:space="preserve">
+    <value>Audiotakt: {0}</value>
+  </data>
+  <data name="FlowClockResampled" xml:space="preserve">
+    <value>{0} folgt diesem Takt und wird umgerechnet. Ein verzerrt oder roboterhaft klingendes Mikrofon kann daher kommen.</value>
+  </data>
+  <data name="FlowOwnClock" xml:space="preserve">
+    <value>Im eigenen Takt, in den Mixer überbrückt</value>
+  </data>
+  <data name="FlowResampledTo" xml:space="preserve">
+    <value>Auf den Takt von {0} umgerechnet</value>
+  </data>
   <data name="FlowDaemonDisconnected" xml:space="preserve">
     <value>Daemon nicht verbunden. Auf aktuelles Routing warten.</value>
   </data>
@@ -760,8 +916,8 @@
   <data name="Forget" xml:space="preserve">
     <value>Vergessen</value>
   </data>
-  <data name="ForReproducingABridgedPluginFailureForA" xml:space="preserve">
-    <value>Zum Nachstellen eines Fehlers eines über yabridge eingebundenen Plugins für einen Fehlerbericht. Die Suche wird deutlich langsamer und erzeugt große Protokolle. Aktiviere dies, klicke unter PLUGINS auf Neu suchen, warte bis zum Abschluss, sammle die Diagnose und deaktiviere es wieder. Die erneute Suche prüft fehlgeschlagene Bundles noch einmal; erfolgreiche unveränderte Bundles bleiben im Cache.</value>
+  <data name="ForReproducingAWindowsPluginFailureForA" xml:space="preserve">
+    <value>Zum Nachstellen eines Fehlers eines Windows-Plugins für einen Fehlerbericht. Die Suche wird deutlich langsamer und erzeugt große Protokolle. Aktiviere dies, klicke unter PLUGINS auf Neu suchen, warte bis zum Abschluss, sammle die Diagnose und deaktiviere es wieder. Die erneute Suche prüft fehlgeschlagene Bundles noch einmal; erfolgreiche unveränderte Bundles bleiben im Cache.</value>
   </data>
   <data name="FrontJack" xml:space="preserve">
     <value>Vorderer Anschluss</value>
@@ -769,6 +925,7 @@
   <data name="GainLockTheDaemonRejectsEveryGainChange" xml:space="preserve">
     <value>Gain sperren: Der Daemon lehnt jede Gain-Änderung ab</value>
   </data>
+  <data name="MicSetupSuggestStale" xml:space="preserve"><value>Gain oder Mikrofon haben sich geändert. Miss erneut.</value></data>
   <data name="GroupNamePlaceholder" xml:space="preserve">
     <value>Gruppenname, z. B. Mikrofone</value>
   </data>
@@ -795,9 +952,6 @@
   </data>
   <data name="HearingB" xml:space="preserve">
     <value>B wird angehört</value>
-  </data>
-  <data name="HearLiveMic" xml:space="preserve">
-    <value>Live-Mikrofon hören</value>
   </data>
   <data name="HiddenInTheMixer" xml:space="preserve">
     <value>Im Mixer ausgeblendet</value>
@@ -860,7 +1014,7 @@
     <value>Effekte für {0}</value>
   </data>
   <data name="InstallAClapOrVst3FileOrA" xml:space="preserve">
-    <value>Eine .clap- oder .vst3-Datei oder ein Windows-Plugin über yabridge installieren</value>
+    <value>Eine .clap- oder .vst3-Datei installieren, auch ein Windows-Plugin</value>
   </data>
   <data name="InstallAPluginFolder" xml:space="preserve">
     <value>Plugin-Ordner installieren</value>
@@ -952,14 +1106,32 @@
   <data name="LatencyUnknown" xml:space="preserve">
     <value>Latenz unbekannt. Der Latenzausgleich rechnet mit null.</value>
   </data>
+  <data name="LatencyReportedMeasured" xml:space="preserve">
+    <value>Latenz: {0:0.##} ms gemeldet, {1:0.#} ms gemessen</value>
+  </data>
+  <data name="LatencyReportedMeasuring" xml:space="preserve">
+    <value>Latenz: {0:0.##} ms gemeldet, wird gemessen</value>
+  </data>
+  <data name="LatencyUnreportedMeasured" xml:space="preserve">
+    <value>Latenz: nicht gemeldet, {0:0.#} ms gemessen. Der Latenzausgleich rechnet mit null.</value>
+  </data>
+  <data name="LatencyUnreportedMeasuring" xml:space="preserve">
+    <value>Latenz: nicht gemeldet, wird gemessen. Der Latenzausgleich rechnet mit null.</value>
+  </data>
   <data name="LeftLevel" xml:space="preserve">
     <value>Linker Pegel</value>
   </data>
   <data name="LevelLock" xml:space="preserve">
     <value>Pegel sperren</value>
   </data>
-  <data name="LineInUsbAux" xml:space="preserve">
-    <value>Line In / USB Aux</value>
+  <data name="LineIn" xml:space="preserve">
+    <value>Line In</value>
+  </data>
+  <data name="LineInGain" xml:space="preserve">
+    <value>Line-In-Gain</value>
+  </data>
+  <data name="LineInJack" xml:space="preserve">
+    <value>Line-In-Buchse</value>
   </data>
   <data name="LoadPreset" xml:space="preserve">
     <value>Voreinstellung laden</value>
@@ -969,9 +1141,6 @@
   </data>
   <data name="Lock" xml:space="preserve">
     <value>Sperren</value>
-  </data>
-  <data name="LoopSample" xml:space="preserve">
-    <value>Aufnahme in Schleife</value>
   </data>
   <data name="LowCut" xml:space="preserve">
     <value>Hochpass</value>
@@ -1250,13 +1419,16 @@
     <value>Den eigenen Editor dieses Plugins öffnen</value>
   </data>
   <data name="OpenSourceControlSuiteForElgatoXLRInterfaces" xml:space="preserve">
-    <value>Freie Steuerungssoftware für Elgato-XLR-Interfaces unter Linux (Wave XLR Pro, XLR Dock, XLR Dock MK.2, Wave XLR, Wave XLR MK.2): Hardware-Steuerung über analysierte Protokolle, PipeWire-Submixer im Wave-Link-Stil mit Anwendungskanälen und virtuellen Mikrofonen, mehrere Abhörausgänge, eigener Mix für einen zweiten Computer über USB Aux und OpenDeck-Plugin zur Stream-Deck-Steuerung.</value>
+    <value>Freie Steuerungssoftware für Elgato-XLR-Interfaces und USB-Mikrofone unter Linux (Wave XLR Pro, XLR Dock, XLR Dock MK.2, Wave XLR, Wave XLR MK.2, Wave:3, Wave:3 MK.2, Wave:1): Hardware-Steuerung über analysierte Protokolle, PipeWire-Submixer im Wave-Link-Stil mit Anwendungskanälen und virtuellen Mikrofonen, mehrere Abhörausgänge, eigener Mix für einen zweiten Computer über USB Aux und OpenDeck-Plugin zur Stream-Deck-Steuerung.</value>
   </data>
   <data name="OpenTheManualSectionOnInstallingPlugins" xml:space="preserve">
     <value>Handbuch zur Plugin-Installation öffnen</value>
   </data>
   <data name="OpenTheManualSectionOnPluginEditors" xml:space="preserve">
     <value>Handbuch zu Plugin-Editoren öffnen</value>
+  </data>
+  <data name="OpenTheManualSectionOnAGarbledMicrophone" xml:space="preserve">
+    <value>Handbuch zu einem verzerrt oder roboterhaft klingenden Mikrofon öffnen</value>
   </data>
   <data name="OpenTheManualSectionOnSkins" xml:space="preserve">
     <value>Handbuch zu Skins öffnen</value>
@@ -1299,6 +1471,33 @@
   </data>
   <data name="Options" xml:space="preserve">
     <value>Einstellungen</value>
+  </data>
+  <data name="OptionsTabGeneral" xml:space="preserve">
+    <value>Allgemein</value>
+  </data>
+  <data name="OptionsTabAudio" xml:space="preserve">
+    <value>Audio</value>
+  </data>
+  <data name="OptionsTabPlugins" xml:space="preserve">
+    <value>Plugins</value>
+  </data>
+  <data name="OptionsTabAppearance" xml:space="preserve">
+    <value>Darstellung</value>
+  </data>
+  <data name="OptionsTabSupport" xml:space="preserve">
+    <value>Hilfe</value>
+  </data>
+  <data name="LockActiveOutputVolume" xml:space="preserve">
+    <value>Lautstärke des aktiven Ausgangs sperren</value>
+  </data>
+  <data name="LockActiveOutputVolumeHint" xml:space="preserve">
+    <value>Hält einen Ausgang auf seiner aktuellen Lautstärke: den oben gewählten Std.-Ausgang, sonst den Standardausgang des Desktops. Ist das ein OpenXLR-Gerät, wird stattdessen der erste MONITOR-Ausgang gehalten. Um einen anderen Ausgang zu sperren, schalte die Sperre aus und wieder ein.</value>
+  </data>
+  <data name="OutputVolumeLockHolding" xml:space="preserve">
+    <value>{0} ist bei {1:0} % gesperrt.</value>
+  </data>
+  <data name="OutputVolumeLockSuspended" xml:space="preserve">
+    <value>{0} wird auf dem Interface gemischt. Die Sperre bei {1:0} % greift wieder beim Mischen am Computer.</value>
   </data>
   <data name="OutputMixesHeading" xml:space="preserve">
     <value>AUSGANGSMIXE</value>
@@ -1435,6 +1634,8 @@
   <data name="ShowHiddenHint" xml:space="preserve">
     <value>Zeigt die unter Layout bearbeiten ausgeblendeten Kanäle und Mixe blass an ihrem Platz. Sie funktionieren wie gewohnt; am Layout ändert sich nichts.</value>
   </data>
+  <data name="RouteAppsByDefault" xml:space="preserve"><value>Anwendungen ohne Zuweisung automatisch routen</value></data>
+  <data name="RouteAppsByDefaultHint" xml:space="preserve"><value>Deaktiviere diese Option, damit Apps beim Desktop bleiben, bis du einen Kanal zuweist. Gespeicherte Zuweisungen gelten weiterhin. Ist ein OpenXLR-Kanal die Systemstandardausgabe, können Apps darüber weiterhin hörbar sein.</value></data>
   <data name="PreAssignAChannelToAnAppThat" xml:space="preserve">
     <value>Weise einer noch nicht spielenden App vorab einen Kanal zu. Die Identität wird aus ihrem Starter abgeleitet. Meldet sich die App bei der ersten Wiedergabe anders, erscheint sie als neuer Eintrag.</value>
   </data>
@@ -1507,12 +1708,18 @@
   <data name="PrimaryInterface" xml:space="preserve">
     <value>Primäres Interface</value>
   </data>
+  <data name="ProfileDeleteMessage" xml:space="preserve">
+    <value>Das Profil "{0}" für dieses Gerät löschen? Das lässt sich nicht rückgängig machen.</value>
+  </data>
   <data name="ProfileName" xml:space="preserve">
     <value>Profilname</value>
   </data>
   <data name="ProfileOverwriteMessage" xml:space="preserve">
     <value>Für dieses Gerät existiert bereits das Profil "{0}".
 Speichern ersetzt es durch die aktuelle Szene.</value>
+  </data>
+  <data name="ActiveProfileLabel" xml:space="preserve">
+    <value>({0})</value>
   </data>
   <data name="Profiles" xml:space="preserve">
     <value>Profile</value>
@@ -1549,9 +1756,6 @@ Speichern ersetzt es durch die aktuelle Szene.</value>
   </data>
   <data name="Record" xml:space="preserve">
     <value>Aufnehmen</value>
-  </data>
-  <data name="RecordUpToTenSecondsOfYour" xml:space="preserve">
-    <value>Nimm bis zu zehn Sekunden deines Mikrofons auf und spiele die Aufnahme in einer Schleife durch die aktuellen Effekte ab. Passe die Effekte an, während du dieselbe Aufnahme hörst.</value>
   </data>
   <data name="Refresh" xml:space="preserve">
     <value>Aktualisieren</value>
@@ -1715,6 +1919,12 @@ Speichern ersetzt es durch die aktuelle Szene.</value>
   <data name="Running" xml:space="preserve">
     <value>Läuft</value>
   </data>
+  <data name="RunOnItsOwnBlock" xml:space="preserve">
+    <value>In eigenem Block ausführen (verzögert)</value>
+  </data>
+  <data name="RunOnItsOwnBlockTip" xml:space="preserve">
+    <value>Für ein Plugin, das nicht mitkommt: Der Ton stottert, oder das Interface fällt aus, solange es läuft. Das Plugin verarbeitet dann 1024 Samples auf einmal in einem eigenen Thread, was eine feste Verzögerung hinzufügt, 32 ms bei einer Blockgröße von 256. Das Umschalten startet das Plugin neu und unterbricht seinen Ton kurz.</value>
+  </data>
   <data name="RunThisInsertInItsOwnProcessWhich" xml:space="preserve">
     <value>Diesen Effekt in einem eigenen Prozess ausführen, damit sich sein eigener Editor öffnen lässt. Umschalten baut die Kette neu auf und unterbricht den Ton kurz.</value>
   </data>
@@ -1744,6 +1954,9 @@ Speichern ersetzt es durch die aktuelle Szene.</value>
   </data>
   <data name="SaveLoadImportAndExportPresetsFor" xml:space="preserve">
     <value>Voreinstellungen für dieses Plugin speichern, laden, importieren und exportieren</value>
+  </data>
+  <data name="SaveOverThisProfile" xml:space="preserve">
+    <value>Die aktuelle Szene in diesem Profil speichern</value>
   </data>
   <data name="SavePreset" xml:space="preserve">
     <value>Voreinstellung speichern</value>
@@ -1875,18 +2088,6 @@ Von OpenXLR gesteuertes Interface wählen</value>
   <data name="SoftClipGuardUnavailable" xml:space="preserve">
     <value>Software-ClipGuard ist nicht verfügbar</value>
   </data>
-  <data name="SoundCheck" xml:space="preserve">
-    <value>Sound Check</value>
-  </data>
-  <data name="SoundCheckEmpty" xml:space="preserve">
-    <value>Live-Mikrofon. Keine Aufnahme vorhanden</value>
-  </data>
-  <data name="SoundCheckLooping" xml:space="preserve">
-    <value>{0:0.0} Sekunden laufen in einer Schleife durch die aktive Kette</value>
-  </data>
-  <data name="SoundCheckReady" xml:space="preserve">
-    <value>Live-Mikrofon. {0:0.0} Sekunden bereit für die Schleife</value>
-  </data>
   <data name="SoundCheckRecording" xml:space="preserve">
     <value>Aufnahme: {0:0.0} / 10 Sekunden</value>
   </data>
@@ -1929,9 +2130,6 @@ Von OpenXLR gesteuertes Interface wählen</value>
   <data name="StopAndDiscard" xml:space="preserve">
     <value>Stoppen und verwerfen</value>
   </data>
-  <data name="StopOrCloseThisWindowToRestoreTheMicrophoneAndDiscardTheSampleTheSessi" xml:space="preserve">
-    <value>Stoppe oder schließe dieses Fenster, um das Live-Mikrofon wiederherzustellen und die Aufnahme zu verwerfen. Die Sitzung endet auch bei einem Quellenwechsel, Geräteverlust, Löschen des Kanals, Daemon-Neustart oder nach zehn Minuten. Deine Effektänderungen bleiben erhalten.</value>
-  </data>
   <data name="StoreA" xml:space="preserve">
     <value>A speichern</value>
   </data>
@@ -1961,6 +2159,9 @@ Von OpenXLR gesteuertes Interface wählen</value>
   </data>
   <data name="MixerWaitingForAudioServer" xml:space="preserve">
     <value>Der Mixer wartet auf den Audioserver, der beim Start des Daemons nicht geantwortet hat. Er erscheint hier, sobald der Server antwortet; ein Neustart ist nicht nötig.</value>
+  </data>
+  <data name="MixerRebuildingAfterAudioServer" xml:space="preserve">
+    <value>Der Mixer wird neu aufgebaut, weil der Audioserver neu gestartet wurde oder eines seiner Geräte verloren hat. Er erscheint hier, sobald der Server antwortet; ein Neustart ist nicht nötig.</value>
   </data>
   <data name="SubmixerIsOffTurnItOnInOptions" xml:space="preserve">
     <value>Der Submixer ist aus. Aktiviere ihn in den Einstellungen für Anwendungskanäle, Mixe, virtuelle Mikrofone und Effekte. OpenXLR steuert derzeit nur die Hardware.</value>
@@ -1998,9 +2199,6 @@ Von OpenXLR gesteuertes Interface wählen</value>
   <data name="ThePluginOperation" xml:space="preserve">
     <value>Plugin-Vorgang</value>
   </data>
-  <data name="TheRecordingStaysInMemoryItIsCapturedBeforeSoftwareEffectsButAfterTheI" xml:space="preserve">
-    <value>Die Aufnahme bleibt im Arbeitsspeicher. Sie wird vor den Software-Effekten aufgenommen, aber nach der Gain-Stufe und der Hardware-Verarbeitung des Interfaces.</value>
-  </data>
   <data name="TheRescan" xml:space="preserve">
     <value>Erneute Suche</value>
   </data>
@@ -2014,7 +2212,7 @@ Von OpenXLR gesteuertes Interface wählen</value>
     <value>Synchronisierung</value>
   </data>
   <data name="MonitorOutputRoutingTip" xml:space="preserve">
-    <value>Wähle alle Ausgänge aus, die du hören möchtest, und daneben jeweils einen oder mehrere Mixe. Die Mixe werden mit ihren bisherigen Pegeln summiert. Mindestens ein Mix muss ausgewählt bleiben; wähle den Ausgang ab, um ihn zu trennen. Beim Wave XLR Pro teilen sich Kopfhörer 1/2 und Line Out einen Feed. Der USB-Aux-Port folgt dem eigenen Aux-Mix. Die Systemstandardgeräte für Apps legst du in den Optionen fest.</value>
+    <value>Wähle alle Ausgänge aus, die du hören möchtest, und daneben jeweils einen oder mehrere Mixe. Die Mixe werden mit ihren bisherigen Pegeln summiert. Mindestens ein Mix muss ausgewählt bleiben; wähle den Ausgang ab, um ihn zu trennen. Beim Wave XLR Pro können Kopfhörer 1, Kopfhörer 2 und Line Out jeweils einen eigenen Feed spielen. Der USB-Aux-Port folgt dem eigenen Aux-Mix. Die Systemstandardgeräte für Apps legst du in den Optionen fest.</value>
   </data>
   <data name="TimeNotRecorded" xml:space="preserve">
     <value>Zeit nicht erfasst</value>
@@ -2027,6 +2225,9 @@ Von OpenXLR gesteuertes Interface wählen</value>
   </data>
   <data name="ToUSBAuxPort" xml:space="preserve">
     <value>Zum USB-Aux-Port</value>
+  </data>
+  <data name="MatrixAuxPortChip" xml:space="preserve">
+    <value>USB</value>
   </data>
   <data name="TrayOnly" xml:space="preserve">
     <value>Nur Tray</value>
@@ -2094,11 +2295,20 @@ Von OpenXLR gesteuertes Interface wählen</value>
   <data name="ChooseOutputMixes" xml:space="preserve">
     <value>Wähle einen oder mehrere Mixe für diesen Ausgang.</value>
   </data>
+  <data name="MonitorIdleRelease" xml:space="preserve">
+    <value>Bei Stille zu einem anderen Gerät wechseln lassen</value>
+  </data>
+  <data name="MonitorIdleReleaseTip" xml:space="preserve">
+    <value>Nach 10 Sekunden Stille in den Mixen dieses Ausgangs entfernt OpenXLR seine Verbindung. Dann stoppt der Stream der Kopfhörer, und Multipoint-Kopfhörer können zu einem anderen Gerät wechseln, etwa zu einem Telefon. Die Verbindung kommt zurück, sobald ein Mix Ton hat, und der erste Moment dieses Tons kann fehlen, während sich die Kopfhörer wieder verbinden. Ein Mix mit deinem Mikrofon wird nie still, daher bleibt der Ausgang verbunden.</value>
+  </data>
   <data name="WINDOW" xml:space="preserve">
     <value>FENSTER</value>
   </data>
   <data name="WindowsPluginsChecking" xml:space="preserve">
-    <value>Windows-Plugins: yabridge wird geprüft…</value>
+    <value>Windows-Plugins: Prüfung läuft…</value>
+  </data>
+  <data name="YabridgeInstalledUnused" xml:space="preserve">
+    <value>yabridge {0} ist installiert. Kein Effekt verwendet es.</value>
   </data>
   <data name="WindowsPluginsNoAnswer" xml:space="preserve">
     <value>Windows-Plugins: Der Daemon hat nicht geantwortet.</value>
@@ -2172,11 +2382,161 @@ Von OpenXLR gesteuertes Interface wählen</value>
   <data name="MoreActions" xml:space="preserve">
     <value>Weitere Aktionen</value>
   </data>
+  <data name="Undo" xml:space="preserve">
+    <value>Rückgängig</value>
+  </data>
+  <data name="Redo" xml:space="preserve">
+    <value>Wiederholen</value>
+  </data>
+  <data name="UndoStep" xml:space="preserve">
+    <value>{0} rückgängig machen (Ctrl+Z)</value>
+  </data>
+  <data name="RedoStep" xml:space="preserve">
+    <value>{0} wiederholen (Ctrl+Shift+Z)</value>
+  </data>
+  <data name="NothingToUndo" xml:space="preserve">
+    <value>Nichts rückgängig zu machen (Ctrl+Z)</value>
+  </data>
+  <data name="NothingToRedo" xml:space="preserve">
+    <value>Nichts zu wiederholen (Ctrl+Shift+Z)</value>
+  </data>
+  <data name="UndidStep" xml:space="preserve">
+    <value>{0} rückgängig gemacht</value>
+  </data>
+  <data name="RedidStep" xml:space="preserve">
+    <value>{0} wiederholt</value>
+  </data>
+  <data name="HistorySendLevel" xml:space="preserve">
+    <value>Pegel von {0} in {1}</value>
+  </data>
+  <data name="HistoryChannelVolume" xml:space="preserve">
+    <value>Lautstärke von {0}</value>
+  </data>
+  <data name="HistoryMixVolume" xml:space="preserve">
+    <value>Lautstärke von {0}</value>
+  </data>
+  <data name="HistorySendMute" xml:space="preserve">
+    <value>Stummschaltung von {0} in {1}</value>
+  </data>
+  <data name="HistoryMixMute" xml:space="preserve">
+    <value>Stummschaltung von {0}</value>
+  </data>
+  <data name="HistoryExclusiveGroup" xml:space="preserve">
+    <value>Wechsel in {0}</value>
+  </data>
+  <data name="LinkSends" xml:space="preserve">
+    <value>Koppeln</value>
+  </data>
+  <data name="LinkSendsName" xml:space="preserve">
+    <value>Sends von {0} koppeln</value>
+  </data>
+  <data name="HistoryLinkedSends" xml:space="preserve">
+    <value>Gekoppelte Sends von {0}</value>
+  </data>
+  <data name="LinkSendsTip" xml:space="preserve">
+    <value>Koppelt die Sends dieses Kanals: Jeder Mix bekommt denselben Pegel, und wer einen Send bewegt, bewegt alle. Beim Koppeln gilt der Pegel des ersten Mixes. Die Stummschaltung bleibt je Mix.</value>
+  </data>
+  <data name="HistoryEq" xml:space="preserve">
+    <value>EQ von {0}</value>
+  </data>
+  <data name="HistoryMixEq" xml:space="preserve">
+    <value>EQ von {0}</value>
+  </data>
+  <data name="HistoryNoiseRemoval" xml:space="preserve">
+    <value>Rauschentfernung von {0}</value>
+  </data>
+  <data name="HistoryVoiceChanger" xml:space="preserve">
+    <value>Stimmverzerrer von {0}</value>
+  </data>
+  <data name="HistoryCompressor" xml:space="preserve">
+    <value>Kompressor von {0}</value>
+  </data>
+  <data name="HistoryExpander" xml:space="preserve">
+    <value>Expander von {0}</value>
+  </data>
+  <data name="HistoryInsertParam" xml:space="preserve">
+    <value>Einstellungen von {0} in {1}</value>
+  </data>
+  <data name="HistoryInsertBypass" xml:space="preserve">
+    <value>Bypass von {0} in {1}</value>
+  </data>
+  <data name="HistoryInsertName" xml:space="preserve">
+    <value>Name von {0} in {1}</value>
+  </data>
+  <data name="HistoryInsertChain" xml:space="preserve">
+    <value>Effekte von {0}</value>
+  </data>
+  <data name="HistoryLowCut" xml:space="preserve">
+    <value>Hochpass von {0}</value>
+  </data>
+  <data name="HistoryClipGuard" xml:space="preserve">
+    <value>ClipGuard von {0}</value>
+  </data>
+  <data name="HistoryUnitGain" xml:space="preserve">
+    <value>Gain von {0}</value>
+  </data>
+  <data name="HistoryVoiceTune" xml:space="preserve">
+    <value>Voice Tune von {0}</value>
+  </data>
+  <data name="HistoryHeadphones" xml:space="preserve">
+    <value>Kopfhörerlautstärke</value>
+  </data>
+  <data name="HistoryHeadphones2" xml:space="preserve">
+    <value>Lautstärke von Kopfhörer 2</value>
+  </data>
+  <data name="HistoryCrossfade" xml:space="preserve">
+    <value>Mischung Mikro/PC</value>
+  </data>
+  <data name="HistoryLowImpedance" xml:space="preserve">
+    <value>Kopfhörerimpedanz</value>
+  </data>
+  <data name="HistoryAuxLevel" xml:space="preserve">
+    <value>Pegel von USB Aux</value>
+  </data>
+  <data name="HistoryLineInGain" xml:space="preserve">
+    <value>Gain von Line In</value>
+  </data>
+  <data name="HistoryLineOutLevel" xml:space="preserve">
+    <value>Pegel von Line Out</value>
+  </data>
+  <data name="LineOutLevelTip" xml:space="preserve">
+    <value>Der Pegel von Line Out am Wave XLR Pro. Am Gerät lässt er sich nicht drehen, er wird hier eingestellt.</value>
+  </data>
+  <data name="HistoryMonitorDry" xml:space="preserve">
+    <value>Trockenes Monitoring in {0}</value>
+  </data>
+  <data name="HistoryDucking" xml:space="preserve">
+    <value>Ducking</value>
+  </data>
+  <data name="HistoryMore" xml:space="preserve">
+    <value>{0} und {1} weitere</value>
+  </data>
+  <data name="HistoryUndoValues" xml:space="preserve">
+    <value>{0} von {1} zurück auf {2}</value>
+  </data>
+  <data name="HistoryRedoValues" xml:space="preserve">
+    <value>{0} von {1} auf {2}</value>
+  </data>
+  <data name="HistoryThen" xml:space="preserve">
+    <value>Danach: {0}</value>
+  </data>
+  <data name="HistoryThenMore" xml:space="preserve">
+    <value>Danach: {0} und {1} weitere</value>
+  </data>
   <data name="BankPickerName" xml:space="preserve">
     <value>In Bank {0} angezeigter Mix</value>
   </data>
   <data name="BankPickerTip" xml:space="preserve">
     <value>Der Mix, den diese Bank zeigt. Jeder Mix steht in der Liste; wählst du einen, den eine andere Bank zeigt, tauschen die beiden. Die Wahl wird für diesen Skin gespeichert und ändert nie die Reihenfolge des Mixers.</value>
+  </data>
+  <data name="BankVolumeKeyName" xml:space="preserve">
+    <value>Kanallautstärken</value>
+  </data>
+  <data name="BankVolumeTip" xml:space="preserve">
+    <value>Zeigt in dieser Bank die eigene Lautstärke jedes Kanals, die alle Sends des Kanals gemeinsam lauter oder leiser macht. Die Wahl wird für diesen Skin gespeichert.</value>
+  </data>
+  <data name="BankVolumeMeterTip" xml:space="preserve">
+    <value>Der eigene Pegel des Kanals, vor seiner Lautstärke</value>
   </data>
   <data name="BankSendName" xml:space="preserve">
     <value>{0}, Send an {1}</value>
@@ -2200,10 +2560,10 @@ Von OpenXLR gesteuertes Interface wählen</value>
     <value>Die eigene Lautstärke des Kanals. Sie skaliert alle Sends des Kanals zugleich; jeder Send behält seinen eigenen Pegel und seine Stummschaltung.</value>
   </data>
   <data name="ChannelVolumeDirectTip" xml:space="preserve">
-    <value>Die eigene Lautstärke des Kanals. Sie ändert jeden Mix, in den der Kanal sendet. Deine Kopfhörer hören dieses Mikrofon über den verzögerungsfreien Hardware-Signalweg des Interfaces, den die Lautstärke nicht ändert.</value>
+    <value>Die eigene Lautstärke des Kanals. Sie ändert jeden Mix, in den der Kanal sendet. Deine Kopfhörer hören dieses Mikrofon über den verzögerungsfreien Hardware-Signalweg des Interfaces, der der Lautstärke folgt. Schaltest du einen Effekt ein, hören sie das Mikrofon über den Mixer, mit dem Effekt.</value>
   </data>
   <data name="ChannelVolumeMixesOnly" xml:space="preserve">
-    <value>Die Lautstärke wirkt nur auf die Mixe, nicht auf das direkte Monitoring</value>
+    <value>Das direkte Monitoring folgt dieser Lautstärke ebenfalls</value>
   </data>
   <data name="MixFaderName" xml:space="preserve">
     <value>Gesamtpegel von {0}</value>
@@ -2213,6 +2573,21 @@ Von OpenXLR gesteuertes Interface wählen</value>
   </data>
   <data name="BankChoiceNotSaved" xml:space="preserve">
     <value>Die Auswahl der Bänke gilt bis zum Schließen des Fensters, konnte aber nicht gespeichert werden: {0}</value>
+  </data>
+  <data name="PlaybackVolume" xml:space="preserve">
+    <value>Wiedergabelautstärke</value>
+  </data>
+  <data name="AppPlaybackVolumeHint" xml:space="preserve">
+    <value>Ändere den Pegel dieses Programms vor dem Mix. Er folgt dem Lautstärkeregler des Desktops, und Zurücksetzen stellt das Programm wieder auf volle Lautstärke.</value>
+  </data>
+  <data name="BrowserPlaybackVolumeHint" xml:space="preserve">
+    <value>Das regelt den gesamten Browser. Unter Browser-Tabs kannst du geroutete Tabs und Web-Apps einzeln einstellen.</value>
+  </data>
+  <data name="TabPlaybackVolumeHint" xml:space="preserve">
+    <value>Der Pegel gilt, sobald die Erweiterung diesen Tab routet.</value>
+  </data>
+  <data name="RememberTabPlaybackVolume" xml:space="preserve">
+    <value>Lautstärke für diese Website merken</value>
   </data>
   <data name="ApplicationChannelName" xml:space="preserve">
     <value>Kanal für {0}</value>
@@ -2224,7 +2599,7 @@ Von OpenXLR gesteuertes Interface wählen</value>
     <value>Dieser Skin behält die übliche Anordnung des Fensters.</value>
   </data>
   <data name="SkinLayoutSummary" xml:space="preserve">
-    <value>Dieser Skin ordnet das Fenster an: {0}. Verschiebungen mit Anordnen und die Auswahl der Bänke werden pro Skin gespeichert.</value>
+    <value>Dieser Skin ordnet die Oberfläche an: {0}. Verschiebungen mit Anordnen und die Auswahl der Bänke werden pro Skin gespeichert.</value>
   </data>
   <data name="LayoutPartColumn" xml:space="preserve">
     <value>die Abschnitte untereinander</value>
@@ -2295,6 +2670,9 @@ Von OpenXLR gesteuertes Interface wählen</value>
   <data name="MatrixProcessing" xml:space="preserve">
     <value>Mic</value>
   </data>
+  <data name="MatrixOwnClockName" xml:space="preserve">
+    <value>Eigener Takt von {0}</value>
+  </data>
   <data name="MatrixProcessingName" xml:space="preserve">
     <value>Mikrofonschalter von {0}</value>
   </data>
@@ -2302,7 +2680,7 @@ Von OpenXLR gesteuertes Interface wählen</value>
     <value>Mikrofonschalter von {0}, Phantomspeisung an</value>
   </data>
   <data name="MatrixProcessingTip" xml:space="preserve">
-    <value>Die Schalter des Mikrofons: Hochpass, Expander, Voice Tune, Phantomspeisung, ClipGuard und Kompressor, soweit das Interface sie hat. Leuchtet, solange einer an ist. Die Lampe leuchtet rot, solange die Phantomspeisung an ist.</value>
+    <value>Die Schalter des Mikrofons: Hochpass, Expander, Voice Tune, Phantomspeisung, ClipGuard und Kompressor, soweit das Interface sie hat, und bei einem Aufnahmeeingang der eigene Takt. Leuchtet, solange einer an ist. Die Lampe leuchtet rot, solange die Phantomspeisung an ist.</value>
   </data>
   <data name="IconDefaultNamed" xml:space="preserve">
     <value>Standard ({0})</value>
@@ -2422,10 +2800,13 @@ Von OpenXLR gesteuertes Interface wählen</value>
     <value>EQ</value>
   </data>
   <data name="EqButtonTip" xml:space="preserve">
-    <value>Der Vierband-EQ des Mikrofons, am Anfang des Eingangs vor Hochpass, ClipGuard und Plugins. Leuchtet, solange er an ist, rot, wenn er nicht laufen kann. Öffnet den Editor.</value>
+    <value>Der EQ des Mikrofons, am Anfang des Eingangs vor Hochpass, ClipGuard und Plugins. Leuchtet, solange er an ist, rot, wenn er nicht laufen kann. Öffnet den Editor.</value>
   </data>
   <data name="EqButtonTipCapture" xml:space="preserve">
-    <value>Der Vierband-EQ des Mikrofons, auf diesem Computer am Anfang des Eingangs vor den Plugins. Leuchtet, solange er an ist, rot, wenn er nicht laufen kann. Öffnet den Editor.</value>
+    <value>Der EQ des Eingangs, auf diesem Computer am Anfang des Eingangs vor den Plugins. Leuchtet, solange er an ist, rot, wenn er nicht laufen kann. Öffnet den Editor.</value>
+  </data>
+  <data name="EqButtonTipMix" xml:space="preserve">
+    <value>Der EQ des Mixes, auf diesem Computer vor seinen Plugins und seinen Ausgängen. Leuchtet, solange er an ist, rot, wenn er nicht laufen kann. Öffnet den Editor.</value>
   </data>
   <data name="EqButtonNameOn" xml:space="preserve">
     <value>{0} EQ, an</value>
@@ -2455,7 +2836,7 @@ Von OpenXLR gesteuertes Interface wählen</value>
     <value>Kopieren</value>
   </data>
   <data name="EqCopyTip" xml:space="preserve">
-    <value>Kopiert diesen EQ, seinen Schalter und seine vier Bänder, zum Einfügen bei einem anderen Mikrofon.</value>
+    <value>Kopiert den Schaltzustand, die Verstärkung und die Bänder zum Einfügen in einen anderen EQ.</value>
   </data>
   <data name="EqPaste" xml:space="preserve">
     <value>Einfügen</value>
@@ -2467,10 +2848,85 @@ Von OpenXLR gesteuertes Interface wählen</value>
     <value>Zurücksetzen</value>
   </data>
   <data name="EqResetTip" xml:space="preserve">
-    <value>Setzt die vier Bänder auf ihre Anfangswerte zurück. Der EQ bleibt an oder aus.</value>
+    <value>Stellt die vier Standardbänder wieder her und setzt die EQ-Verstärkung auf 0 dB. Der EQ bleibt an oder aus.</value>
   </data>
   <data name="EqResetConfirm" xml:space="preserve">
-    <value>Die vier Bänder des EQ von {0} auf ihre Anfangswerte zurücksetzen? Der EQ bleibt an oder aus, wie er ist.</value>
+    <value>Die vier Standardbänder für {0} wiederherstellen und die EQ-Verstärkung auf 0 dB setzen? Der EQ bleibt an oder aus.</value>
+  </data>
+  <data name="EqProfileLabel" xml:space="preserve">
+    <value>Profil</value>
+  </data>
+  <data name="EqProfileChoose" xml:space="preserve">
+    <value>Profil wählen</value>
+  </data>
+  <data name="EqProfileListName" xml:space="preserve">
+    <value>Gespeicherte EQ-Profile</value>
+  </data>
+  <data name="EqProfileListTip" xml:space="preserve">
+    <value>Lädt die Verstärkung und die Bänder des Profils und schaltet den EQ ein.</value>
+  </data>
+  <data name="EqProfileSaveTip" xml:space="preserve">
+    <value>Speichert die Verstärkung und die Bänder als EQ-Profil.</value>
+  </data>
+  <data name="EqProfileRenameTip" xml:space="preserve">
+    <value>Dem gewählten Profil einen anderen Namen geben.</value>
+  </data>
+  <data name="EqProfileDeleteTip" xml:space="preserve">
+    <value>Das gewählte Profil löschen.</value>
+  </data>
+  <data name="EqProfileSaveTitle" xml:space="preserve">
+    <value>EQ-Profil speichern</value>
+  </data>
+  <data name="EqProfileRenameTitle" xml:space="preserve">
+    <value>EQ-Profil {0} umbenennen</value>
+  </data>
+  <data name="EqProfileNameHint" xml:space="preserve">
+    <value>Bis zu {0} Zeichen. Ein Profil enthält die Bänder, nicht den EQ-Schalter, und lässt sich auf jedem Mikrofon laden.</value>
+  </data>
+  <data name="EqProfileReplaceTitle" xml:space="preserve">
+    <value>EQ-Profil ersetzen</value>
+  </data>
+  <data name="EqProfileReplaceConfirm" xml:space="preserve">
+    <value>Ein EQ-Profil namens {0} gibt es schon. Seine Verstärkung und Bänder durch die dieses EQ ersetzen?</value>
+  </data>
+  <data name="EqProfileReplace" xml:space="preserve">
+    <value>Ersetzen</value>
+  </data>
+  <data name="EqProfileDeleteTitle" xml:space="preserve">
+    <value>EQ-Profil löschen</value>
+  </data>
+  <data name="EqProfileDeleteConfirm" xml:space="preserve">
+    <value>Das EQ-Profil {0} löschen? Das lässt sich nicht rückgängig machen.</value>
+  </data>
+  <data name="EqProfileNameRule" xml:space="preserve">
+    <value>Ein Profilname hat 1 bis {0} Zeichen und keine Steuerzeichen.</value>
+  </data>
+  <data name="EqProfileNameExists" xml:space="preserve">
+    <value>Ein EQ-Profil namens {0} gibt es schon.</value>
+  </data>
+  <data name="EqProfileMissing" xml:space="preserve">
+    <value>Es gibt kein EQ-Profil namens {0} mehr.</value>
+  </data>
+  <data name="EqProfileLimit" xml:space="preserve">
+    <value>OpenXLR behält bis zu {0} EQ-Profile. Lösche eines, um ein weiteres zu speichern.</value>
+  </data>
+  <data name="EqProfileBandsInvalid" xml:space="preserve">
+    <value>Dieser EQ lässt sich nicht speichern: Ein Band liegt außerhalb der Bereiche des EQ.</value>
+  </data>
+  <data name="EqProfileBandCount" xml:space="preserve">
+    <value>{0} hat {1} Bänder, der EQ dieses Mikrofons nimmt {2} bis {3}.</value>
+  </data>
+  <data name="EqProfileFileTooLarge" xml:space="preserve">
+    <value>{0} ist größer als 1 MiB und wurde nicht gelesen.</value>
+  </data>
+  <data name="EqProfileFileDamaged" xml:space="preserve">
+    <value>{0} ist keine EQ-Profildatei, die OpenXLR lesen kann. Korrigiere oder verschiebe sie; OpenXLR überschreibt sie nicht.</value>
+  </data>
+  <data name="EqProfileFileUnreadable" xml:space="preserve">
+    <value>Einige Profile in {1} ließen sich nicht lesen ({0}) und werden nicht aufgeführt. Bis sie korrigiert oder entfernt sind, speichert OpenXLR keine Änderungen an der Datei.</value>
+  </data>
+  <data name="EqProfileBuiltInName" xml:space="preserve">
+    <value>{0} (mitgeliefert)</value>
   </data>
   <data name="EqColumnOn" xml:space="preserve">
     <value>An</value>
@@ -2505,6 +2961,9 @@ Von OpenXLR gesteuertes Interface wählen</value>
   <data name="EqStatusSoftwareCapture" xml:space="preserve">
     <value>An, läuft auf diesem Computer am Anfang des Eingangs, vor den Plugins.</value>
   </data>
+  <data name="EqStatusSoftwareMix" xml:space="preserve">
+    <value>An, läuft auf diesem Computer am Anfang des Mixes, vor seinen Plugins und Ausgängen.</value>
+  </data>
   <data name="EqStatusDevice" xml:space="preserve">
     <value>An, läuft auf dem Interface noch vor USB, also vor den Plugins und allem anderen auf diesem Computer.</value>
   </data>
@@ -2516,6 +2975,12 @@ Von OpenXLR gesteuertes Interface wählen</value>
   </data>
   <data name="EqHardwareBadgeTipUnnamed" xml:space="preserve">
     <value>Dieser EQ läuft auf dem eigenen Prozessor des Interfaces, vor USB.</value>
+  </data>
+  <data name="EqSoftwareBadge" xml:space="preserve">
+    <value>Software-Verarbeitung</value>
+  </data>
+  <data name="EqSoftwareBadgeTip" xml:space="preserve">
+    <value>Dieser EQ läuft auf diesem Computer.</value>
   </data>
   <data name="EqTheInterface" xml:space="preserve">
     <value>Interface</value>
@@ -2539,7 +3004,7 @@ Von OpenXLR gesteuertes Interface wählen</value>
     <value>Läuft wie gewählt in Software; {0} kann ihn auf dem eigenen Prozessor rechnen.</value>
   </data>
   <data name="EqButtonTipDevice" xml:space="preserve">
-    <value>Der Vierband-EQ des Mikrofons, auf dem eigenen Prozessor von {0} vor USB. Leuchtet, solange er an ist. Öffnet den Editor.</value>
+    <value>Der EQ des Mikrofons, auf dem eigenen Prozessor von {0} vor USB. Leuchtet, solange er an ist. Öffnet den Editor.</value>
   </data>
   <data name="EqStatusStarting" xml:space="preserve">
     <value>An, startet.</value>
@@ -2683,10 +3148,10 @@ Von OpenXLR gesteuertes Interface wählen</value>
     <value>12 bis 20 kHz: Atem und Offenheit. Ein sanftes High Shelf bringt Glanz.</value>
   </data>
   <data name="FlowEq" xml:space="preserve">
-    <value>EQ in Software, {0} von 4 Bändern an</value>
+    <value>EQ in Software, {0} von {1} Bändern an</value>
   </data>
   <data name="FlowEqDevice" xml:space="preserve">
-    <value>EQ auf {1}, {0} von 4 Bändern an</value>
+    <value>EQ auf {1}, {0} von {2} Bändern an</value>
   </data>
   <data name="CaptureSourcePair" xml:space="preserve">
     <value>{0}, Paar {1}</value>
@@ -2709,9 +3174,6 @@ Von OpenXLR gesteuertes Interface wählen</value>
   <data name="Ducking" xml:space="preserve">
     <value>Ducking</value>
   </data>
-  <data name="DuckingEnabled" xml:space="preserve">
-    <value>Anderen Ton absenken, solange das Auslösemikrofon laut ist</value>
-  </data>
   <data name="DuckingSensitivity" xml:space="preserve">
     <value>Empfindlichkeit</value>
   </data>
@@ -2730,23 +3192,17 @@ Von OpenXLR gesteuertes Interface wählen</value>
   <data name="DuckingHigh" xml:space="preserve">
     <value>Hoch</value>
   </data>
-  <data name="DuckingAmountLow" xml:space="preserve">
-    <value>Niedrig, 6 dB</value>
-  </data>
-  <data name="DuckingAmountMedium" xml:space="preserve">
-    <value>Mittel, 12 dB</value>
-  </data>
-  <data name="DuckingAmountHigh" xml:space="preserve">
-    <value>Hoch, 24 dB</value>
-  </data>
   <data name="DuckingSlow" xml:space="preserve">
     <value>Langsam</value>
   </data>
   <data name="DuckingFast" xml:space="preserve">
     <value>Schnell</value>
   </data>
-  <data name="DuckingHint" xml:space="preserve">
-    <value>Ducking senkt die gewählten Kanäle in den gewählten Mixen ab, solange das Auslösemikrofon laut ist. Dieser Computer übernimmt das, oder das Wave XLR Pro auf seinem eigenen Prozessor, wenn die Einstellung zu dem passt, was das Gerät kann.</value>
+  <data name="DuckingDbfs" xml:space="preserve">
+    <value>{0} dBFS</value>
+  </data>
+  <data name="DuckingMarkTip" xml:space="preserve">
+    <value>{0}, {1}</value>
   </data>
   <data name="DuckingNotHeld" xml:space="preserve">
     <value>Das Gerät hält diese Einstellung noch nicht; OpenXLR schreibt sie in wenigen Sekunden erneut.</value>
@@ -2759,15 +3215,6 @@ Von OpenXLR gesteuertes Interface wählen</value>
   </data>
   <data name="DuckingNotRunning" xml:space="preserve">
     <value>Nichts führt diese Einstellung aus.</value>
-  </data>
-  <data name="DuckingButtonTip" xml:space="preserve">
-    <value>Anderen Ton absenken, solange ein Mikrofon laut ist: Auslöser, Kanäle, Mixe, Voreinstellungen und wo es läuft.</value>
-  </data>
-  <data name="DuckingKey" xml:space="preserve">
-    <value>Auslösemikrofon</value>
-  </data>
-  <data name="DuckingKeyTip" xml:space="preserve">
-    <value>Das Mikrofon, dessen Stimme den anderen Ton absenkt. Es selbst wird nie abgesenkt.</value>
   </data>
   <data name="DuckingChannels" xml:space="preserve">
     <value>Diese Kanäle absenken</value>
@@ -2793,26 +3240,11 @@ Von OpenXLR gesteuertes Interface wählen</value>
   <data name="DuckingProcessingSoftware" xml:space="preserve">
     <value>Diesem Computer</value>
   </data>
-  <data name="DuckingProcessingDeviceTip" xml:space="preserve">
-    <value>Das Ducking auf dem eigenen Prozessor von {0} rechnen. Es hört XLR 1 so, wie das Gerät es hört, vor USB, also vor dem EQ in Software, den Effekten und jedem Gate auf diesem Computer. Ein Noise Gate oder eine Rauschunterdrückung auf XLR 1 hält es nicht davon ab, bei Geräuschen abzusenken. Es senkt den fertigen Mix ab, während das Gerät ihn auf seinen Ausgängen spielt, nach allem auf diesem Computer. Wenn ein Gate auf XLR 1 Fehlauslösungen verhindern soll, wähle diesen Computer.</value>
-  </data>
-  <data name="DuckingProcessingSoftwareTip" xml:space="preserve">
-    <value>Das Ducking auf diesem Computer rechnen. Der Auslöser ist das Mikrofon nach seinem EQ, seinen Effekten und der Sound-Check-Schleife, vor Lautstärke und Sends, sodass ein Gate darauf Fehlauslösungen verhindert. Die gewählten Kanäle werden in jedem Mix abgesenkt, vor den eigenen Plugins und der Latenzverzögerung dieses Mixes. Das eigene Ducking des Geräts wird ausgeschaltet.</value>
-  </data>
-  <data name="DuckingStatusOnUnit" xml:space="preserve">
-    <value>An, läuft auf dem eigenen Prozessor von {0}. Es hört XLR 1 vor USB, also vor jedem Gate und Plugin auf diesem Computer, und senkt den fertigen Mix auf den Ausgängen des Geräts ab.</value>
-  </data>
-  <data name="DuckingStatusOnComputer" xml:space="preserve">
-    <value>An, läuft auf diesem Computer. Es hört {0} nach EQ, Effekten und Sound-Check-Schleife und senkt die gewählten Kanäle in jedem Mix ab, vor den eigenen Plugins des Mixes.</value>
-  </data>
   <data name="DuckingMixerOff" xml:space="preserve">
     <value>Der Software-Mixer ist aus, daher läuft kein Ducking. Schalte ihn unter Optionen, AUDIO ein.</value>
   </data>
   <data name="DuckingNothingChosen" xml:space="preserve">
     <value>An, aber nichts wird abgesenkt. Wähle mindestens einen Kanal und einen Mix.</value>
-  </data>
-  <data name="DuckingDeviceKeyNotSupported" xml:space="preserve">
-    <value>{0} kann nur mit XLR 1 als Auslöser absenken.</value>
   </data>
   <data name="DuckingDeviceFailed" xml:space="preserve">
     <value>{0} hat das geschriebene Ducking nicht behalten. Schalte das Ducking aus und wieder an, um es erneut mit dem Gerät zu versuchen.</value>
@@ -2830,7 +3262,7 @@ Von OpenXLR gesteuertes Interface wählen</value>
     <value>{0:0} dB</value>
   </data>
   <data name="CaptureBindingHint" xml:space="preserve">
-    <value>Wähle eine Quelle und einen Port für {0}. Sends, Lautstärke, Inserts und Gruppe bleiben erhalten. Nach einer Änderung sind die Monitor-Sends stumm und Sound Check endet. Entferne die Inserts, bevor du zwischen Mono und Stereo wechselst.</value>
+    <value>Wähle eine Quelle und einen Port für {0}. Sends, Lautstärke, Inserts und Gruppe bleiben erhalten. Nach einer Änderung sind die Monitor-Sends stumm und das Mikrofon-Setup endet. Entferne die Inserts, bevor du zwischen Mono und Stereo wechselst.</value>
   </data>
   <data name="CaptureMonoPort" xml:space="preserve">
     <value>Mono-Port {0}</value>
@@ -2948,5 +3380,1244 @@ Von OpenXLR gesteuertes Interface wählen</value>
   </data>
   <data name="DesktopKeysConfigureUnsupported" xml:space="preserve">
     <value>Dieser Desktop kann den Tastenkürzel-Editor nicht erneut öffnen. Ändere die Belegung in den Tastenkürzel-Einstellungen des Desktops.</value>
+  </data>
+  <data name="MicSetup" xml:space="preserve">
+    <value>Mikrofon-Setup</value>
+  </data>
+  <data name="MonitorDry" xml:space="preserve">
+    <value>Trocken</value>
+  </data>
+  <data name="MonitorDryName" xml:space="preserve">
+    <value>Mikrofone in {0} trocken hören</value>
+  </data>
+  <data name="MonitorDryTip" xml:space="preserve">
+    <value>Hör deine Mikrofone in diesem Monitor-Mix vor ihren Effekten, so kommt deine eigene Stimme früher im Kopfhörer an. Stream, Chat, die virtuellen Mikrofone, Aufnahmen und die anderen Monitor-Mixe behalten die bearbeitete Stimme.</value>
+  </data>
+  <data name="MicSetupButtonTip" xml:space="preserve">
+    <value>Ein Mikrofon Schritt für Schritt einrichten: Position, Pegel, eine Aufnahme roh und bearbeitet anhören, EQ und Plugins. Öffnet sich auf XLR 1 oder dem ersten Mikrofon im Mixer.</value>
+  </data>
+  <data name="MicSetupMicrophone" xml:space="preserve">
+    <value>Mikrofon</value>
+  </data>
+  <data name="MicSetupMicrophoneName" xml:space="preserve">
+    <value>Einzurichtendes Mikrofon</value>
+  </data>
+  <data name="MicSetupMicrophoneTip" xml:space="preserve">
+    <value>Wähle das Mikrofon, das du einrichten willst. Eine laufende Aufnahme oder Mithören am angezeigten Mikrofon endet zuerst.</value>
+  </data>
+  <data name="EqAddBand" xml:space="preserve"><value>Band hinzufügen</value></data>
+  <data name="EqRemoveBandName" xml:space="preserve"><value>EQ-Band {0} entfernen</value></data>
+  <data name="EqDeviceBandLimit" xml:space="preserve"><value>{0} unterstützt bis zu {1} EQ-Bänder. Dieser EQ läuft in Software, bis die Bandzahl wieder auf das Gerät passt.</value></data>
+  <data name="EqGlobalGain" xml:space="preserve"><value>EQ-Verstärkung (dB)</value></data>
+  <data name="EqGlobalGainTip" xml:space="preserve"><value>Regelt den Pegel hinter allen Bändern. EQ-Profile speichern diese Verstärkung zusammen mit den Bändern.</value></data>
+  <data name="EqDeviceGlobalGainLimit" xml:space="preserve"><value>Eine EQ-Verstärkung ungleich 0 dB erfordert Softwareverarbeitung. Bei 0 dB kann das Gerät den EQ wieder übernehmen.</value></data>
+  <data name="EqDeviceGainLimit" xml:space="preserve"><value>{0} nimmt Bandverstärkungen von -{1} bis +{1} dB an. Dieser EQ läuft in Software, bis die Verstärkung jedes Bandes wieder in diesen Bereich passt.</value></data>
+  <data name="EqRemoveBand" xml:space="preserve"><value>Entfernen</value></data>
+  <data name="NoiseRemoval" xml:space="preserve">
+    <value>Rauschentfernung</value>
+  </data>
+  <data name="NoiseRemovalSwitch" xml:space="preserve">
+    <value>An</value>
+  </data>
+  <data name="NoiseRemovalSwitchTip" xml:space="preserve">
+    <value>Schaltet die Rauschentfernung an oder aus. Ausgeschaltet behalten Engine und Stärke ihre Werte für das nächste Mal.</value>
+  </data>
+  <data name="NoiseRemovalSwitchName" xml:space="preserve">
+    <value>Rauschentfernung für {0}</value>
+  </data>
+  <data name="NoiseRemovalHint" xml:space="preserve">
+    <value>Läuft zuerst, vor dem EQ und den Plugins, sodass alles danach die bereinigte Stimme hört. An- und Ausschalten oder ein Wechsel der Engine senkt das Mikrofon für etwa 10 ms ab.</value>
+  </data>
+  <data name="NoiseRemovalEngine" xml:space="preserve">
+    <value>Engine</value>
+  </data>
+  <data name="NoiseRemovalRnNoise" xml:space="preserve">
+    <value>RNNoise</value>
+  </data>
+  <data name="NoiseRemovalRnNoiseTip" xml:space="preserve">
+    <value>Schont den Prozessor und wirkt am besten bei gleichmäßigem Rauschen wie Zischen, Brummen und Lüftern. Fügt 30 ms Verzögerung hinzu.</value>
+  </data>
+  <data name="NoiseRemovalDeepFilterNet" xml:space="preserve">
+    <value>DeepFilterNet</value>
+  </data>
+  <data name="NoiseRemovalDeepFilterNetTip" xml:space="preserve">
+    <value>Sauberer bei Tastaturen, wechselnden Geräuschen und etwas Raumhall. Braucht mehr Prozessorleistung und fügt etwa 50 bis 85 ms Verzögerung hinzu, mehr bei größeren PipeWire-Puffern.</value>
+  </data>
+  <data name="NoiseRemovalStrength" xml:space="preserve">
+    <value>Stärke</value>
+  </data>
+  <data name="NoiseRemovalStrengthName" xml:space="preserve">
+    <value>Stärke der Rauschentfernung</value>
+  </data>
+  <data name="NoiseRemovalStrengthTip" xml:space="preserve">
+    <value>Wie weit das Rauschen höchstens abgesenkt wird. Verringere sie, wenn deine Stimme dünn oder wässrig klingt.</value>
+  </data>
+  <data name="NoiseRemovalStrengthValue" xml:space="preserve">
+    <value>{0} dB</value>
+  </data>
+  <data name="NoiseRemovalUnlimited" xml:space="preserve">
+    <value>Ohne Grenze</value>
+  </data>
+  <data name="NoiseRemovalStarting" xml:space="preserve">
+    <value>Wird gestartet.</value>
+  </data>
+  <data name="NoiseRemovalLoading" xml:space="preserve">
+    <value>DeepFilterNet lädt sein Modell. Bis es bereit ist, läuft weiter, was vorher lief.</value>
+  </data>
+  <data name="NoiseRemovalRunning" xml:space="preserve">
+    <value>{0} läuft und fügt {1} ms Verzögerung hinzu.</value>
+  </data>
+  <data name="NoiseRemovalNoDeepFilterNet" xml:space="preserve">
+    <value>Diese Installation wurde ohne DeepFilterNet gebaut, daher steht nur RNNoise zur Wahl.</value>
+  </data>
+  <data name="MicSetupNoNoise" xml:space="preserve">
+    <value>Der Daemon meldet für dieses Mikrofon keine Rauschentfernung.</value>
+  </data>
+  <data name="NoiseButton" xml:space="preserve">
+    <value>Entrauschen</value>
+  </data>
+  <data name="NoiseButtonTip" xml:space="preserve">
+    <value>Rauschentfernung für dieses Mikrofon: einschalten, Engine wählen und Stärke einstellen.</value>
+  </data>
+  <data name="NoiseButtonNameOn" xml:space="preserve">
+    <value>Rauschentfernung für {0}, an</value>
+  </data>
+  <data name="NoiseButtonNameOff" xml:space="preserve">
+    <value>Rauschentfernung für {0}, aus</value>
+  </data>
+  <data name="NoiseButtonNameUnavailable" xml:space="preserve">
+    <value>Rauschentfernung für {0}, nicht verfügbar</value>
+  </data>
+  <data name="Soundboard" xml:space="preserve">
+    <value>Soundboard</value>
+  </data>
+  <data name="SoundboardButtonTip" xml:space="preserve">
+    <value>Kurze Clips, die in SFX gespielt werden: Pads, ihre Tastenmodi, Alle stoppen und Clips hinzufügen.</value>
+  </data>
+  <data name="SoundboardSwitch" xml:space="preserve">
+    <value>Soundboard an</value>
+  </data>
+  <data name="SoundboardSwitchTip" xml:space="preserve">
+    <value>Aus stoppt den Player und lässt die Clips in der Bibliothek.</value>
+  </data>
+  <data name="SoundboardMasterHint" xml:space="preserve">
+    <value>Die Lautstärke von {0} ist der Master des Soundboards. Die Clips laufen über {0}, also entscheiden seine Stummschaltungen und Sends in jeden Mix, wo sie zu hören sind.</value>
+  </data>
+  <data name="SoundboardStopAll" xml:space="preserve">
+    <value>Alle stoppen</value>
+  </data>
+  <data name="SoundboardStopAllTip" xml:space="preserve">
+    <value>Jeden laufenden Clip ausblenden.</value>
+  </data>
+  <data name="SoundboardAddFiles" xml:space="preserve">
+    <value>Clips hinzufügen</value>
+  </data>
+  <data name="SoundboardAddFilesTip" xml:space="preserve">
+    <value>Tondateien ins Soundboard kopieren: WAV, FLAC, Ogg, Opus oder MP3, je bis 30 Sekunden und 64 MiB.</value>
+  </data>
+  <data name="SoundboardAddFolder" xml:space="preserve">
+    <value>Ordner hinzufügen</value>
+  </data>
+  <data name="SoundboardAddFolderTip" xml:space="preserve">
+    <value>Jede Tondatei eines Ordners nacheinander auf eine Seite mit dem Namen des Ordners hinzufügen; Unterordner bleiben außen vor.</value>
+  </data>
+  <data name="SoundboardEmpty" xml:space="preserve">
+    <value>Noch keine Clips. Füge eine WAV-, FLAC-, Ogg-, Opus- oder MP3-Datei mit bis zu 30 Sekunden hinzu.</value>
+  </data>
+  <data name="SoundboardNotReported" xml:space="preserve">
+    <value>Der laufende Daemon hat kein Soundboard. Starte ihn nach dem Update von OpenXLR neu.</value>
+  </data>
+  <data name="SoundboardImporting" xml:space="preserve">
+    <value>Clip {0} von {1} wird hinzugefügt.</value>
+  </data>
+  <data name="SoundboardImported" xml:space="preserve">
+    <value>{0} von {1} Clips hinzugefügt.</value>
+  </data>
+  <data name="SoundboardFolderEmpty" xml:space="preserve">
+    <value>{0} enthält keine Tondatei, die das Soundboard abspielen kann.</value>
+  </data>
+  <data name="SoundboardPickFiles" xml:space="preserve">
+    <value>Clips zum Soundboard hinzufügen</value>
+  </data>
+  <data name="SoundboardPickFolder" xml:space="preserve">
+    <value>Einen Ordner mit Clips hinzufügen</value>
+  </data>
+  <data name="SoundboardFileType" xml:space="preserve">
+    <value>Tondateien</value>
+  </data>
+  <data name="SoundClipModeOverlap" xml:space="preserve">
+    <value>Überlagern</value>
+  </data>
+  <data name="SoundClipModeRestart" xml:space="preserve">
+    <value>Neu starten</value>
+  </data>
+  <data name="SoundClipModeToggle" xml:space="preserve">
+    <value>Umschalten</value>
+  </data>
+  <data name="SoundClipModeHold" xml:space="preserve">
+    <value>Halten</value>
+  </data>
+  <data name="SoundClipModeOverlapHint" xml:space="preserve">
+    <value>Jeder Druck spielt den Clip erneut, über alle, die noch laufen.</value>
+  </data>
+  <data name="SoundClipModeRestartHint" xml:space="preserve">
+    <value>Jeder Druck startet den Clip wieder von vorn.</value>
+  </data>
+  <data name="SoundClipModeToggleHint" xml:space="preserve">
+    <value>Ein Druck spielt den Clip, der nächste stoppt ihn.</value>
+  </data>
+  <data name="SoundClipModeHoldHint" xml:space="preserve">
+    <value>Der Clip spielt, solange das Pad gedrückt ist, und stoppt beim Loslassen.</value>
+  </data>
+  <data name="SoundClipLoading" xml:space="preserve">
+    <value>Wird geladen</value>
+  </data>
+  <data name="SoundClipDetail" xml:space="preserve">
+    <value>{0:0.0} s, {1}</value>
+  </data>
+  <data name="SoundClipDetailLoop" xml:space="preserve">
+    <value>{0:0.0} s, {1}, Schleife</value>
+  </data>
+  <data name="SoundClipAuditioning" xml:space="preserve">
+    <value>Wird im Monitor-Mix vorgehört</value>
+  </data>
+  <data name="SoundPadName" xml:space="preserve">
+    <value>Clip {0}, {1}</value>
+  </data>
+  <data name="SoundPadNamePlaying" xml:space="preserve">
+    <value>Clip {0}, {1}, läuft</value>
+  </data>
+  <data name="SoundPadNameAuditioning" xml:space="preserve">
+    <value>Clip {0}, {1}, wird vorgehört</value>
+  </data>
+  <data name="SoundClipGainTip" xml:space="preserve">
+    <value>Pegel {0}%</value>
+  </data>
+  <data name="SoundClipMenuName" xml:space="preserve">
+    <value>Optionen für {0}</value>
+  </data>
+  <data name="SoundClipMenuTip" xml:space="preserve">
+    <value>Diesen Clip bearbeiten, stoppen, verschieben oder löschen</value>
+  </data>
+  <data name="SoundClipEdit" xml:space="preserve">
+    <value>Bearbeiten</value>
+  </data>
+  <data name="SoundClipStop" xml:space="preserve">
+    <value>Stoppen</value>
+  </data>
+  <data name="SoundClipAudition" xml:space="preserve">
+    <value>Im Monitor-Mix vorhören</value>
+  </data>
+  <data name="SoundClipStopAudition" xml:space="preserve">
+    <value>Vorhören beenden</value>
+  </data>
+  <data name="SoundClipMoveEarlier" xml:space="preserve">
+    <value>Nach vorn</value>
+  </data>
+  <data name="SoundClipMoveLater" xml:space="preserve">
+    <value>Nach hinten</value>
+  </data>
+  <data name="SoundClipDeleted" xml:space="preserve">
+    <value>{0} wurde aus dem Soundboard gelöscht.</value>
+  </data>
+  <data name="SoundClipDeleteTitle" xml:space="preserve">
+    <value>Clip löschen</value>
+  </data>
+  <data name="SoundClipDeleteMessage" xml:space="preserve">
+    <value>{0} aus dem Soundboard löschen? OpenXLR löscht seine eigene Kopie; die Datei, aus der du den Clip hinzugefügt hast, bleibt, wo sie ist.</value>
+  </data>
+  <data name="SoundClipEditTitle" xml:space="preserve">
+    <value>{0} bearbeiten</value>
+  </data>
+  <data name="SoundClipName" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="SoundClipNameHint" xml:space="preserve">
+    <value>Der Name eines Clips hat 1 bis 60 Zeichen.</value>
+  </data>
+  <data name="SoundClipGain" xml:space="preserve">
+    <value>Pegel</value>
+  </data>
+  <data name="SoundClipGainHint" xml:space="preserve">
+    <value>Der eigene Pegel des Clips, vor dem SFX-Fader. Eine Änderung erreicht einen laufenden Clip sofort.</value>
+  </data>
+  <data name="SoundClipMode" xml:space="preserve">
+    <value>Tastendruck</value>
+  </data>
+  <data name="SoundClipLoop" xml:space="preserve">
+    <value>Am Ende von vorn beginnen, bis er gestoppt wird</value>
+  </data>
+  <data name="SoundClipColourPlaceholder" xml:space="preserve">
+    <value>#RRGGBB oder leer für keine</value>
+  </data>
+  <data name="SoundboardMixerOff" xml:space="preserve">
+    <value>Der Software-Mixer läuft nicht, daher kann das Soundboard nichts spielen. Seine Pads kehren mit dem Mixer zurück.</value>
+  </data>
+  <data name="SoundboardCancelImport" xml:space="preserve">
+    <value>Abbrechen</value>
+  </data>
+  <data name="SoundboardCancelImportTip" xml:space="preserve">
+    <value>Das Hinzufügen nach der Datei, die gerade hinzugefügt wird, beenden.</value>
+  </data>
+  <data name="SoundboardImportStopped" xml:space="preserve">
+    <value>{0} Dateien wurden nicht hinzugefügt: Das Hinzufügen wurde abgebrochen.</value>
+  </data>
+  <data name="SoundboardImportFull" xml:space="preserve">
+    <value>{0} Dateien wurden ausgelassen: Das Soundboard fasst höchstens {1} Clips.</value>
+  </data>
+  <data name="SoundboardFileUnreadable" xml:space="preserve">
+    <value>{0} konnte nicht gelesen werden: Der Desktop hat keinen Pfad auf diesem Computer dafür geliefert.</value>
+  </data>
+  <data name="KeyPlayClip" xml:space="preserve">
+    <value>Clip {0} abspielen</value>
+  </data>
+  <data name="KeyStopClips" xml:space="preserve">
+    <value>Alle Clips stoppen</value>
+  </data>
+  <data name="AddStopClipsKey" xml:space="preserve">
+    <value>Eine Taste hinzufügen, die alle Clips stoppt</value>
+  </data>
+  <data name="SoundboardKeysNote" xml:space="preserve">
+    <value>Jeder angehakte Soundboard-Clip bekommt eine eigene Taste mit seinem Namen. Ein Clip im Modus Halten spielt, solange seine Taste gedrückt ist, wenn der Desktop das Loslassen der Taste meldet, wie Plasma, GNOME und Hyprland es tun; sonst spielt er wie Überlagern. Unter Plasma beendet das Loslassen irgendeiner Taste oder ein anderes Tastenkürzel das Halten, und ein Fenster, das die Tastatur belegt, etwa eine virtuelle Maschine oder ein Remote-Desktop, kann das Loslassen abfangen.</value>
+  </data>
+  <data name="ClipKeyUnavailable" xml:space="preserve">
+    <value>Clip {0} abspielen (der Daemon meldet ihn gerade nicht)</value>
+  </data>
+  <data name="DesktopKeyClipNoRelease" xml:space="preserve">
+    <value>{0} wurde wie Überlagern abgespielt: Dieser Desktop meldet das Loslassen einer Taste nicht, daher kann ein Clip im Modus Halten nicht mit seiner Taste enden.</value>
+  </data>
+  <data name="DesktopKeysBindUnanswered" xml:space="preserve">
+    <value>der Desktop hat auf die neue Tastenliste nicht geantwortet. Die bisher gebundenen Tasten funktionieren weiter.</value>
+  </data>
+  <data name="SoundboardMainPage" xml:space="preserve">
+    <value>Hauptseite</value>
+  </data>
+  <data name="SoundboardPages" xml:space="preserve">
+    <value>Seiten</value>
+  </data>
+  <data name="SoundboardPageMenu" xml:space="preserve">
+    <value>Seitenmenü</value>
+  </data>
+  <data name="SoundboardPageMenuTip" xml:space="preserve">
+    <value>Die angezeigte Seite umbenennen oder ihre Clips auf die Hauptseite verschieben.</value>
+  </data>
+  <data name="SoundboardRenamePage" xml:space="preserve">
+    <value>Seite umbenennen</value>
+  </data>
+  <data name="SoundboardRenamePageTitle" xml:space="preserve">
+    <value>{0} umbenennen</value>
+  </data>
+  <data name="SoundboardRenamePageHint" xml:space="preserve">
+    <value>Bis zu 40 Zeichen. Der Name einer anderen Seite legt die Clips auf dieser Seite zusammen.</value>
+  </data>
+  <data name="SoundboardRemovePage" xml:space="preserve">
+    <value>Ihre Clips nach {0} verschieben</value>
+  </data>
+  <data name="SoundboardExportLibrary" xml:space="preserve">
+    <value>Bibliothek exportieren</value>
+  </data>
+  <data name="SoundboardExportLibraryTip" xml:space="preserve">
+    <value>Alle Clips mit ihren Einstellungen in einer ZIP-Datei sichern, zum Aufbewahren oder zum Importieren auf einem anderen Rechner mit denselben IDs.</value>
+  </data>
+  <data name="SoundboardImportLibrary" xml:space="preserve">
+    <value>Bibliothek importieren</value>
+  </data>
+  <data name="SoundboardImportLibraryTip" xml:space="preserve">
+    <value>Die Clips aus einer Bibliotheks-ZIP-Datei hinzufügen oder die Clips hier durch sie ersetzen. Jede Datei wird geprüft wie bei Clips hinzufügen.</value>
+  </data>
+  <data name="SoundboardRestoreStarter" xml:space="preserve">
+    <value>Startersounds wiederherstellen</value>
+  </data>
+  <data name="SoundboardRestoreStarterTip" xml:space="preserve">
+    <value>Die Startersounds, die nicht mehr auf dem Soundboard sind, auf ihrer Seite Starter wieder hinzufügen. Die Clips hier bleiben erhalten, und ein umbenannter oder verschobener Startersound zählt als vorhanden.</value>
+  </data>
+  <data name="SoundboardPickExport" xml:space="preserve">
+    <value>Soundboard-Bibliothek exportieren</value>
+  </data>
+  <data name="SoundboardPickImport" xml:space="preserve">
+    <value>Soundboard-Bibliothek importieren</value>
+  </data>
+  <data name="SoundboardArchiveType" xml:space="preserve">
+    <value>Soundboard-Bibliothek</value>
+  </data>
+  <data name="SoundboardExporting" xml:space="preserve">
+    <value>Die Bibliothek wird exportiert.</value>
+  </data>
+  <data name="SoundboardImportingLibrary" xml:space="preserve">
+    <value>Die Bibliothek wird importiert. Jeder Clip wird beim Eintreffen geprüft.</value>
+  </data>
+  <data name="SoundboardRestoringStarter" xml:space="preserve">
+    <value>Die fehlenden Startersounds werden wieder hinzugefügt. Jeder Clip wird beim Eintreffen geprüft.</value>
+  </data>
+  <data name="SoundboardTransferNoAnswer" xml:space="preserve">
+    <value>Keine Antwort vom Daemon. Prüfen Sie das Soundboard, bevor Sie es erneut versuchen.</value>
+  </data>
+  <data name="SoundboardImportAdd" xml:space="preserve">
+    <value>Hinzufügen</value>
+  </data>
+  <data name="SoundboardImportReplace" xml:space="preserve">
+    <value>Ersetzen</value>
+  </data>
+  <data name="SoundboardImportModeMessage" xml:space="preserve">
+    <value>Die Clips aus {0} zu den {1} Clips hier hinzufügen oder diese ersetzen? Ersetzen löscht die Clips hier und behält die IDs aus der Datei, sodass Tasten mit diesen IDs die importierten Clips abspielen. Es wird nur ersetzt, wenn sich jeder Clip der Datei hier importieren lässt.</value>
+  </data>
+  <data name="SoundboardDropHint" xml:space="preserve">
+    <value>Tondateien hier ablegen, um sie zu {0} hinzuzufügen. Die Tondateien eines Ordners kommen auf eine Seite mit dem Namen des Ordners.</value>
+  </data>
+  <data name="SoundClipPage" xml:space="preserve">
+    <value>Seite</value>
+  </data>
+  <data name="SoundClipPageHint" xml:space="preserve">
+    <value>Leer legt den Clip auf {0}. Ein Name, den noch keine Seite hat, legt eine neue Seite an. Ein auf eine Seite verschobener Clip kommt an deren Ende.</value>
+  </data>
+  <data name="SoundClipPageInvalid" xml:space="preserve">
+    <value>Ein Seitenname hat höchstens 40 Zeichen, keine Steuerzeichen und ist kein einzelner Bindestrich.</value>
+  </data>
+  <data name="SoundboardExportNeedsZip" xml:space="preserve">
+    <value>Wählen Sie einen Dateinamen, der auf .zip endet: Die Bibliothek wird als ZIP-Datei gespeichert.</value>
+  </data>
+  <data name="VoiceChanger" xml:space="preserve">
+    <value>Stimmverzerrer</value>
+  </data>
+  <data name="VoiceChangerButtonTip" xml:space="preserve">
+    <value>Gib einem Mikrofon eine andere Stimme: Roboter, Funk, Monster oder eigene Tonhöhe und Formanten.</value>
+  </data>
+  <data name="VoiceChangerMicrophone" xml:space="preserve">
+    <value>Mikrofon</value>
+  </data>
+  <data name="VoiceChangerMicrophoneTip" xml:space="preserve">
+    <value>Das Mikrofon, auf das die Stimmen wirken. Jedes Mikrofon behält seine eigene Stimme.</value>
+  </data>
+  <data name="VoiceChangerMonitorNote" xml:space="preserve">
+    <value>Interfaces mit direktem Monitoring, etwa das Wave XLR Pro und die MK.2-Geräte, geben deine eigene Stimme an ihre Kopfhörerbuchsen. Die veränderte Stimme hörst du über einen Monitormix.</value>
+  </data>
+  <data name="VoiceTileSelected" xml:space="preserve">
+    <value>{0}, an</value>
+  </data>
+  <data name="VoiceShiftValue" xml:space="preserve">
+    <value>{0} Halbtöne</value>
+  </data>
+  <data name="VoiceStarting" xml:space="preserve">
+    <value>Die Stimme startet.</value>
+  </data>
+  <data name="VoiceRunning" xml:space="preserve">
+    <value>Die Stimme fügt {0} ms Verzögerung hinzu.</value>
+  </data>
+  <data name="VoicePitch" xml:space="preserve">
+    <value>Tonhöhe</value>
+  </data>
+  <data name="VoicePitchTip" xml:space="preserve">
+    <value>Wie weit die eigene Stimme die Tonhöhe verschiebt, in Halbtönen.</value>
+  </data>
+  <data name="VoiceFormant" xml:space="preserve">
+    <value>Formant</value>
+  </data>
+  <data name="VoiceFormantTip" xml:space="preserve">
+    <value>Wie weit die eigene Stimme die Formanten verschiebt, die bestimmen, wie groß die Stimme klingt, in Halbtönen.</value>
+  </data>
+  <data name="VoiceOff" xml:space="preserve">
+    <value>Aus</value>
+  </data>
+  <data name="VoiceOffHint" xml:space="preserve">
+    <value>Deine eigene Stimme</value>
+  </data>
+  <data name="VoiceCustom" xml:space="preserve">
+    <value>Eigene</value>
+  </data>
+  <data name="VoiceCustomHint" xml:space="preserve">
+    <value>Deine Tonhöhe und Formanten</value>
+  </data>
+  <data name="VoiceDeep" xml:space="preserve">
+    <value>Tief</value>
+  </data>
+  <data name="VoiceDeepHint" xml:space="preserve">
+    <value>Tiefer und dunkler</value>
+  </data>
+  <data name="VoiceHigh" xml:space="preserve">
+    <value>Hoch</value>
+  </data>
+  <data name="VoiceHighHint" xml:space="preserve">
+    <value>Höher und heller</value>
+  </data>
+  <data name="VoiceRobot" xml:space="preserve">
+    <value>Roboter</value>
+  </data>
+  <data name="VoiceRobotHint" xml:space="preserve">
+    <value>Metallisch und klingend</value>
+  </data>
+  <data name="VoiceRadio" xml:space="preserve">
+    <value>Funk</value>
+  </data>
+  <data name="VoiceRadioHint" xml:space="preserve">
+    <value>Schmal und etwas rau</value>
+  </data>
+  <data name="VoiceAlien" xml:space="preserve">
+    <value>Alien</value>
+  </data>
+  <data name="VoiceAlienHint" xml:space="preserve">
+    <value>Hoch, klingend und wabernd</value>
+  </data>
+  <data name="VoiceDracula" xml:space="preserve">
+    <value>Dracula</value>
+  </data>
+  <data name="VoiceDraculaHint" xml:space="preserve">
+    <value>Tief, in einer Schlosshalle</value>
+  </data>
+  <data name="VoiceFrankenstein" xml:space="preserve">
+    <value>Frankenstein</value>
+  </data>
+  <data name="VoiceFrankensteinHint" xml:space="preserve">
+    <value>Sehr tief, mit Knurren</value>
+  </data>
+  <data name="VoiceMummy" xml:space="preserve">
+    <value>Mumie</value>
+  </data>
+  <data name="VoiceMummyHint" xml:space="preserve">
+    <value>Heiser, in einer langen Gruft</value>
+  </data>
+  <data name="VoiceWerewolf" xml:space="preserve">
+    <value>Werwolf</value>
+  </data>
+  <data name="VoiceWerewolfHint" xml:space="preserve">
+    <value>Tief und rau</value>
+  </data>
+  <data name="VoiceWitch" xml:space="preserve">
+    <value>Hexe</value>
+  </data>
+  <data name="VoiceWitchHint" xml:space="preserve">
+    <value>Hoch, mit Zittern</value>
+  </data>
+  <data name="Dynamics" xml:space="preserve">
+    <value>Dynamik</value>
+  </data>
+  <data name="DynamicsButtonTip" xml:space="preserve">
+    <value>Expander und Kompressor dieses Mikrofons, die auf diesem Computer laufen</value>
+  </data>
+  <data name="DynamicsButtonNameOn" xml:space="preserve">
+    <value>Dynamik von {0}, an</value>
+  </data>
+  <data name="DynamicsButtonNameOff" xml:space="preserve">
+    <value>Dynamik von {0}, aus</value>
+  </data>
+  <data name="DynamicsButtonNameUnavailable" xml:space="preserve">
+    <value>Dynamik von {0}, kann nicht laufen</value>
+  </data>
+  <data name="DynamicsHeading" xml:space="preserve">
+    <value>Dynamik auf diesem Computer</value>
+  </data>
+  <data name="DynamicsHint" xml:space="preserve">
+    <value>Der Expander senkt das Mikrofon zwischen den Wörtern ab, der Kompressor gleicht laute und leise Sprache an. Beide laufen hier in Software und sind nicht die Kompressor- und Expander-Schalter des Geräts.</value>
+  </data>
+  <data name="DynamicsSwitch" xml:space="preserve">
+    <value>An</value>
+  </data>
+  <data name="DynamicsSwitchTip" xml:space="preserve">
+    <value>Ein- oder ausschalten. Es läuft auf diesem Computer, in der Verarbeitung des Mikrofons.</value>
+  </data>
+  <data name="DynamicsSwitchName" xml:space="preserve">
+    <value>Schalter {0}, {1}</value>
+  </data>
+  <data name="DynamicsOpen" xml:space="preserve">
+    <value>Öffnen</value>
+  </data>
+  <data name="DynamicsOpenTip" xml:space="preserve">
+    <value>Das Fenster öffnen, mit Pegeln, Schwelle und den übrigen Einstellungen</value>
+  </data>
+  <data name="DynamicsOpenName" xml:space="preserve">
+    <value>Fenster {0} für {1} öffnen</value>
+  </data>
+  <data name="CompressorWindowTitle" xml:space="preserve">
+    <value>Kompressor von {0}</value>
+  </data>
+  <data name="ExpanderWindowTitle" xml:space="preserve">
+    <value>Expander von {0}</value>
+  </data>
+  <data name="DynamicsSubtitle" xml:space="preserve">
+    <value>{0}, läuft auf diesem Computer</value>
+  </data>
+  <data name="DynamicsSettings" xml:space="preserve">
+    <value>Einstellungen</value>
+  </data>
+  <data name="DynamicsSettingsTip" xml:space="preserve">
+    <value>Verhältnis, Attack, Release und die übrigen Einstellungen zeigen oder verbergen</value>
+  </data>
+  <data name="DynamicsInput" xml:space="preserve">
+    <value>Eingang</value>
+  </data>
+  <data name="DynamicsThreshold" xml:space="preserve">
+    <value>Schwelle</value>
+  </data>
+  <data name="DynamicsReduction" xml:space="preserve">
+    <value>Pegelreduktion</value>
+  </data>
+  <data name="DynamicsMakeup" xml:space="preserve">
+    <value>Aufholverstärkung</value>
+  </data>
+  <data name="DynamicsOutput" xml:space="preserve">
+    <value>Ausgang</value>
+  </data>
+  <data name="DynamicsDecibels" xml:space="preserve">
+    <value>{0} dB</value>
+  </data>
+  <data name="DynamicsMilliseconds" xml:space="preserve">
+    <value>{0} ms</value>
+  </data>
+  <data name="DynamicsRatioValue" xml:space="preserve">
+    <value>{0}:1</value>
+  </data>
+  <data name="DynamicsSilent" xml:space="preserve">
+    <value>-∞ dB</value>
+  </data>
+  <data name="DynamicsInputName" xml:space="preserve">
+    <value>Eingangspegel {0}</value>
+  </data>
+  <data name="DynamicsReductionName" xml:space="preserve">
+    <value>Pegelreduktion {0}</value>
+  </data>
+  <data name="DynamicsOutputName" xml:space="preserve">
+    <value>Ausgangspegel {0}</value>
+  </data>
+  <data name="DynamicsNoHost" xml:space="preserve">
+    <value>Kompressor und Expander brauchen den nativen Plugin-Host von OpenXLR, den diese Installation nicht enthält.</value>
+  </data>
+  <data name="DynamicsNoLevels" xml:space="preserve">
+    <value>Warte auf den Pegel des Mikrofons.</value>
+  </data>
+  <data name="CompressorNote" xml:space="preserve">
+    <value>Dieser Kompressor läuft auf diesem Computer, nach dem EQ. Wo das Gerät selbst einen rechnen kann, hält OpenXLR den Kompressor des Geräts solange aus, damit die Stimme nur einmal komprimiert wird.</value>
+  </data>
+  <data name="ExpanderNote" xml:space="preserve">
+    <value>Dieser Expander läuft auf diesem Computer, nach der Rauschentfernung. Wo das Gerät selbst einen rechnen kann, hält OpenXLR den Expander des Geräts solange aus, damit leise Stellen nur einmal abgesenkt werden.</value>
+  </data>
+  <data name="CompressorNoteDevice" xml:space="preserve">
+    <value>{0} rechnet diesen Kompressor auf seinem eigenen Prozessor, vor USB, also hört ihn jeder Kanal, der den Ton des Geräts nimmt. Die Regler bleiben in den Grenzen des Geräts, und das Gerät hat kein Knie.</value>
+  </data>
+  <data name="ExpanderNoteDevice" xml:space="preserve">
+    <value>{0} rechnet diesen Expander auf seinem eigenen Prozessor, vor USB, also hört ihn jeder Kanal, der den Ton des Geräts nimmt. Die Regler bleiben in den Grenzen des Geräts, und das Gerät hat kein Halten.</value>
+  </data>
+  <data name="DynamicsSubtitleDevice" xml:space="preserve">
+    <value>{0}, läuft auf {1}</value>
+  </data>
+  <data name="DynamicsHeadingDevice" xml:space="preserve">
+    <value>Dynamik auf {0}</value>
+  </data>
+  <data name="DynamicsHintDevice" xml:space="preserve">
+    <value>Der Expander senkt das Mikrofon zwischen den Wörtern ab, und der Kompressor gleicht laute und leise Sprache an. Beide laufen auf dem eigenen Prozessor von {0}.</value>
+  </data>
+  <data name="DynamicsProcessingLabel" xml:space="preserve">
+    <value>Wo es läuft</value>
+  </data>
+  <data name="DynamicsProcessingDeviceTip" xml:space="preserve">
+    <value>Kompressor und Expander auf dem eigenen Prozessor von {0} rechnen, vor USB. Jeder Kanal, der den Ton dieses Geräts nimmt, hört sie, und das Gerät behält sie, wenn OpenXLR beendet wird. Das Gerät hat kein Knie und kein Halten, und engere Grenzen.</value>
+  </data>
+  <data name="DynamicsProcessingSoftwareTip" xml:space="preserve">
+    <value>Kompressor und Expander auf diesem Computer rechnen, in der Verarbeitung des Mikrofons. Die des Geräts werden ausgeschaltet und behalten ihre Einstellungen.</value>
+  </data>
+  <data name="DynamicsUnitLevels" xml:space="preserve">
+    <value>{0} meldet weder Eingangspegel noch Pegelreduktion, also zeigt Ausgang das Mikrofon, wie es das Gerät verlässt, nach seinem Expander und Kompressor.</value>
+  </data>
+  <data name="DynamicsDeviceFirmwareOld" xml:space="preserve">
+    <value>Läuft in Software: {0} hat Firmware {1}, und das Gerät rechnet Kompressor und Expander ab Firmware {2} selbst. Elgatos Updater ist in Wave Link unter Windows oder macOS.</value>
+  </data>
+  <data name="DynamicsDeviceFirmwareUnknown" xml:space="preserve">
+    <value>Läuft in Software: die Firmware-Version von {0} ließ sich nicht lesen, und das Gerät rechnet Kompressor und Expander erst ab Firmware {1} selbst.</value>
+  </data>
+  <data name="DynamicsDeviceUnsupported" xml:space="preserve">
+    <value>Läuft in Software: {0} hält Kompressor- oder Expander-Einstellungen, die OpenXLR nicht kennt. Sammle Diagnosedaten für einen Gerätebericht.</value>
+  </data>
+  <data name="DynamicsDeviceFailed" xml:space="preserve">
+    <value>Läuft in Software: {0} hat die geschriebenen Einstellungen nicht behalten. Schalte Kompressor oder Expander aus und wieder an, um das Gerät erneut zu versuchen.</value>
+  </data>
+  <data name="CompressorThresholdTip" xml:space="preserve">
+    <value>Der Pegel, über dem die Stimme abgesenkt wird. Ziehe die Linie oder ihren Griff, oder nutze die Pfeiltasten.</value>
+  </data>
+  <data name="ExpanderThresholdTip" xml:space="preserve">
+    <value>Der Pegel, unter dem das Mikrofon abgesenkt wird. Ziehe die Linie oder ihren Griff, oder nutze die Pfeiltasten.</value>
+  </data>
+  <data name="DynamicsMakeupTip" xml:space="preserve">
+    <value>Verstärkung nach dem Kompressor, die die ausgeglichene Stimme wieder anhebt</value>
+  </data>
+  <data name="DynamicsRatio" xml:space="preserve">
+    <value>Verhältnis</value>
+  </data>
+  <data name="CompressorRatioTip" xml:space="preserve">
+    <value>Wie stark er komprimiert: bei 3:1 werden 3 dB über der Schwelle zu 1 dB</value>
+  </data>
+  <data name="ExpanderRatioTip" xml:space="preserve">
+    <value>Wie stark er absenkt: bei 3:1 wird 1 dB unter der Schwelle zu 3 dB darunter</value>
+  </data>
+  <data name="DynamicsAttack" xml:space="preserve">
+    <value>Attack</value>
+  </data>
+  <data name="CompressorAttackTip" xml:space="preserve">
+    <value>Wie schnell er eine lautere Stimme absenkt</value>
+  </data>
+  <data name="ExpanderAttackTip" xml:space="preserve">
+    <value>Wie schnell er öffnet, wenn die Stimme zurückkommt</value>
+  </data>
+  <data name="DynamicsRelease" xml:space="preserve">
+    <value>Release</value>
+  </data>
+  <data name="CompressorReleaseTip" xml:space="preserve">
+    <value>Wie schnell er loslässt, sobald die Stimme leiser ist</value>
+  </data>
+  <data name="ExpanderReleaseTip" xml:space="preserve">
+    <value>Wie schnell er schließt, wenn die Haltezeit vorbei ist</value>
+  </data>
+  <data name="DynamicsKnee" xml:space="preserve">
+    <value>Knie</value>
+  </data>
+  <data name="DynamicsKneeTip" xml:space="preserve">
+    <value>Wie sanft er um die Schwelle einsetzt; 0 dB setzt sofort ein</value>
+  </data>
+  <data name="DynamicsRange" xml:space="preserve">
+    <value>Bereich</value>
+  </data>
+  <data name="DynamicsRangeTip" xml:space="preserve">
+    <value>Wie weit er das Mikrofon höchstens absenkt</value>
+  </data>
+  <data name="DynamicsHold" xml:space="preserve">
+    <value>Halten</value>
+  </data>
+  <data name="DynamicsHoldTip" xml:space="preserve">
+    <value>Wie lange er nach dem Ende der Stimme wartet, bevor er schließt</value>
+  </data>
+  <data name="DynamicsNoReading" xml:space="preserve">
+    <value>-</value>
+  </data>
+  <data name="DynamicsRawInput" xml:space="preserve">
+    <value>Die Verarbeitung des Mikrofons auf diesem Computer läuft nicht, darum zeigt Eingang das rohe Mikrofon, vor der Rauschentfernung und allem anderen. Pegelreduktion und Ausgang erscheinen, sobald sie läuft.</value>
+  </data>
+  <data name="ExpanderInputPoint" xml:space="preserve">
+    <value>Eingang ist das Mikrofon nach der Rauschentfernung, wo der Expander es hört.</value>
+  </data>
+  <data name="CompressorInputPoint" xml:space="preserve">
+    <value>Eingang ist das Mikrofon nach Rauschentfernung, Expander und EQ, wo der Kompressor es hört.</value>
+  </data>
+  <data name="HardwareMixingLabel" xml:space="preserve">
+    <value>Mixe an den Ausgängen des Pro</value>
+  </data>
+  <data name="HardwareMixingUnit" xml:space="preserve">
+    <value>Dieses Gerät</value>
+  </data>
+  <data name="HardwareMixingComputer" xml:space="preserve">
+    <value>Dieser Computer</value>
+  </data>
+  <data name="HardwareMixingUnitTip" xml:space="preserve">
+    <value>Das Wave XLR Pro baut die Mixe, die seine Kopfhörerbuchsen und Line Out spielen, und seine eigenen Eingänge erreichen sie ohne Verzögerung. Experimentell.</value>
+  </data>
+  <data name="HardwareMixingComputerTip" xml:space="preserve">
+    <value>Dieser Computer baut jeden Mix, und die Buchsen spielen, was er sendet.</value>
+  </data>
+  <data name="HardwareMixingHint" xml:space="preserve">
+    <value>Experimentell. Bei Dieses Gerät geht jeder Kanal einmal zum Wave XLR Pro, und das Gerät mischt ihn für seine Buchsen. Stream, Chat und die anderen Ausgänge bleiben auf diesem Computer.</value>
+  </data>
+  <data name="HardwareMixingWaiting" xml:space="preserve">
+    <value>Das Wave XLR Pro baut die Mixe, sobald es bereit ist.</value>
+  </data>
+  <data name="HardwareMixingBadge" xml:space="preserve">
+    <value>Im Gerät</value>
+  </data>
+  <data name="HardwareMixingBadgeTip" xml:space="preserve">
+    <value>Das Wave XLR Pro baut die Mixe, die seine Buchsen spielen. Dieser Computer, unter Audio in den Optionen, schaltet zurück.</value>
+  </data>
+  <data name="HardwareMixingConfirmTitle" xml:space="preserve">
+    <value>Im Wave XLR Pro mischen</value>
+  </data>
+  <data name="HardwareMixingConfirmIntro" xml:space="preserve">
+    <value>Das Wave XLR Pro baut dann die Mixe, die seine Kopfhörerbuchsen und Line Out spielen. Jeder Kanal geht auf einem eigenen USB-Paar zum Gerät, und dessen eigene Eingänge erreichen diese Mixe ohne Verzögerung. Stream, Chat und jeder Mix, den ein anderer Ausgang spielt, bleiben auf diesem Computer. Das ist experimentell.</value>
+  </data>
+  <data name="HardwareMixingConfirmLosses" xml:space="preserve">
+    <value>Was sich mit diesem Layout ändert</value>
+  </data>
+  <data name="HardwareMixingConfirmNoLosses" xml:space="preserve">
+    <value>In diesem Layout fällt nichts weg.</value>
+  </data>
+  <data name="HardwareMixingJackDrop" xml:space="preserve">
+    <value>{0} wird zuerst um {1} dB leiser gestellt, damit nichts lauter wird.</value>
+  </data>
+  <data name="HardwareMixingConfirmLeave" xml:space="preserve">
+    <value>Dieser Computer in den Optionen stellt das Gerät wieder her, wie es war, und die Buchsen auf ihre Pegel.</value>
+  </data>
+  <data name="HardwareMixingConfirmSwitch" xml:space="preserve">
+    <value>Im Gerät mischen</value>
+  </data>
+  <data name="HardwareMixingConfirmWaits" xml:space="preserve">
+    <value>Es beginnt, sobald das erledigt ist: {0}</value>
+  </data>
+  <data name="HardwareMixingChecking" xml:space="preserve">
+    <value>Dieses Layout wird mit dem Dienst geprüft.</value>
+  </data>
+  <data name="HardwareMixingCheckFailed" xml:space="preserve">
+    <value>Der Dienst hat auf die Prüfung nicht geantwortet, daher steht hier nichts. Schließe das Fenster und versuche es erneut.</value>
+  </data>
+  <data name="HardwareMixingJackHp1" xml:space="preserve">
+    <value>Kopfhörer 1</value>
+  </data>
+  <data name="HardwareMixingJackHp2" xml:space="preserve">
+    <value>Kopfhörer 2</value>
+  </data>
+  <data name="HardwareMixingJackLineOut" xml:space="preserve">
+    <value>Line Out</value>
+  </data>
+  <data name="HardwareMixingUnitCard" xml:space="preserve">
+    <value>Wave XLR Pro</value>
+  </data>
+  <data name="FlowUnitMixes" xml:space="preserve">
+    <value>Baut {0}</value>
+  </data>
+  <data name="TextSize" xml:space="preserve">
+    <value>Schriftgröße</value>
+  </data>
+  <data name="TextSizeMuchSmaller" xml:space="preserve">
+    <value>Viel kleiner (80 %)</value>
+  </data>
+  <data name="TextSizeSmaller" xml:space="preserve">
+    <value>Kleiner (90 %)</value>
+  </data>
+  <data name="TextSizeNormal" xml:space="preserve">
+    <value>Normal (100 %)</value>
+  </data>
+  <data name="TextSizeLarger" xml:space="preserve">
+    <value>Größer (110 %)</value>
+  </data>
+  <data name="TextSizeMuchLarger" xml:space="preserve">
+    <value>Viel größer (120 %)</value>
+  </data>
+  <data name="GuideAppearanceBody" xml:space="preserve">
+    <value>Unter Optionen → Darstellung änderst du Skin, Schriftgröße, Bedienelemente und Mixer-Ansicht. Im Touch-Modus lassen sich die Regler leichter greifen. Über Anordnen in der Kopfzeile verschiebst du die Bereiche.
+
+Über die Schaltfläche zum Abdocken in der Mixer-Kopfzeile öffnest du den Mixer in einem eigenen Fenster. Dort kannst du seine Größe an das Fenster anpassen.</value>
+  </data>
+  <data name="GuideAppearanceTitle" xml:space="preserve">
+    <value>Den Mixer an deinen Arbeitsplatz anpassen</value>
+  </data>
+  <data name="GuideBack" xml:space="preserve">
+    <value>Zurück</value>
+  </data>
+  <data name="GuideEffectsBody" xml:space="preserve">
+    <value>Öffne EQ am Mikrofonkanal, um den Klang zu ändern oder ein Preset auszuprobieren. Ändere jeweils nur eine Einstellung. Im Mikrofon-Setup kannst du dieselbe Aufnahme mit und ohne Bearbeitung vergleichen.
+
+Über FX am Kanal oder Mix kannst du Effekte hinzufügen oder auf Bypass stellen. Unter Einstellungen → Plugins findest du die Suchordner von OpenXLR und kannst nach einer Installation neu suchen.</value>
+  </data>
+  <data name="GuideEffectsTitle" xml:space="preserve">
+    <value>Den Mikrofonklang bearbeiten</value>
+  </data>
+  <data name="GuideFinish" xml:space="preserve">
+    <value>Fertig</value>
+  </data>
+  <data name="GuideHelpBody" xml:space="preserve">
+    <value>Falls du nichts hörst, spiele Ton in einer App ab. Prüfe den Kanalpegel, den Regler und die Stummschaltung im Abhörmix. Schau danach, ob der Mix dem richtigen Ausgang zugewiesen ist. Der Signalfluss zeigt den Weg.
+
+Wenn OpenXLR den Audiodienst nicht erreicht, prüfe die Installationsanleitung für dein Paket. Hilfe findest du im Handbuch und im OpenXLR-Discord. Unter Einstellungen → Hilfe kannst du ein Diagnosearchiv erstellen. Prüfe es vor dem Teilen.</value>
+  </data>
+  <data name="GuideHelpTitle" xml:space="preserve">
+    <value>Hilfe finden, wenn etwas fehlt</value>
+  </data>
+  <data name="GuideMicBody" xml:space="preserve">
+    <value>Schließ dein Mikrofon an. Oben im Fenster siehst du das verbundene Elgato-Interface. Falls es nach der Installation von OpenXLR fehlt, trenn es einmal und steck es wieder ein.
+
+Wähle ein anderes Mikrofon, ein Headset oder eine Webcam unter Einstellungen → Audio → Eingangszuordnung als Quelle für XLR 1. Sprich in normaler Lautstärke und prüfe den Pegel am Kanal. Im Mikrofon-Setup kannst du eine kurze Aufnahme machen und den Klang mit und ohne Bearbeitung vergleichen.</value>
+  </data>
+  <data name="GuideMicTitle" xml:space="preserve">
+    <value>Mikrofon anschließen und prüfen</value>
+  </data>
+  <data name="GuideMixerBody" xml:space="preserve">
+    <value>Kanäle tragen Quellen wie Musik oder XLR 1. Ein Mix kombiniert diese Kanäle für ein Ziel. Such im Submixer einen Kanal und bewege seinen Regler unter Monitor A. So änderst du, was du an den Ausgängen dieses Mixes hörst. Derselbe Kanal kann in Chat einen anderen Pegel haben.
+
+Unter Layout bearbeiten kannst du einen Mix anlegen oder umbenennen. Der Signalfluss oben im Fenster zeigt den Weg vom Eingang oder der App bis zum Ausgang.</value>
+  </data>
+  <data name="GuideMixerTitle" xml:space="preserve">
+    <value>Den Pegel in jedem Mix einstellen</value>
+  </data>
+  <data name="GuideMonitorBody" xml:space="preserve">
+    <value>Dreh die Lautstärke zuerst herunter. Aktiviere unter Monitor → Geräte den gewünschten Ausgang, etwa die Kopfhörerbuchse am Interface, dein USB-Headset oder deine Lautsprecher. Wähle Monitor A als Mix. Spiele etwas ab und erhöhe die Lautstärke langsam.
+
+Der Bereich Kopfhörer regelt bei unterstützten Interfaces die Lautstärke der Buchse. Soll ein zweiter Ausgang anders klingen, aktiviere ihn ebenfalls und weise ihm Monitor B oder einen eigenen Monitor-Mix zu.</value>
+  </data>
+  <data name="GuideMonitorTitle" xml:space="preserve">
+    <value>Den Mixer im Kopfhörer hören</value>
+  </data>
+  <data name="GuideNext" xml:space="preserve">
+    <value>Weiter</value>
+  </data>
+  <data name="GuideOpenAppearance" xml:space="preserve">
+    <value>Darstellung öffnen</value>
+  </data>
+  <data name="GuideOpenAudio" xml:space="preserve">
+    <value>Audio-Optionen öffnen</value>
+  </data>
+  <data name="GuideOpenDefaults" xml:space="preserve">
+    <value>Standardgeräte öffnen</value>
+  </data>
+  <data name="GuideOpenMixer" xml:space="preserve">
+    <value>Mixer zeigen</value>
+  </data>
+  <data name="GuideOpenMonitor" xml:space="preserve">
+    <value>Abhörbereich zeigen</value>
+  </data>
+  <data name="GuideOpenSupport" xml:space="preserve">
+    <value>Hilfe-Optionen öffnen</value>
+  </data>
+  <data name="GuideSkip" xml:space="preserve">
+    <value>Einführung überspringen</value>
+  </data>
+  <data name="GuideStep" xml:space="preserve">
+    <value>Schritt {0} von {1}</value>
+  </data>
+  <data name="GuideVirtualBody" xml:space="preserve">
+    <value>Wähle in OBS oder einer Aufnahme-App OpenXLR Stream als Audioeingang. In Discord, Zoom oder einer anderen Anruf-App wählst du OpenXLR Chat als Mikrofon. Über die Regler in Stream und Chat stellst du ein, was die jeweilige App empfängt.
+
+Wenn der Anruf über den Kanal Voice Chat läuft, schalte dessen Signal für die Chat-Mischung stumm, damit Gesprächspartner sich nicht selbst hören. Die systemweiten Ein- und Ausgabegeräte kannst du separat in den Optionen wählen.</value>
+  </data>
+  <data name="GuideVirtualTitle" xml:space="preserve">
+    <value>Ton an OBS oder einen Anruf senden</value>
+  </data>
+  <data name="GuideWelcomeBody" xml:space="preserve">
+    <value>Mit OpenXLR legst du fest, was du selbst hörst, was im Anruf ankommt und was in den Stream geht. Fang mit einem Mikrofon, einem Ausgabegerät und einer App an. Du kannst den Mixer bedienen, während die Anleitung geöffnet ist.
+
+Bei einer neuen Einrichtung öffnet sich die Tour einmal. Mit Weiter und Zurück wechselst du den Schritt. Du kannst die Anleitung jederzeit überspringen und später unter Einstellungen → Hilfe erneut öffnen, auch nach einem Update.</value>
+  </data>
+  <data name="GuideWelcomeTitle" xml:space="preserve">
+    <value>Willkommen bei OpenXLR</value>
+  </data>
+  <data name="WelcomeGuide" xml:space="preserve">
+    <value>Einführung</value>
+  </data>
+  <data name="GuideAppsTitle" xml:space="preserve">
+    <value>Einer App einen Kanal zuweisen</value>
+  </data>
+  <data name="GuideAppsBody" xml:space="preserve">
+    <value>Spiele Ton im Browser, einem Spiel oder einer Musik-App ab. Such die App unter Anwendungen und wähle etwa Browser oder Musik als Kanal. OpenXLR merkt sich die Zuordnung. Unter Verwalten findest du die gespeicherten Regeln.
+
+In den Audioeinstellungen deines Desktops kannst du ebenfalls einen OpenXLR-Kanal als App-Ausgabe wählen. Wähle Nicht verwaltet, wenn Linux den Ausgang bestimmen soll.</value>
+  </data>
+  <data name="GuideOpenApps" xml:space="preserve">
+    <value>Anwendungen anzeigen</value>
+  </data>
+  <data name="GuideProfilesTitle" xml:space="preserve">
+    <value>Eine Einrichtung als Profil speichern</value>
+  </data>
+  <data name="GuideProfilesBody" xml:space="preserve">
+    <value>Öffne oben im Fenster Profile und speichere die aktuelle Einrichtung unter einem Namen wie Anrufe oder Streaming. Wähle das Profil später aus, um die gespeicherten Mixer-Einstellungen zu laden. Speichere erneut, wenn du Änderungen behalten willst.
+
+Darstellung und Fensterverhalten änderst du in den Einstellungen unabhängig von deinen Audioprofilen.</value>
+  </data>
+  <data name="GuideStartupTitle" xml:space="preserve">
+    <value>Beim Anmelden starten und den Tray nutzen</value>
+  </data>
+  <data name="GuideStartupBody" xml:space="preserve">
+    <value>Unter Einstellungen → Allgemein → Beim Anmelden wählst du, ob Audio im Hintergrund startet und ob die App geöffnet wird. Im Bereich Fenster legst du fest, ob beim Start der Mixer erscheint und ob Schließen die App in den Tray legt oder beendet.
+
+Aus dem Tray holst du den Mixer über das OpenXLR-Symbol oder dein App-Menü zurück. Das Symbol braucht einen System-Tray. Bei Flatpak findest du die nötigen Hintergrundberechtigungen im Handbuch.</value>
+  </data>
+  <data name="GuideOpenStartup" xml:space="preserve">
+    <value>Startoptionen öffnen</value>
+  </data>
+  <data name="MicSetupPresetPodcast" xml:space="preserve">
+    <value>Podcast</value>
+  </data>
+  <data name="MicSetupPresetPodcastTip" xml:space="preserve">
+    <value>Gleicht den Bass bei naher Mikrofonposition aus und hebt die Sprachverständlichkeit leicht an.</value>
+  </data>
+  <data name="MicSetupPresetHigherVoice" xml:space="preserve">
+    <value>Höhere Stimme</value>
+  </data>
+  <data name="MicSetupPresetHigherVoiceTip" xml:space="preserve">
+    <value>Gibt höheren Stimmen mehr Fülle, mildert hohle Mitten und macht Wörter verständlicher.</value>
+  </data>
+  <data name="MicSetupPresetDeepVoice" xml:space="preserve">
+    <value>Tiefe Stimme</value>
+  </data>
+  <data name="MicSetupPresetDeepVoiceTip" xml:space="preserve">
+    <value>Reduziert Dröhnen bei tiefen Stimmen und macht Konsonanten deutlicher.</value>
+  </data>
+  <data name="MicSetupPresetSoftSibilants" xml:space="preserve">
+    <value>Sanfte S-Laute</value>
+  </data>
+  <data name="MicSetupPresetSoftSibilantsTip" xml:space="preserve">
+    <value>Senkt einen festen Frequenzbereich um scharfe S-Laute ab und mildert helle Höhen.</value>
+  </data>
+  <data name="EqPresetSoftTreble" xml:space="preserve">
+    <value>Sanfte Höhen</value>
+  </data>
+  <data name="EqPresetBassBoost" xml:space="preserve">
+    <value>Mehr Bass</value>
+  </data>
+  <data name="EqPresetFootsteps" xml:space="preserve">
+    <value>Schritte</value>
+  </data>
+  <data name="EqPresetVoicesForward" xml:space="preserve">
+    <value>Stimmen nach vorn</value>
+  </data>
+  <data name="AudioClock" xml:space="preserve">
+    <value>Audiotakt</value>
+  </data>
+  <data name="AudioClockAutomatic" xml:space="preserve">
+    <value>Automatisch</value>
+  </data>
+  <data name="AudioClockAutomaticDriver" xml:space="preserve">
+    <value>Automatisch ({0})</value>
+  </data>
+  <data name="AudioClockInput" xml:space="preserve">
+    <value>{0} (Eingang)</value>
+  </data>
+  <data name="AudioClockOutput" xml:space="preserve">
+    <value>{0} (Ausgang)</value>
+  </data>
+  <data name="AudioClockHint" xml:space="preserve">
+    <value>Das Gerät, nach dessen Takt PipeWire den Graphen von OpenXLR laufen lässt. Jedes andere Gerät im Graphen wird darauf umgerechnet. Automatisch überlässt die Wahl den mitgelieferten Regeln. Eine Wahl ist eine WirePlumber-Regel und gilt, sobald das Audio neu startet, oder bei der nächsten Anmeldung.</value>
+  </data>
+  <data name="AudioClockPending" xml:space="preserve">
+    <value>Gilt, sobald das Audio neu startet.</value>
+  </data>
+  <data name="RestartAudioNow" xml:space="preserve">
+    <value>Audio jetzt neu starten</value>
+  </data>
+  <data name="RestartAudioNowTip" xml:space="preserve">
+    <value>WirePlumber neu starten, damit der Audiotakt gilt</value>
+  </data>
+  <data name="RestartAudioTitle" xml:space="preserve">
+    <value>Audio neu starten</value>
+  </data>
+  <data name="RestartAudioConfirm" xml:space="preserve">
+    <value>WirePlumber startet neu und legt jedes Audiogerät neu an. Alles Audio setzt für einen Moment aus, in jeder Anwendung. OpenXLR verbindet seinen Mixer danach selbst wieder mit den Geräten.</value>
+  </data>
+  <data name="AudioRestarted" xml:space="preserve">
+    <value>WirePlumber wurde neu gestartet.</value>
+  </data>
+  <data name="MakeDeviceTheClock" xml:space="preserve">
+    <value>{0} zum Takt machen</value>
+  </data>
+  <data name="MakeDeviceTheClockTip" xml:space="preserve">
+    <value>Das Interface des Mikrofons zum Audiotakt machen, damit das andere Gerät umgerechnet wird</value>
+  </data>
+  <data name="MakeClockConfirm" xml:space="preserve">
+    <value>OpenXLR schreibt eine WirePlumber-Regel, die {0} zum Audiotakt macht; dann wird das andere Gerät im Graphen umgerechnet. Die Regel gilt, sobald das Audio neu startet. Ein Neustart jetzt lässt alles Audio für einen Moment aussetzen. Später wartet auf die nächste Anmeldung oder auf Audio jetzt neu starten in Optionen, Audio.</value>
+  </data>
+  <data name="MakeClockLater" xml:space="preserve">
+    <value>Später</value>
+  </data>
+  <data name="MicSetupGain" xml:space="preserve"><value>Eingangsverstärkung (dB)</value></data>
+  <data name="MicSetupSuggestElsewhere" xml:space="preserve"><value>Ändere die Verstärkung um etwa {0:+0;-0} dB und miss danach erneut.</value></data>
+  <data name="MicSetupNoGain" xml:space="preserve"><value>OpenXLR kann die Verstärkung dieses Mikrofons nicht einstellen. Stelle sie am Mikrofon oder an seinem Audiointerface ein.</value></data>
+  <data name="MinimizeWindow" xml:space="preserve">
+    <value>Minimieren</value>
+  </data>
+  <data name="MaximizeWindow" xml:space="preserve">
+    <value>Maximieren</value>
+  </data>
+  <data name="RestoreWindow" xml:space="preserve">
+    <value>Wiederherstellen</value>
+  </data>
+  <data name="MicSetupClip" xml:space="preserve">
+    <value>Warnung löschen</value>
+  </data>
+  <data name="MicSetupClipTip" xml:space="preserve">
+    <value>Löscht die Warnung bis zur nächsten Übersteuerung.</value>
+  </data>
+  <data name="MicSetupClipLit" xml:space="preserve">
+    <value>Übersteuerung erkannt</value>
+  </data>
+  <data name="MicSetupClipDark" xml:space="preserve">
+    <value>Keine Übersteuerung erkannt</value>
+  </data>
+  <data name="LockInputGain" xml:space="preserve">
+    <value>Eingangsverstärkung sperren</value>
+  </data>
+  <data name="MicSetupGainLocked" xml:space="preserve">
+    <value>Die Eingangsverstärkung ist gesperrt.</value>
+  </data>
+  <data name="AddMicMuteKey" xml:space="preserve">
+    <value>Eine Taste hinzufügen, die die Mikrofone stumm- und wieder einschaltet</value>
+  </data>
+  <data name="AddPushToTalkKey" xml:space="preserve">
+    <value>Eine Push-to-Talk-Taste hinzufügen: Die Mikrofone sind nur an, solange sie gedrückt ist</value>
+  </data>
+  <data name="PushToTalkNote" xml:space="preserve">
+    <value>Das Einrichten von Push-to-Talk schaltet die unten angehakten Mikrofone stumm, ebenso jeder Start der Oberfläche; die Taste schaltet sie ein, solange sie gedrückt ist, und stumm, wenn sie losgelassen wird. Unter Plasma schaltet das Loslassen irgendeiner Taste oder ein anderes Tastenkürzel sie früher stumm. Endet das Halten mit der Tastenkürzel-Sitzung, der Verbindung zum Daemon oder der Oberfläche, werden sie ebenfalls stummgeschaltet.</value>
+  </data>
+  <data name="PushToTalkUnavailableNote" xml:space="preserve">
+    <value>Push-to-Talk braucht einen Desktop, der das Loslassen von Tasten meldet, wie KDE Plasma, GNOME und Hyprland es tun. Dieser Desktop hat es noch nicht gemeldet: Drücke eine andere OpenXLR-Taste, lass sie los und öffne dieses Fenster erneut.</value>
+  </data>
+  <data name="MicKeysNote" xml:space="preserve">
+    <value>Beide Mikrofontasten gelten für die hier angehakten Mikrofone, für XLR 1, wenn keines angehakt ist. Ein Druck auf die Stummtaste schaltet alle stumm, solange eines an ist, und schaltet alle ein, wenn jedes stumm ist.</value>
+  </data>
+  <data name="MicKeyUnavailable" xml:space="preserve">
+    <value>{0} (der Daemon meldet es gerade nicht)</value>
+  </data>
+  <data name="KeyToggleMicMute" xml:space="preserve">
+    <value>Mikrofon stumm schalten oder einschalten</value>
+  </data>
+  <data name="KeyPushToTalk" xml:space="preserve">
+    <value>Push-to-Talk</value>
+  </data>
+  <data name="MicKeyNoMicrophones" xml:space="preserve">
+    <value>Keines der gewählten Mikrofone kann gerade stummgeschaltet werden: Der Daemon meldet sie nicht, oder ihr Interface ist nicht verbunden.</value>
+  </data>
+  <data name="MicKeyMuted" xml:space="preserve">
+    <value>Mikrofone stumm: {0}.</value>
+  </data>
+  <data name="MicKeyUnmuted" xml:space="preserve">
+    <value>Mikrofone an: {0}.</value>
+  </data>
+  <data name="MicKeyNotReported" xml:space="preserve">
+    <value>Gerade nicht gemeldet: {0}.</value>
+  </data>
+  <data name="MicKeyRefused" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="PushToTalkOpen" xml:space="preserve">
+    <value>Push-to-Talk: {0} an, solange die Taste gedrückt ist.</value>
+  </data>
+  <data name="PushToTalkClosed" xml:space="preserve">
+    <value>Push-to-Talk: {0} stumm.</value>
+  </data>
+  <data name="PushToTalkNoRelease" xml:space="preserve">
+    <value>Push-to-Talk hat die Mikrofone stumm gelassen: Dieser Desktop hat das Loslassen einer Taste noch nicht gemeldet. Lass die Taste los und drücke sie erneut.</value>
+  </data>
+  <data name="PushToTalkCloseFailed" xml:space="preserve">
+    <value>Push-to-Talk konnte ein Mikrofon nicht wieder stummschalten. {0}</value>
+  </data>
+  <data name="PushToTalkDaemonLost" xml:space="preserve">
+    <value>Die Verbindung zum Daemon ist während Push-to-Talk abgebrochen. OpenXLR schaltet die Mikrofone wieder stumm, sobald der Daemon zurück ist.</value>
+  </data>
+  <data name="MicSetupExpanderHint" xml:space="preserve">
+    <value>Senkt das Mikrofon ab, während du nicht sprichst, damit der Raum zwischen deinen Worten verschwindet. Er kommt nach der Rauschentfernung und vor dem EQ.</value>
+  </data>
+  <data name="MicSetupRoomHint" xml:space="preserve">
+    <value>Stelle zuerst die Verstärkung oben und die Rauschentfernung im Schritt Shape ein. Drücke dann Raumrauschen messen und sei fünf Sekunden still, mit dem Raum so wie auf Sendung: Lüfter, Computer und Fenster wie sonst. OpenXLR liest den Pegel, den der Expander hört, und schlägt eine Schwelle knapp darüber vor. Nichts ändert sich, bis du sie übernimmst, und eine spätere Änderung der Verstärkung oder der Rauschentfernung heißt erneut messen.</value>
+  </data>
+  <data name="MicSetupMeasureRoom" xml:space="preserve">
+    <value>Raumrauschen messen</value>
+  </data>
+  <data name="MicSetupApplyRoom" xml:space="preserve">
+    <value>Schwelle übernehmen</value>
+  </data>
+  <data name="MicSetupNoExpander" xml:space="preserve">
+    <value>Der Daemon meldet für dieses Mikrofon keinen Expander.</value>
+  </data>
+  <data name="MicSetupRoomListening" xml:space="preserve">
+    <value>Der Raum wird gemessen. Bleib still, noch {0:0} s.</value>
+  </data>
+  <data name="MicSetupRoomMeasured" xml:space="preserve">
+    <value>Das Raumrauschen erreichte an seinem lauten Ende {0:0} dBFS, dort, wo der Expander hört.</value>
+  </data>
+  <data name="MicSetupRoomMeasuredRaw" xml:space="preserve">
+    <value>Das Raumrauschen erreichte an seinem lauten Ende {0:0} dBFS, vor der Rauschentfernung, der Expander hört es also leiser.</value>
+  </data>
+  <data name="MicSetupRoomMeasuredFloor" xml:space="preserve">
+    <value>Der Raum blieb unter {0:0} dBFS, dem unteren Ende der Anzeige.</value>
+  </data>
+  <data name="MicSetupRoomNotHeard" xml:space="preserve">
+    <value>Es war gar nichts zu hören. Prüfe, ob das Mikrofon angeschlossen und nicht stummgeschaltet ist und ob dieser Kanal es aufnimmt, und miss dann erneut.</value>
+  </data>
+  <data name="MicSetupRoomFloor" xml:space="preserve">
+    <value>Nichts erreichte die Anzeige, die bei -60 dBFS beginnt. Der Raum kann sehr still sein, oder das Mikrofon ist nicht zu hören. Miss zuerst deine Stimme mit Suggest gain im Schritt Level und dann erneut den Raum.</value>
+  </data>
+  <data name="MicSetupRoomTalking" xml:space="preserve">
+    <value>Der Pegel schwankte zu stark für einen stillen Raum: Jemand hat gesprochen oder etwas war laut. Eine Schwelle daraus könnte deine Stimme abschneiden, also bleib still und miss erneut.</value>
+  </data>
+  <data name="MicSetupRoomSet" xml:space="preserve">
+    <value>Vorgeschlagene Schwelle: {0} dB, knapp über dem Raumrauschen.</value>
+  </data>
+  <data name="MicSetupRoomQuiet" xml:space="preserve">
+    <value>Der Raum ist sehr still, der Expander hat also wenig zu entfernen. Vorgeschlagene Schwelle: {0} dB.</value>
+  </data>
+  <data name="MicSetupRoomLoud" xml:space="preserve">
+    <value>Der Raum ist fast so laut wie deine Stimme. {0} dB ist die höchste Schwelle, die deine leiseren Worte noch durchlässt, der Expander kann also nur einen Teil des Rauschens entfernen. Geh näher ans Mikrofon und senke die Verstärkung entsprechend, oder versuche die Rauschentfernung, und miss dann erneut.</value>
+  </data>
+  <data name="MicSetupRoomVoiceTooQuiet" xml:space="preserve">
+    <value>Bei dieser Verstärkung ist deine Stimme zu leise, als dass der Expander sie vom Raum unterscheiden könnte. Erhöhe die Verstärkung im Schritt Level und miss dann erneut.</value>
+  </data>
+  <data name="MicSetupRoomNoVoice" xml:space="preserve">
+    <value>Im Schritt Level wurde keine Stimme gemessen, die Schwelle bleibt also nur unter dem Pegel, den Suggest gain anstrebt. Nutze Suggest gain, um sie an deiner eigenen Stimme zu prüfen.</value>
+  </data>
+  <data name="MicSetupRoomApplied" xml:space="preserve">
+    <value>Expander an, Schwelle {0} dB. Wenn du die Verstärkung oder die Rauschentfernung änderst, miss den Raum erneut.</value>
+  </data>
+  <data name="MicSetupRoomStale" xml:space="preserve">
+    <value>Verstärkung, Rauschentfernung oder Mikrofon haben sich seit der Raummessung geändert. Miss erneut.</value>
+  </data>
+  <data name="MicSetupRoomSession" xml:space="preserve">
+    <value>Eine Mikrofon-Setup-Sitzung läuft. Beende sie zuerst im Schritt Listen: Eine Aufnahme oder deine Stimme in den Monitoren ist nicht der Raum.</value>
+  </data>
+  <data name="MicSetupRoomGated" xml:space="preserve">
+    <value>Der Expander auf {0} ist an, und die Anzeige dieses Mikrofons liest nach ihm. Schalte den Expander aus, miss und übernimm dann die Schwelle.</value>
+  </data>
+  <data name="MicSetupRoomInterrupted" xml:space="preserve">
+    <value>Eine Mikrofon-Setup-Sitzung hat begonnen, die Messung wurde also beendet. Miss erneut, wenn sie vorbei ist.</value>
+  </data>
+  <data name="MicSetupShapeExpanderHint" xml:space="preserve">
+    <value>Raumrauschen messen im Schritt Level setzt die Schwelle knapp über deinen Raum.</value>
+  </data>
+  <data name="AddGlitchKey" xml:space="preserve">
+    <value>Eine Taste hinzufügen, die eine Störung für das Diagnosearchiv markiert</value>
+  </data>
+  <data name="KeyMarkGlitch" xml:space="preserve">
+    <value>Störung für das Diagnosearchiv markieren</value>
+  </data>
+  <data name="GlitchKeyNote" xml:space="preserve">
+    <value>Die Störungstaste markiert den Moment wie Ctrl+G, auch während die Oberfläche im Tray liegt. Sammle danach die Diagnose: timeline.txt im Archiv zeigt, was sich in den 30 Sekunden vor jeder Markierung geändert hat.</value>
+  </data>
+  <data name="TabPlaybackBoostUnavailable" xml:space="preserve">
+    <value>Aktualisiere OpenXLR und die Browser-Erweiterung, um diesen Tab über 100 % zu verstärken.</value>
+  </data>
+  <data name="TabPlaybackBoostHeldByBrowser" xml:space="preserve">
+    <value>Der Browser selbst spielt über 120 %, deshalb endet dieser Tab tiefer: Zusammen erreichen beide höchstens 150 %.</value>
+  </data>
+  <data name="WindowsPluginHostChoice" xml:space="preserve">
+    <value>Host für dieses Windows-Plugin</value>
+  </data>
+  <data name="WindowsHostFollowDefault" xml:space="preserve">
+    <value>Standard-Host</value>
+  </data>
+  <data name="WindowsHostFollowDefaultYabridge" xml:space="preserve">
+    <value>Standard-Host: yabridge</value>
+  </data>
+  <data name="WindowsHostFollowDefaultOpenXlr" xml:space="preserve">
+    <value>Standard-Host: Windows-Plugin-Host von OpenXLR</value>
+  </data>
+  <data name="WindowsHostPinYabridge" xml:space="preserve">
+    <value>Immer yabridge</value>
+  </data>
+  <data name="WindowsHostPinOpenXlr" xml:space="preserve">
+    <value>Immer der Windows-Plugin-Host von OpenXLR</value>
+  </data>
+  <data name="WindowsHostDefaultKept" xml:space="preserve">
+    <value>Der Standard-Host ist der Windows-Plugin-Host von OpenXLR, das Plugin läuft stattdessen über yabridge: {0}.</value>
+  </data>
+  <data name="WindowsPluginsRunOn" xml:space="preserve">
+    <value>Windows-Plugins laufen auf</value>
+  </data>
+  <data name="WindowsHostDefaultYabridge" xml:space="preserve">
+    <value>yabridge</value>
+  </data>
+  <data name="WindowsHostDefaultOpenXlr" xml:space="preserve">
+    <value>Windows-Plugin-Host von OpenXLR</value>
+  </data>
+  <data name="WindowsHostDefaultHint" xml:space="preserve">
+    <value>Jedes Windows-Plugin ohne eigenen Host folgt dieser Einstellung. Im Reglerfenster eines Plugins lässt es sich fest auf einen der beiden Hosts legen. Eine Änderung startet die betroffenen Plugins neu und unterbricht ihren Ton kurz.</value>
+  </data>
+  <data name="WindowsHostDefaultUpdating" xml:space="preserve">
+    <value>Standard-Host wird geändert…</value>
+  </data>
+  <data name="WindowsHostDefaultNotChanged" xml:space="preserve">
+    <value>Der Standard-Host wurde nicht geändert. Der Daemon muss verbunden sein und daemon.json lesen können.</value>
+  </data>
+  <data name="RunOnOpenXlrSWindowsPluginHostTip" xml:space="preserve">
+    <value>Legt fest, welcher Host dieses Windows-Plugin ausführt: der in den Optionen eingestellte Standard-Host, immer yabridge oder immer der in OpenXLR eingebaute Windows-Plugin-Host. Ein Wechsel startet das Plugin mit denselben Reglerwerten neu und unterbricht seinen Ton kurz. Plugin-UI öffnet den eigenen Editor des Plugins auf beiden Hosts.</value>
+  </data>
+  <data name="RunsOnTheWindowsPluginHost" xml:space="preserve">
+    <value>Läuft auf dem Windows-Plugin-Host von OpenXLR.</value>
+  </data>
+  <data name="RunsThroughYabridge" xml:space="preserve">
+    <value>Läuft über yabridge.</value>
+  </data>
+  <data name="WindowsHostKept" xml:space="preserve">
+    <value>Fest auf dem Windows-Plugin-Host von OpenXLR, läuft stattdessen über yabridge: {0}.</value>
+  </data>
+  <data name="WindowsHostRefused" xml:space="preserve">
+    <value>Nicht auf den Windows-Plugin-Host von OpenXLR verschoben: {0}.</value>
   </data>
 </root>

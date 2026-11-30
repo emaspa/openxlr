@@ -55,6 +55,13 @@ public static class SkinCatalog
     /// <summary>Where a user drops a skin folder.</summary>
     public static string UserSkinDir => Path.Combine(DataHome, "openxlr", "skins");
 
+    /// <summary>The directories that hold skin folders: the user's own, then the system ones.</summary>
+    public static IEnumerable<string> Roots()
+    {
+        yield return UserSkinDir;
+        foreach (string dir in DataDirs) yield return Path.Combine(dir, "openxlr", "skins");
+    }
+
     /// <summary>Every skin this machine has, the default first, then the rest by name.</summary>
     public static IReadOnlyList<SkinEntry> Discover()
     {
@@ -90,9 +97,16 @@ public static class SkinCatalog
             : Discover().FirstOrDefault(e => e.Id == id);
 
     /// <summary>The skins compiled into the application.</summary>
-    public static IEnumerable<SkinEntry> BuiltIn()
+    public static IEnumerable<SkinEntry> BuiltIn() => BuiltIn(typeof(SkinCatalog).Assembly);
+
+    /// <summary>
+    /// The skins compiled into one assembly: each <c>skin.json</c> under its
+    /// id, and its images beside it (<see cref="SkinEmbeddedAssets"/>). The
+    /// application reads its own; a test reads a fixture compiled into the
+    /// test assembly under the same names.
+    /// </summary>
+    internal static IEnumerable<SkinEntry> BuiltIn(Assembly assembly)
     {
-        Assembly assembly = typeof(SkinCatalog).Assembly;
         foreach (string resource in assembly.GetManifestResourceNames()
                      .Where(n => n.StartsWith(ResourcePrefix, StringComparison.Ordinal)
                                  && n.EndsWith(".skin.json", StringComparison.Ordinal))
@@ -106,7 +120,8 @@ public static class SkinCatalog
                 using var reader = new StreamReader(stream);
                 json = reader.ReadToEnd();
             }
-            SkinReadResult result = SkinReader.Read(id, json, SkinOrigin.BuiltIn, null);
+            SkinReadResult result = SkinReader.ReadFrom(id, json, SkinOrigin.BuiltIn,
+                SkinEmbeddedAssets.For(assembly, id));
             if (result.Package is { } package) yield return new SkinEntry(package, result.Errors);
         }
     }
@@ -145,9 +160,13 @@ public static class SkinCatalog
         {
             var file = new FileInfo(path);
             if (!file.Exists) return null;
+            // A device reports no size and never ends, and a pipe blocks the
+            // open, so only a regular file is read, and never past the limit.
+            if (RegularFile.IsSpecial(path))
+                return Broken(id, origin, folder, "skin.json is not a regular file, so it is not read.");
             if (file.Length > SkinFormat.MaxDocumentBytes)
                 return Broken(id, origin, folder, $"skin.json is larger than the {SkinFormat.MaxDocumentBytes / 1024} KB limit.");
-            json = File.ReadAllText(path);
+            json = RegularFile.ReadText(path, SkinFormat.MaxDocumentBytes);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

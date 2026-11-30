@@ -15,8 +15,8 @@ namespace OpenXLR.Tests;
 /// <summary>
 /// APPLICATIONS in columns, as the shipped Broadcast and Wave skins draw it:
 /// with 1, 6, 7 and 13 applications, at 640, 1600 and 2560 pixels, in
-/// Standard and Touch sizing, the tiles stand in columns of at most six in
-/// the applications' order, the seventh starting the next column, and a
+/// Standard and Touch sizing, the tiles stand in columns of at most four in
+/// the applications' order, the fifth starting the next column, and a
 /// column that does not fit goes on below, whole, with nothing scrolling
 /// sideways. Every tile is the same width whatever its name and channel: its
 /// name is the skin's name width and its picker one width in every tile, wide
@@ -37,14 +37,14 @@ internal static partial class SkinLayoutWindowTests
 
     private static void CheckApplicationColumns()
     {
-        foreach (string id in new[] { "broadcast", "wave" })
+        foreach ((string id, int perColumn) in new[] { ("broadcast", 4), ("broadcast-amber", 4), ("broadcast-blue", 4), ("wave", 4), ("hifi", 6), ("hifi-amber", 6), ("hifi-classic", 6) })
         {
             JsonNode skin;
             using (Stream stream = typeof(SkinCatalog).Assembly.GetManifestResourceStream($"OpenXLR.UI.Assets.Skins.{id}.skin.json")!)
                 skin = JsonNode.Parse(stream)!;
             JsonNode applications = skin["layout"]!["regions"]!["applications"]!;
             Assert.Equal(SkinLayoutTemplates.ApplicationColumns, applications["template"]!.GetValue<string>());
-            Assert.Equal(6, applications["perColumn"]!.GetValue<int>());
+            Assert.Equal(perColumn, applications["perColumn"]!.GetValue<int>());
         }
 
         var window = new MainWindow(new DaemonClient("ws://127.0.0.1:1/ws"));
@@ -61,6 +61,7 @@ internal static partial class SkinLayoutWindowTests
             {
                 var app = new AppStreamViewModel(new DaemonClient("ws://127.0.0.1:1/ws"), name.ToLowerInvariant(), name, choices);
                 app.ApplyFromDaemon(choices[i % choices.Length].Id, i % 4 != 1, true);
+                app.PlaybackVolume.Apply(true, true, i % 2 == 0 ? .45 : null);
                 model.Apps.Add(app);
                 return app;
             }
@@ -94,14 +95,27 @@ internal static partial class SkinLayoutWindowTests
             CheckLongName(window, model);
             model.ActiveApps.Remove(model.ActiveApps.Single(a => a.Label == LongAppName));
 
-            // The classic wrap of the same thirteen, for comparison: each chip as wide as its own name and channel.
+            // Hi-Fi at its own window size: eight applications stand in two
+            // columns side by side, their names narrowed to make the room,
+            // rather than one column over another.
+            Wear("hifi");
+            ShowApps(model, all, 8);
+            Layout(window, 1668, 1174);
+            CheckColumnsAt(window, model, "hifi, 8 applications at 1668", 6);
+            Border[] hifi = ApplicationTiles(window);
+            var hifiPanel = (TileColumnsPanel)window.FindControl<ItemsControl>("ApplicationRows")!.ItemsPanelRoot!;
+            Assert.Equal(2, hifi.Select(t => Math.Round(t.TranslatePoint(default, hifiPanel)!.Value.X)).Distinct().Count());
+            Assert.All(hifi, t => Assert.True(t.TranslatePoint(default, hifiPanel)!.Value.Y < 6 * t.Bounds.Height, "a tile went below"));
+            Capture(window, "skin-hifi-applications-8-1668");
+
+            // Classic chips wrap while keeping their different natural widths.
             Wear(SkinPackage.DefaultId);
             ShowApps(model, all, all.Length);
             Layout(window, 1600, 1400);
             Border[] chips = ApplicationChips(window);
             Assert.Equal(ColumnApps.Length, chips.Length);
             Assert.Empty(ApplicationTiles(window));
-            Assert.IsType<WrapPanel>(window.FindControl<ItemsControl>("ApplicationRows")!.ItemsPanelRoot);
+            Assert.Equal(1, Assert.IsType<TileColumnsPanel>(window.FindControl<ItemsControl>("ApplicationRows")!.ItemsPanelRoot).PerColumn);
             Assert.True(chips.Max(c => c.Bounds.Width) - chips.Min(c => c.Bounds.Width) > 20, "the default chips are all one width");
             Capture(window, "default-applications-13-1600");
         }
@@ -175,13 +189,12 @@ internal static partial class SkinLayoutWindowTests
         foreach (AppStreamViewModel app in all.Take(count)) model.ActiveApps.Add(app);
     }
 
-    /// <summary>The tiles in columns of six, in order, all one width with their names and pickers lined up, whole columns side by side or below.</summary>
-    private static void CheckColumnsAt(MainWindow window, MainViewModel model, string where)
+    /// <summary>Tiles flow down columns of up to the skin's length, then across or into the next band.</summary>
+    private static void CheckColumnsAt(MainWindow window, MainViewModel model, string where, int maximumPerColumn = 4)
     {
-        const int perColumn = 6;
         var rows = window.FindControl<ItemsControl>("ApplicationRows")!;
-        ApplicationColumnsPanel panel = Assert.IsType<ApplicationColumnsPanel>(rows.ItemsPanelRoot);
-        Assert.Equal(perColumn, panel.PerColumn);
+        TileColumnsPanel panel = Assert.IsType<TileColumnsPanel>(rows.ItemsPanelRoot);
+        Assert.Equal(maximumPerColumn, panel.PerColumn);
         Border card = (Border)window.FindControl<Expander>("ApplicationsTile")!.Parent!;
         Assert.True(card.IsVisible, where);
         AppStreamViewModel[] order = [.. model.ActiveApps];
@@ -195,6 +208,9 @@ internal static partial class SkinLayoutWindowTests
         // What a chip takes in its column: its width and its margin, which spaces the columns.
         double Taken(int i) => chips[i].Margin.Left + chips[i].Bounds.Width + chips[i].Margin.Right;
         double Bottom(int i) => At(i).Y + chips[i].Bounds.Height;
+        int perColumn = Enumerable.Range(1, chips.Length - 1).FirstOrDefault(i => At(i).X > 0.5);
+        if (perColumn == 0) perColumn = Math.Min(maximumPerColumn, chips.Length);
+        Assert.InRange(perColumn, 1, maximumPerColumn);
 
         AssertNoOverlap(chips);
         CheckTileParts(window, chips, where);
@@ -246,15 +262,21 @@ internal static partial class SkinLayoutWindowTests
     private static void CheckTileParts(MainWindow window, Border[] tiles, string where)
     {
         double nameWidth = (double)window.FindResource("Ox.AppColumns.NameWidth")!;
+        double maximum = (double)window.FindResource("Ox.AppColumns.TileMaxWidth")!;
         (double Width, double Name, double PickerX, double PickerWidth) first = default;
         for (int i = 0; i < tiles.Length; i++)
         {
             string tile = $"{((AppStreamViewModel)tiles[i].DataContext!).Label} {where}";
             ScrollingName name = tiles[i].GetVisualDescendants().OfType<ScrollingName>().Single();
             ComboBox picker = tiles[i].GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ApplicationChannel");
-            Assert.Equal(nameWidth, name.Bounds.Width, 0.5);
+            // A name narrows below the skin's width only to put another column beside its own.
+            Assert.True(name.Bounds.Width >= Math.Min(nameWidth, TileColumnsPanel.NameFloor) - 0.5, $"{tile}: name {name.Bounds.Width:0.#} wide");
+            if (maximum <= 0) Assert.True(name.Bounds.Width <= nameWidth + 0.5, $"{tile}: name {name.Bounds.Width:0.#} wide");
             AssertInside(name, tiles[i]);
             AssertInside(picker, tiles[i]);
+            var volume = tiles[i].GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PlaybackVolume");
+            AssertInside(volume, tiles[i]);
+            AssertNoOverlap([picker, volume]);
             ItemsControl sizer = picker.GetVisualDescendants().OfType<ItemsControl>().Single(c => c.Name == "ApplicationChannelSizer");
             TextBlock[] names = [.. sizer.GetVisualDescendants().OfType<TextBlock>()];
             Assert.Equal(picker.ItemCount, names.Length);
@@ -266,6 +288,8 @@ internal static partial class SkinLayoutWindowTests
             (double Width, double Name, double PickerX, double PickerWidth) here =
                 (tiles[i].Bounds.Width, name.Bounds.Width, picker.TranslatePoint(default, tiles[i])!.Value.X, picker.Bounds.Width);
             if (i == 0) { first = here; continue; }
+            // Tiles that grow into spare width all grow alike, so a short last
+            // band lines up with the bands above it.
             Assert.True(Math.Abs(here.Width - first.Width) <= 0.5, $"{tile}: {here.Width:0.#} wide, the first tile {first.Width:0.#}");
             Assert.True(Math.Abs(here.PickerX - first.PickerX) <= 0.5, $"{tile}: picker at {here.PickerX:0.#}, the first tile's at {first.PickerX:0.#}");
             Assert.True(Math.Abs(here.PickerWidth - first.PickerWidth) <= 0.5, $"{tile}: picker {here.PickerWidth:0.#} wide, the first tile's {first.PickerWidth:0.#}");

@@ -33,6 +33,12 @@ public sealed record MixerScene
     public List<string>? MonitorOutputs { get; init; }
     /// <summary>Output name to the monitor mix feeding it; null in profiles saved before Monitor B.</summary>
     public Dictionary<string, string>? MonitorFeeds { get; init; }
+    /// <summary>
+    /// The selected Bluetooth outputs whose link comes down while their feed
+    /// is silent; null in profiles saved before the option, which keep the
+    /// current choice.
+    /// </summary>
+    public List<string>? MonitorIdleRelease { get; init; }
 
     public bool AuxPortEnabled { get; init; }
     public double? OutputVolume { get; init; }
@@ -49,6 +55,69 @@ public sealed record MixerScene
     /// </summary>
     public Dictionary<string, MicEq>? Eq { get; init; }
 
+    /// <summary>
+    /// Noise removal by channel; absent in older profiles, which leave it as
+    /// it is. A recall replaces the setting of each channel named here.
+    /// </summary>
+    public Dictionary<string, MicNoise>? NoiseRemoval { get; init; }
+
+    /// <summary>
+    /// The voice changer by channel; absent in older profiles, which leave it
+    /// as it is. A recall replaces the setting of each channel named here.
+    /// </summary>
+    public Dictionary<string, MicVoice>? VoiceChanger { get; init; }
+
+    /// <summary>
+    /// The compressor by channel; absent in older profiles, which leave it as
+    /// it is. A recall replaces the setting of each channel named here.
+    /// </summary>
+    public Dictionary<string, MicCompressor>? Compressor { get; init; }
+
+    /// <summary>
+    /// The expander by channel; absent in older profiles, which leave it as it
+    /// is. A recall replaces the setting of each channel named here.
+    /// </summary>
+    public Dictionary<string, MicExpander>? Expander { get; init; }
+
+    /// <summary>
+    /// Whether each monitor mix hears the microphones dry, by mix id, saved
+    /// as <c>dryMonitors</c>; absent in older profiles, which leave it as it
+    /// is. A recall sets each monitor mix named here. An older profile's
+    /// per-microphone <c>monitorDry</c> map is not read.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonPropertyName("dryMonitors")]
+    public Dictionary<string, bool>? MonitorDry { get; init; }
+
+    /// <summary>
+    /// Each mix's output EQ, by mix id; absent in profiles saved before the
+    /// output EQ, which leave every mix's EQ as it is. A recall replaces the
+    /// EQ of each mix of the layout named here.
+    /// </summary>
+    public Dictionary<string, MicEq>? MixEq { get; init; }
+
+    /// <summary>
+    /// The gain and source mute of each capture input that has a gain of its
+    /// own, by channel; absent in older profiles, which leave both as they
+    /// are. A recall writes each channel named here once its source is
+    /// connected.
+    /// </summary>
+    public Dictionary<string, CaptureGainScene>? CaptureGains { get; init; }
+
+    /// <summary>
+    /// Whether each capture input runs on its own clock, by channel; absent
+    /// in older profiles, which leave every input's clock as it is. A recall
+    /// sets each capture input named here and keeps it in the mixer settings.
+    /// </summary>
+    public Dictionary<string, bool>? CaptureOwnClock { get; init; }
+
+    /// <summary>
+    /// Whether each channel's sends are linked, by channel; absent in older
+    /// profiles, which leave every link as it is. A recall links or unlinks
+    /// each channel named here and brings a linked channel's sends to the
+    /// level of its first mix.
+    /// </summary>
+    public Dictionary<string, bool>? LinkedSends { get; init; }
+
     /// <summary>The ducking setup without machine processing. Absent in older profiles, which leave it alone.</summary>
     public DuckingScene? Ducking { get; init; }
 }
@@ -57,7 +126,23 @@ public sealed record MixerScene
 public record DuckingScene
 {
     public bool Enabled { get; init; }
-    public string Key { get; init; } = ProDucking.KeyXlr1;
+
+    /// <summary>
+    /// The channels whose level ducks, one to <see cref="DuckingSetup.MaxKeys"/>
+    /// in the order chosen; the loudest at each moment ducks. A file or a
+    /// profile from before several keys holds <see cref="LegacyKey"/>
+    /// instead, which <see cref="KeysOf"/> reads.
+    /// </summary>
+    public IReadOnlyList<string> Keys { get; init; } = UnsavedKeys;
+
+    /// <summary>
+    /// The one key, <c>key</c>, of a file or a profile written before several
+    /// keys: read only while <see cref="Keys"/> is absent, and never written,
+    /// since loading turns it into <see cref="Keys"/>.
+    /// </summary>
+    [JsonPropertyName("key"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LegacyKey { get; init; }
+
     public IReadOnlyList<string> Channels { get; init; } = [];
     /// <summary>
     /// The mixes to lower in. A file without this field keeps the
@@ -69,9 +154,19 @@ public record DuckingScene
     /// <summary>The mixes of a scene that never named any; Monitor A until a layout resolves it.</summary>
     internal static readonly IReadOnlyList<string> UnsavedMixes = ["monitor"];
 
-    public string Sensitivity { get; init; } = ProDucking.Medium;
-    public string Amount { get; init; } = ProDucking.Medium;
-    public string Speed { get; init; } = ProDucking.Medium;
+    /// <summary>The keys of a scene that never named any; XLR 1, unless it holds a <see cref="LegacyKey"/>.</summary>
+    internal static readonly IReadOnlyList<string> UnsavedKeys = [ProDucking.KeyXlr1];
+
+    /// <summary>The keys a scene names: <see cref="Keys"/>, or the one <see cref="LegacyKey"/> of a file from before several keys; null when a file held null.</summary>
+    public static IReadOnlyList<string>? KeysOf(DuckingScene scene)
+        => ReferenceEquals(scene.Keys, UnsavedKeys) && scene.LegacyKey is { } key ? [key] : scene.Keys;
+
+    /// <summary>A preset word or the key threshold in whole dBFS.</summary>
+    public DuckingLevel Sensitivity { get; init; } = ProDucking.Medium;
+    /// <summary>A preset word or the depth in whole dB.</summary>
+    public DuckingLevel Amount { get; init; } = ProDucking.Medium;
+    /// <summary>A preset word or the attack and release in whole ms.</summary>
+    public DuckingSpeed Speed { get; init; } = ProDucking.Medium;
 }
 
 /// <summary>

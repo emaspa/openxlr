@@ -21,7 +21,8 @@ internal static class SavedMixerValidation
     /// <summary>
     /// The settings with malformed entries removed: null list entries, null
     /// dictionary values, non-finite levels, user mixes of an unknown kind,
-    /// and apps or inserts missing a required field.
+    /// apps or inserts missing a required field, and a block size PipeWire
+    /// is not offered.
     /// <paramref name="dropped"/> names each removal.
     /// </summary>
     internal static MixerSettings Sanitize(MixerSettings settings, out IReadOnlyList<string> dropped)
@@ -41,18 +42,64 @@ internal static class SavedMixerValidation
             Levels = Levels(settings.Levels, "levels", notes),
             ChannelVolumes = Levels(settings.ChannelVolumes, "channelVolumes", notes),
             ChannelMuted = Entries(settings.ChannelMuted, "channelMuted", notes),
+            LinkedSends = Entries(settings.LinkedSends, "linkedSends", notes),
             MonitorOutputs = Entries(settings.MonitorOutputs, "monitorOutputs", notes),
             MonitorOutputMutes = MonitorOutputMutes(settings, notes),
+            OutputVolumeLock = OutputLock(settings.OutputVolumeLock, notes),
             MonitorFeeds = Mapping(settings.MonitorFeeds, "monitorFeeds", notes),
+            MonitorOutputLabels = Mapping(settings.MonitorOutputLabels, "monitorOutputLabels", notes),
+            MonitorIdleRelease = Entries(settings.MonitorIdleRelease, "monitorIdleRelease", notes),
             AppOverrides = Mapping(settings.AppOverrides, "appOverrides", notes),
             BrowserSiteChannels = BrowserSites(settings.BrowserSiteChannels, notes),
+            AppVolumes = AppVolumes(settings.AppVolumes, notes),
+            BrowserSiteVolumes = SiteVolumes(settings.BrowserSiteVolumes, notes),
             KnownApps = Apps(settings.KnownApps, notes),
             Inserts = Inserts(settings, notes),
             Eq = Eq(settings.Eq, notes),
             EqProcessing = EqProcessing(settings.EqProcessing, notes),
+            DynamicsProcessing = Processing(settings.DynamicsProcessing, "dynamicsProcessing", notes),
+            HardwareRestore = HardwareRestore(settings.HardwareRestore, notes),
+            Mixing = Mixing(settings.Mixing, notes),
+            HardwarePairs = HardwareMap(settings.HardwarePairs, "hardwarePairs", HardwareMixingPlanner.ChannelPairs, notes),
+            HardwareSections = HardwareMap(settings.HardwareSections, "hardwareSections", HardwareMixingPlanner.JackSections, notes),
+            HardwareEntry = Entry(settings.HardwareEntry, notes),
+            NoiseRemoval = NoiseRemoval(settings.NoiseRemoval, notes),
+            VoiceChanger = VoiceChanger(settings.VoiceChanger, notes),
+            Compressor = Dynamics(settings.Compressor, "compressor", MicCompressor.Check, MicCompressor.Snap, notes),
+            Expander = Dynamics(settings.Expander, "expander", MicExpander.Check, MicExpander.Snap, notes),
+            MonitorDry = MonitorDry(settings.MonitorDry, notes),
+            MixEq = Eq(settings.MixEq, notes, "mixEq"),
+            MixMaximizer = Maximizers(settings.MixMaximizer, notes),
             Ducking = Ducking(settings, notes),
             Appearance = Appearance(settings.Appearance, notes),
+            BlockSize = BlockSize(settings.BlockSize, notes),
         };
+    }
+
+    private static OutputVolumeLock? OutputLock(OutputVolumeLock? held, List<string> notes)
+    {
+        if (held is null || held.Device is { } device && Mixer.IsLockableOutputName(device)
+            && held.Volume is >= 0 and <= PipeWireAdapter.MaxSinkVolume
+            && (held.ChannelVolumes is null || held.ChannelVolumes is { Length: > 0 and <= PipeWireAdapter.MaxSinkChannels } channels
+                && channels[0] == held.Volume && channels.All(volume => volume is >= 0 and <= PipeWireAdapter.MaxSinkVolume)))
+            return held;
+        notes.Add("outputVolumeLock");
+        return null;
+    }
+
+    /// <summary>The dry monitor switches; a null map, which a hand edit can leave, reads as none on.</summary>
+    private static Dictionary<string, bool> MonitorDry(Dictionary<string, bool>? entries, List<string> notes)
+    {
+        if (entries is not null) return entries;
+        notes.Add($"dryMonitors: {NullEntry}");
+        return [];
+    }
+
+    private static int? BlockSize(int? frames, List<string> notes)
+    {
+        if (frames is not int f || Mixer.BlockSizes.Contains(f)) return frames;
+        notes.Add($"blockSize {f} is not one of {string.Join(", ", Mixer.BlockSizes)}");
+        return null;
     }
 
     internal static void Validate(MixerScene scene)
@@ -64,16 +111,27 @@ internal static class SavedMixerValidation
         Names(scene.ChannelMuted, "channelMuted");
         if (scene.MonitorOutputs is not null) Names(scene.MonitorOutputs, "monitorOutputs");
         if (scene.MonitorFeeds is not null) Mapping(scene.MonitorFeeds, "monitorFeeds");
+        if (scene.MonitorIdleRelease is not null) Names(scene.MonitorIdleRelease, "monitorIdleRelease");
         if (scene.Inserts is not null) Inserts(scene.Inserts);
         if (scene.Eq is not null) Eq(scene.Eq);
+        if (scene.MixEq is not null) Eq(scene.MixEq, "mixEq");
+        if (scene.NoiseRemoval is not null) NoiseRemoval(scene.NoiseRemoval);
+        if (scene.VoiceChanger is not null) VoiceChanger(scene.VoiceChanger);
+        if (scene.Compressor is not null) Dynamics(scene.Compressor, "compressor", MicCompressor.Check);
+        if (scene.Expander is not null) Dynamics(scene.Expander, "expander", MicExpander.Check);
+        if (scene.CaptureGains is not null) CaptureGains(scene.CaptureGains);
         if (scene.Ducking is { } ducking)
         {
-            Require(!string.IsNullOrWhiteSpace(ducking.Key), "key must name a microphone channel", "ducking.key");
+            // A profile from before several keys names one key.
+            IReadOnlyList<string>? keys = DuckingScene.KeysOf(ducking);
+            Require(keys is { Count: > 0 and <= DuckingSetup.MaxKeys } && keys.All(k => !string.IsNullOrWhiteSpace(k))
+                && keys.Distinct(StringComparer.Ordinal).Count() == keys.Count,
+                $"keys must name one to {DuckingSetup.MaxKeys} distinct channels", ducking.LegacyKey is not null && ReferenceEquals(ducking.Keys, DuckingScene.UnsavedKeys) ? "ducking.key" : "ducking.keys");
             Names(ducking.Channels, "ducking.channels");
             Names(ducking.Mixes, "ducking.mixes");
-            Require(ducking.Channels.All(c => !string.IsNullOrWhiteSpace(c) && c != ducking.Key)
+            Require(ducking.Channels.All(c => !string.IsNullOrWhiteSpace(c) && !keys!.Contains(c))
                 && ducking.Channels.Distinct(StringComparer.Ordinal).Count() == ducking.Channels.Count,
-                "channels must be distinct channel ids other than the key", "ducking.channels");
+                "channels must be distinct channel ids other than the keys", "ducking.channels");
             Require(ducking.Mixes.All(m => !string.IsNullOrWhiteSpace(m))
                 && ducking.Mixes.Distinct(StringComparer.Ordinal).Count() == ducking.Mixes.Count,
                 "mixes must be distinct mix ids", "ducking.mixes");
@@ -94,16 +152,16 @@ internal static class SavedMixerValidation
         setup = DuckingSetup.Prune(setup, MixerConfig.FromSettings(settings), notes);
         return setup with
         {
-            Sensitivity = Preset(setup.Sensitivity, Devices.ProDucking.Sensitivities, "sensitivity"),
-            Amount = Preset(setup.Amount, Devices.ProDucking.Amounts, "amount"),
-            Speed = Preset(setup.Speed, Devices.ProDucking.Speeds, "speed"),
+            // An unknown word and a number out of range are the same mistake.
+            Sensitivity = setup.Sensitivity is { } s && Devices.ProDucking.ThresholdOf(s) is not null ? s : Reset("sensitivity"),
+            Amount = setup.Amount is { } a && Devices.ProDucking.DepthOf(a) is not null ? a : Reset("amount"),
+            Speed = setup.Speed is { } sp && Devices.ProDucking.TimesOf(sp) is not null ? sp : Reset("speed"),
             Processing = Processing(),
         };
 
-        string Preset(string value, IReadOnlyList<string> choices, string field)
+        string Reset(string field)
         {
-            if (choices.Contains(value)) return value;
-            notes.Add($"ducking.{field}: invalid preset; reset to medium");
+            notes.Add($"ducking.{field}: invalid value; reset to medium");
             return Devices.ProDucking.Medium;
         }
 
@@ -205,6 +263,35 @@ internal static class SavedMixerValidation
         return kept;
     }
 
+    internal static Dictionary<string, double> AppVolumes(IReadOnlyDictionary<string, double>? entries, List<string>? notes)
+    {
+        var kept = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        const string field = "appVolumes";
+        if (entries is null) notes?.Add($"{field}: {NullEntry}");
+        foreach ((string key, double volume) in entries ?? new Dictionary<string, double>())
+        {
+            if (Mixer.ValidAppVolumeIdentity(key) && Mixer.ValidPlaybackVolume(volume) && kept.Count < Mixer.MaxAppOverrides)
+                kept.TryAdd(Mixer.AppVolumeKey(key), Math.Round(volume * 100) / 100);
+            else if (notes is not null && !notes.Contains(field)) notes.Add(field);
+        }
+        return kept;
+    }
+
+    internal static Dictionary<string, double> SiteVolumes(IReadOnlyDictionary<string, double>? entries, List<string>? notes)
+    {
+        var kept = new Dictionary<string, double>(StringComparer.Ordinal);
+        const string field = "browserSiteVolumes";
+        if (entries is null) notes?.Add($"{field}: {NullEntry}");
+        foreach ((string key, double volume) in entries ?? new Dictionary<string, double>())
+        {
+            if (BrowserTabRouting.CanonicalSite(key) is { } site && volume is >= 0 and <= BrowserTabRouting.MaxTabVolume
+                && kept.Count < BrowserTabRouting.MaxSites)
+                kept.TryAdd(site, Math.Round(volume * 100) / 100);
+            else if (notes is not null && !notes.Contains(field)) notes.Add(field);
+        }
+        return kept;
+    }
+
     private static Dictionary<string, string> BrowserSites(Dictionary<string, string>? entries, List<string> notes)
     {
         Dictionary<string, string> kept = BrowserTabRouting.SiteChannels(entries);
@@ -248,18 +335,91 @@ internal static class SavedMixerValidation
     }
 
     /// <summary>
-    /// Microphone EQs, each checked and snapped onto the EQ's steps. An entry
-    /// that cannot be read is dropped and named; the others, including one
-    /// for a channel that is not a microphone today, are kept.
+    /// Microphone EQs (<c>eq</c>) or output EQs (<c>mixEq</c>), each checked
+    /// and snapped onto the EQ's steps. An entry that cannot be read is
+    /// dropped and named; the others, including one for a channel that is
+    /// not a microphone today, are kept.
     /// </summary>
-    private static Dictionary<string, MicEq> Eq(Dictionary<string, MicEq>? entries, List<string> notes)
+    /// <summary>The maximizer amounts, each 1 to 100; an entry out of range is dropped and named, so that mix has it off.</summary>
+    private static Dictionary<string, int> Maximizers(Dictionary<string, int>? entries, List<string> notes)
     {
-        if (entries is null) { notes.Add($"eq: {NullEntry}"); return []; }
+        if (entries is null) { notes.Add($"mixMaximizer: {NullEntry}"); return []; }
+        var kept = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach ((string mix, int amount) in entries)
+        {
+            if (amount is >= 1 and <= Devices.ProMixSections.MaximizerMaximum) kept[mix] = amount;
+            else notes.Add($"mixMaximizer.{mix}: {amount} is not 1 to {Devices.ProMixSections.MaximizerMaximum}");
+        }
+        return kept;
+    }
+
+    private static Dictionary<string, MicEq> Eq(Dictionary<string, MicEq>? entries, List<string> notes, string field = "eq")
+    {
+        if (entries is null) { notes.Add($"{field}: {NullEntry}"); return []; }
         var kept = new Dictionary<string, MicEq>();
         foreach ((string channel, MicEq eq) in entries)
         {
-            if (MicEq.Check(eq) is string problem) notes.Add($"eq.{channel}: {problem}");
+            if (MicEq.Check(eq) is string problem) notes.Add($"{field}.{channel}: {problem}");
             else kept[channel] = MicEq.Snap(eq);
+        }
+        return kept;
+    }
+
+    /// <summary>
+    /// Noise removal settings, each checked and snapped onto the strength's
+    /// steps. An entry that cannot be read is dropped and named, so that
+    /// microphone has noise removal off; the others are kept.
+    /// </summary>
+    private static Dictionary<string, MicNoise> NoiseRemoval(Dictionary<string, MicNoise>? entries, List<string> notes)
+    {
+        if (entries is null) { notes.Add($"noiseRemoval: {NullEntry}"); return []; }
+        var kept = new Dictionary<string, MicNoise>();
+        foreach ((string channel, MicNoise noise) in entries)
+        {
+            if (MicNoise.Check(noise) is string problem) notes.Add($"noiseRemoval.{channel}: {problem}");
+            else kept[channel] = MicNoise.Snap(noise);
+        }
+        return kept;
+    }
+
+    /// <summary>
+    /// Compressor or expander settings, each checked and snapped onto its
+    /// steps. An entry that cannot be read is dropped and named, so that
+    /// microphone has the processor off; the others are kept.
+    /// </summary>
+    private static Dictionary<string, T> Dynamics<T>(Dictionary<string, T>? entries, string field, Func<T?, string?> check,
+        Func<T, T> snap, List<string> notes) where T : class
+    {
+        if (entries is null) { notes.Add($"{field}: {NullEntry}"); return []; }
+        var kept = new Dictionary<string, T>();
+        foreach ((string channel, T value) in entries)
+        {
+            if (check(value) is string problem) notes.Add($"{field}.{channel}: {problem}");
+            else kept[channel] = snap(value);
+        }
+        return kept;
+    }
+
+    private static void Dynamics<T>(IReadOnlyDictionary<string, T> entries, string field, Func<T?, string?> check) where T : class
+    {
+        foreach ((string channel, T value) in entries)
+            if (check(value) is string problem)
+                throw new JsonException($"Invalid saved mixer field '{field}.{channel}': {problem}.");
+    }
+
+    /// <summary>
+    /// Voice changer settings, each checked and snapped onto the half
+    /// semitone. An entry that cannot be read is dropped and named, so that
+    /// microphone has the voice changer off; the others are kept.
+    /// </summary>
+    private static Dictionary<string, MicVoice> VoiceChanger(Dictionary<string, MicVoice>? entries, List<string> notes)
+    {
+        if (entries is null) { notes.Add($"voiceChanger: {NullEntry}"); return []; }
+        var kept = new Dictionary<string, MicVoice>();
+        foreach ((string channel, MicVoice voice) in entries)
+        {
+            if (MicVoice.Check(voice) is string problem) notes.Add($"voiceChanger.{channel}: {problem}");
+            else kept[channel] = MicVoice.Snap(voice);
         }
         return kept;
     }
@@ -270,13 +430,74 @@ internal static class SavedMixerValidation
     /// takes the default.
     /// </summary>
     private static Dictionary<string, string> EqProcessing(Dictionary<string, string>? entries, List<string> notes)
+        => Processing(entries, "eqProcessing", notes);
+
+    /// <summary>
+    /// The Pro's sections to put back: an entry for a section other than 18
+    /// or 54, or bytes other than the 16 a restore holds, is dropped and named.
+    /// </summary>
+    private static Dictionary<string, string> HardwareRestore(Dictionary<string, string>? entries, List<string> notes)
     {
-        if (entries is null) { notes.Add($"eqProcessing: {NullEntry}"); return []; }
+        if (entries is null) { notes.Add($"hardwareRestore: {NullEntry}"); return []; }
+        var kept = new Dictionary<string, string>();
+        foreach ((string section, string hex) in entries)
+        {
+            if (section is not ("18" or "54")) notes.Add($"hardwareRestore.{section}: only sections 18 and 54 are restored");
+            else if (!Devices.ProMixPlan.IsRestore(hex)) notes.Add($"hardwareRestore.{section}: must be {2 * Devices.ProJackFeeds.RestoredLength} hex digits");
+            else kept[section] = hex.ToUpperInvariant();
+        }
+        return kept;
+    }
+
+    /// <summary>
+    /// What the unit held before hardware mixing: kept whole or, when any of
+    /// it does not read, dropped with a note. The unit keeps the mode's bytes
+    /// then, which play nothing louder than before it.
+    /// </summary>
+    private static HardwareEntry? Entry(HardwareEntry? entry, List<string> notes)
+    {
+        if (entry is null) return null;
+        if (entry.Jacks is not null && entry.Section0 is not null && entry.Section36 is not null && entry.Valid)
+            return entry with { Section0 = entry.Section0.ToUpperInvariant(), Section36 = entry.Section36.ToUpperInvariant(), Offsets = entry.Offsets ?? [] };
+        notes.Add("hardwareEntry: not readable, dropped");
+        return null;
+    }
+
+    /// <summary>The mixing mode: anything but <c>software</c> or <c>hardware</c> is named and becomes <c>software</c>.</summary>
+    private static string Mixing(string? value, List<string> notes)
+    {
+        if (MixingMode.IsValid(value)) return value!;
+        notes.Add("mixing: must be 'software' or 'hardware'");
+        return MixingMode.Software;
+    }
+
+    /// <summary>
+    /// A hardware mixing map: an entry whose value is not one the map takes,
+    /// or that repeats a value an earlier entry holds, is dropped and named.
+    /// </summary>
+    private static Dictionary<string, int> HardwareMap(Dictionary<string, int>? entries, string name, IReadOnlyList<int> allowed, List<string> notes)
+    {
+        if (entries is null) { notes.Add($"{name}: {NullEntry}"); return []; }
+        var kept = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach ((string key, int value) in entries)
+        {
+            if (string.IsNullOrEmpty(key) || key.Length > 256) notes.Add($"{name}: an entry has no usable key");
+            else if (!allowed.Contains(value)) notes.Add($"{name}.{key}: must be one of {string.Join(", ", allowed)}");
+            else if (kept.ContainsValue(value)) notes.Add($"{name}.{key}: {value} is already taken");
+            else kept[key] = value;
+        }
+        return kept;
+    }
+
+    /// <summary>Where each microphone's EQ, or compressor and expander, run, by the rule of <see cref="EqProcessing"/>.</summary>
+    private static Dictionary<string, string> Processing(Dictionary<string, string>? entries, string name, List<string> notes)
+    {
+        if (entries is null) { notes.Add($"{name}: {NullEntry}"); return []; }
         var kept = new Dictionary<string, string>();
         foreach ((string channel, string value) in entries)
         {
             if (MicEqProcessing.IsValid(value)) kept[channel] = value;
-            else notes.Add($"eqProcessing.{channel}: must be 'device' or 'software'");
+            else notes.Add($"{name}.{channel}: must be 'device' or 'software'");
         }
         return kept;
     }
@@ -319,10 +540,30 @@ internal static class SavedMixerValidation
         }
     }
 
-    private static void Eq(IReadOnlyDictionary<string, MicEq> entries)
+    private static void Eq(IReadOnlyDictionary<string, MicEq> entries, string field = "eq")
     {
         foreach ((string channel, MicEq eq) in entries)
-            if (MicEq.Check(eq) is string problem) throw new JsonException($"Invalid saved mixer field 'eq.{channel}': {problem}.");
+            if (MicEq.Check(eq) is string problem) throw new JsonException($"Invalid saved mixer field '{field}.{channel}': {problem}.");
+    }
+
+    private static void NoiseRemoval(IReadOnlyDictionary<string, MicNoise> entries)
+    {
+        foreach ((string channel, MicNoise noise) in entries)
+            if (MicNoise.Check(noise) is string problem)
+                throw new JsonException($"Invalid saved mixer field 'noiseRemoval.{channel}': {problem}.");
+    }
+
+    private static void CaptureGains(IReadOnlyDictionary<string, CaptureGainScene> entries)
+    {
+        foreach ((string channel, CaptureGainScene? gain) in entries)
+            Require(gain is not null && double.IsFinite(gain.GainDb), "the gain must be a finite number of dB", $"captureGains.{channel}");
+    }
+
+    private static void VoiceChanger(IReadOnlyDictionary<string, MicVoice> entries)
+    {
+        foreach ((string channel, MicVoice voice) in entries)
+            if (MicVoice.Check(voice) is string problem)
+                throw new JsonException($"Invalid saved mixer field 'voiceChanger.{channel}': {problem}.");
     }
 
     private static void Require([DoesNotReturnIf(false)] bool valid, string problem, string field)

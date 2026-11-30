@@ -8,24 +8,27 @@
 // behind FUnknown, found by a 16-byte id. The interface headers are
 // vendored under vst3/ (MIT); only their inline parts are used, so nothing
 // of the SDK is compiled here.
+//
+// The Windows plugin host (winhost/) builds this file for Windows and runs
+// and describes a Windows plugin with it. Two places differ there: the system
+// headers below, and the module's layout and entry points further down.
 #include "host.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <dirent.h>
-#include <dlfcn.h>
 #include <limits>
 #include <map>
 #include <string>
-#include <sys/stat.h>
 #include <vector>
 
 #include <pluginterfaces/base/ibstream.h>
 #include <pluginterfaces/base/ipluginbase.h>
 #include <pluginterfaces/gui/iplugview.h>
+#include <pluginterfaces/gui/iplugviewcontentscalesupport.h>
 #include <pluginterfaces/vst/ivstattributes.h>
 #include <pluginterfaces/vst/ivstaudioprocessor.h>
 #include <pluginterfaces/vst/ivstcomponent.h>
@@ -36,10 +39,15 @@
 #include <pluginterfaces/vst/ivstpluginterfacesupport.h>
 #include <pluginterfaces/vst/vstspeaker.h>
 
+#ifndef _WIN32  // the Windows plugin host brings its own (winhost/shim.h)
+#include <dirent.h>
+#include <dlfcn.h>
+#include <sys/stat.h>
 extern "C" {
 #include <pipewire/pipewire.h>
 #include <spa/utils/defs.h>
 }
+#endif
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -63,12 +71,14 @@ bool same_iid(const TUID iid, const TUID other) {
 
 // --- strings ----------------------------------------------------------------
 
-// String128 is UTF-16; the daemon and the catalogue speak UTF-8.
-std::string utf8(const char16* s) {
+// String128 is UTF-16; the daemon and the catalogue speak UTF-8. A plugin
+// fills its strings into fixed arrays and need not end them with a zero, so
+// a read stops at the array's end as well.
+std::string utf8(const char16 *s, size_t size) {
   std::string out;
-  for (; s && *s; ++s) {
+  for (const char16 *end = s ? s + size : s; s != end && *s; ++s) {
     uint32_t c = *s;
-    if (c >= 0xD800 && c <= 0xDBFF && s[1] >= 0xDC00 && s[1] <= 0xDFFF) {
+    if (c >= 0xD800 && c <= 0xDBFF && s + 1 != end && s[1] >= 0xDC00 && s[1] <= 0xDFFF) {
       c = 0x10000 + ((c - 0xD800) << 10) + (s[1] - 0xDC00);
       ++s;
     }
@@ -91,12 +101,29 @@ std::string utf8(const char16* s) {
   return out;
 }
 
+template <size_t N>
+std::string utf8(const char16 (&s)[N]) { return utf8(s, N); }
+
+// The same bound for a plugin's char8 arrays, such as a class's name.
+template <size_t N>
+std::string text_of(const char8 (&s)[N]) { return std::string(s, strnlen(s, N)); }
+
+// A class id as text is 32 hex digits, and the same 32 for one plugin on
+// every system: what the catalogue and a saved insert hold. A Linux plugin
+// keeps its 16 bytes in the order of the digits. A Windows plugin keeps the
+// first eight as COM does, three fields with the low byte first, so there
+// the digits are read and written in that order. The SDK's own macro lays an
+// id out for the system this is built for; given the numbers 0 to 15 it says
+// which pair of digits each byte is.
+const TUID digits_of_byte =
+    INLINE_UID(0x00010203, 0x04050607, 0x08090A0B, 0x0C0D0E0F);
+
 std::string hex_of(const TUID id) {
   static const char digits[] = "0123456789ABCDEF";
-  std::string out;
+  std::string out(32, '0');
   for (int i = 0; i < 16; ++i) {
-    out += digits[((unsigned char)id[i]) >> 4];
-    out += digits[((unsigned char)id[i]) & 15];
+    out[2 * digits_of_byte[i]] = digits[((unsigned char)id[i]) >> 4];
+    out[2 * digits_of_byte[i] + 1] = digits[((unsigned char)id[i]) & 15];
   }
   return out;
 }
@@ -106,25 +133,11 @@ bool tuid_of(const char *hex, TUID out) {
     return false;
   for (int i = 0; i < 16; ++i) {
     unsigned byte;
-    if (sscanf(hex + 2 * i, "%2x", &byte) != 1)
+    if (sscanf(hex + 2 * digits_of_byte[i], "%2x", &byte) != 1)
       return false;
     out[i] = (char)byte;
   }
   return true;
-}
-
-void json_string(const char *s) {
-  putchar('"');
-  for (; s && *s; ++s) {
-    unsigned char ch = (unsigned char)*s;
-    if (ch == '"' || ch == '\\')
-      printf("\\%c", ch);
-    else if (ch < 0x20)
-      printf("\\u%04x", ch);
-    else
-      putchar(ch);
-  }
-  putchar('"');
 }
 
 // --- host objects -------------------------------------------------------------
@@ -493,6 +506,9 @@ struct Fd {
 class ComponentHandler;
 class PlugFrame;
 
+// Where an in-place reload stands; see vst3_reload.
+enum { RESTART_NONE, RESTART_HOLD, RESTART_HELD };
+
 struct Vst3 {
   Host *h = nullptr;
   void *library = nullptr;
@@ -507,6 +523,14 @@ struct Vst3 {
   ComponentHandler *handler = nullptr;
   PlugFrame *frame = nullptr;
   std::vector<Record *> records;
+  // The plugin's own bypass parameter, the one flagged kIsBypass. The
+  // chain's Bypass already takes a plugin out of the chain, so this one is
+  // not offered as a control: it starts at "processing" on every load and
+  // then follows only the plugin's own editor.
+  bool has_bypass = false;
+  ParamID bypass_id = 0;
+  std::atomic<double> bypass_desired{0.0};  // main thread -> audio thread
+  double bypass_sent = -1.0;                // audio thread; -1 sends the first value
   ParameterChanges in_changes, out_changes;
   // One entry per bus in each direction, active or not: a plugin indexes
   // its sidechain by bus number and must find something there.
@@ -524,6 +548,9 @@ struct Vst3 {
   Fd fds[MAX_FDS];
   bool stopping_run_loop = false;
   std::atomic<bool> restart_requested{false}, values_changed{false};
+  // How far an in-place reload has got: the main thread moves NONE to HOLD
+  // and HELD to NONE, the audio thread HOLD to HELD.
+  std::atomic<int> restart{RESTART_NONE};
   // The plugin's latency, read at activation and again only after the
   // plugin signals kLatencyChanged, so the tick never asks it in between.
   uint32 latency = 0;
@@ -555,7 +582,8 @@ class ComponentHandler final : public IComponentHandler,
     // A latency change needs no reload: the figure is asked for again on
     // the next tick and reported, and the processor keeps running. Plugins
     // that size their lookahead on activation report one every time they
-    // start.
+    // start. A reload or a new bus layout is done in place on the main
+    // thread (vst3_reload); this may be called from any thread.
     if (flags & (RestartFlags::kReloadComponent | RestartFlags::kIoChanged))
       v_->restart_requested = true;
     if (flags & RestartFlags::kParamValuesChanged)
@@ -622,6 +650,10 @@ Record *record_for(Vst3 *v, ParamID id) {
 
 tresult PLUGIN_API ComponentHandler::performEdit(ParamID id,
                                                  ParamValue normalized) {
+  if (v_->has_bypass && id == v_->bypass_id) {
+    v_->bypass_desired = normalized;
+    return kResultOk;
+  }
   Record *r = record_for(v_, id);
   if (!r || r->readonly)
     return kResultOk;
@@ -648,17 +680,37 @@ void remove_watch(Vst3 *v, Watch &watch) {
   // Releasing a plugin object can call back into the run loop. Detach the
   // record first so it cannot remove this source or handler a second time.
   watch = {};
-  destroy_source(v, source);
+  if (source)  // a watch of a lost editor has none left
+    destroy_source(v, source);
   handler->release();
 }
 
+// A slot is taken while it holds a handler, with or without a source.
 void clear_watches(Vst3 *v) {
   for (Timer &t : v->timers)
-    if (t.source)
+    if (t.handler)
       remove_watch(v, t);
   for (Fd &f : v->fds)
-    if (f.source)
+    if (f.handler)
       remove_watch(v, f);
+}
+
+// The editor's display is gone. Its sources would keep firing against it,
+// a hung-up descriptor on every loop pass, so they go now, without a call
+// into the plugin. The handlers stay held and are released where they
+// would have been: when the plugin unregisters them, when a later view is
+// released, or at unload.
+void stop_watches(Vst3 *v) {
+  for (Timer &t : v->timers)
+    if (t.source) {
+      destroy_source(v, t.source);
+      t.source = nullptr;
+    }
+  for (Fd &f : v->fds)
+    if (f.source) {
+      destroy_source(v, f.source);
+      f.source = nullptr;
+    }
 }
 
 void release_view(Vst3 *v) {
@@ -702,7 +754,7 @@ tresult PLUGIN_API PlugFrame::registerEventHandler(Linux::IEventHandler *handler
   if (v_->stopping_run_loop)
     return kResultFalse;
   for (Fd &f : v_->fds) {
-    if (f.source)
+    if (f.handler)
       continue;
     f.v = v_;
     f.handler = handler;
@@ -721,12 +773,14 @@ tresult PLUGIN_API PlugFrame::registerEventHandler(Linux::IEventHandler *handler
 
 tresult PLUGIN_API PlugFrame::unregisterEventHandler(
     Linux::IEventHandler *handler) {
+  // One handler may serve several descriptors and is unregistered once.
+  bool found = false;
   for (Fd &f : v_->fds)
-    if (f.source && f.handler == handler) {
+    if (f.handler && f.handler == handler) {
       remove_watch(v_, f);
-      return kResultOk;
+      found = true;
     }
-  return kResultFalse;
+  return found ? kResultOk : kResultFalse;
 }
 
 tresult PLUGIN_API PlugFrame::registerTimer(Linux::ITimerHandler *handler,
@@ -736,7 +790,7 @@ tresult PLUGIN_API PlugFrame::registerTimer(Linux::ITimerHandler *handler,
   if (v_->stopping_run_loop)
     return kResultFalse;
   for (Timer &t : v_->timers) {
-    if (t.source)
+    if (t.handler)
       continue;
     t.v = v_;
     t.handler = handler;
@@ -759,7 +813,7 @@ tresult PLUGIN_API PlugFrame::registerTimer(Linux::ITimerHandler *handler,
 
 tresult PLUGIN_API PlugFrame::unregisterTimer(Linux::ITimerHandler *handler) {
   for (Timer &t : v_->timers)
-    if (t.source && t.handler == handler) {
+    if (t.handler && t.handler == handler) {
       remove_watch(v_, t);
       return kResultOk;
     }
@@ -767,6 +821,27 @@ tresult PLUGIN_API PlugFrame::unregisterTimer(Linux::ITimerHandler *handler) {
 }
 
 // --- the module ---------------------------------------------------------------
+
+#ifdef _WIN32
+// What a Windows module is, for the Windows plugin host's build. Its editor
+// sits in a window of Windows' kind.
+const FIDString editor_platform = kPlatformTypeHWND;
+
+// That host is handed the module itself: the Linux side has found it in its
+// bundle (wine.c), where the file system is its own.
+std::string library_in(const std::string &path) { return path; }
+
+// The module is the Windows plugin, with no bridge's bundle around it.
+bool bridge_module_present(const char *) { return true; }
+
+// A Windows module is entered and left without an argument.
+bool enter_module(Vst3 *v) {
+  auto entry = (bool (*)())dlsym(v->library, "InitDll");
+  v->module_exit = (bool (*)())dlsym(v->library, "ExitDll");
+  return !entry || entry();
+}
+#else
+const FIDString editor_platform = kPlatformTypeX11EmbedWindowID;
 
 // A bundle is a directory with the shared object under Contents/<arch>; an
 // older plugin may be the shared object itself.
@@ -792,20 +867,48 @@ std::string library_in(const std::string &path) {
   return found;
 }
 
+// yabridge may show a desktop dialog from its library constructor. Refuse
+// dangling Windows module links before dlopen, for scans and live inserts.
+bool bridge_module_present(const char *path) {
+  std::string bundle = path;
+  while (!bundle.empty() && bundle.back() == '/') bundle.pop_back();
+  std::string name = bundle.substr(bundle.find_last_of('/') + 1);
+  for (const char *architecture : {"x86_64-win", "i386-win"}) {
+    std::string module = bundle + "/Contents/" + architecture + "/" + name;
+    struct stat link, target;
+    if (lstat(module.c_str(), &link) != 0 || !S_ISLNK(link.st_mode)) continue;
+    if (stat(module.c_str(), &target) != 0 || !S_ISREG(target.st_mode)) {
+      fprintf(stderr, "%s does not contain a Windows VST3 module: %s. "
+              "Restore the original Windows plugin, then sync and rescan.\n",
+              path, module.c_str());
+      return false;
+    }
+    break;
+  }
+  return true;
+}
+
+bool enter_module(Vst3 *v) {
+  auto entry = (bool (*)(void *))dlsym(v->library, "ModuleEntry");
+  v->module_exit = (bool (*)())dlsym(v->library, "ModuleExit");
+  return !entry || entry(v->library);
+}
+#endif
+
 bool open_module(Vst3 *v, const char *path) {
   std::string library = library_in(path);
   if (library.empty()) {
     fprintf(stderr, "no plugin library in %s\n", path);
     return false;
   }
+  if (!bridge_module_present(path))
+    return false;
   v->library = dlopen(library.c_str(), RTLD_NOW | RTLD_LOCAL);
   if (!v->library) {
     fprintf(stderr, "cannot load %s: %s\n", library.c_str(), dlerror());
     return false;
   }
-  auto entry = (bool (*)(void *))dlsym(v->library, "ModuleEntry");
-  v->module_exit = (bool (*)())dlsym(v->library, "ModuleExit");
-  if (entry && !entry(v->library)) {
+  if (!enter_module(v)) {
     fputs("the module refused to initialise\n", stderr);
     return false;
   }
@@ -840,7 +943,7 @@ bool instantiate(Vst3 *v, const TUID cid, int32 scan_class = -1) {
     PClassInfo info;
     if (v->factory->getClassInfo(i, &info) == kResultOk &&
         memcmp(info.cid, cid, sizeof(TUID)) == 0) {
-      host_set_plugin_name(v->h, info.name);
+      host_set_plugin_name(v->h, text_of(info.name).c_str());
       break;
     }
   }
@@ -937,6 +1040,29 @@ bool accepts_width(Vst3 *v, unsigned width) {
          main_bus_channels(v, kOutput) == (int)width;
 }
 
+// Ask for the chain's width and switch on the main buses alone, before an
+// activation. A plugin that can take the width says so, and the catalogue
+// was told the same answer when the bundle was scanned. A reload asks
+// again, since a plugin that changed its buses wants to be told anew.
+bool arrange_buses(Host *h, Vst3 *v) {
+  if (!accepts_width(v, host_channels(h))) {
+    fputs("the plugin's main buses do not match the chain's channels\n",
+          stderr);
+    return false;
+  }
+  // Only the main buses carry audio; everything else stays off.
+  v->main_in = main_bus(v, kInput);
+  v->main_out = main_bus(v, kOutput);
+  for (BusDirection direction : {kInput, kOutput})
+    for (int32 i = 0; i < v->component->getBusCount(kAudio, direction); ++i)
+      v->component->activateBus(kAudio, direction, i,
+                                i == (direction == kInput ? v->main_in : v->main_out));
+  for (BusDirection direction : {kInput, kOutput})
+    for (int32 i = 0; i < v->component->getBusCount(kEvent, direction); ++i)
+      v->component->activateBus(kEvent, direction, i, false);
+  return true;
+}
+
 void release_plugin(Vst3 *v) {
   if (v->component_point && v->controller_point) {
     v->component_point->disconnect(v->controller_point);
@@ -979,35 +1105,30 @@ bool vst3_load(Host *h, char **arguments) {
   }
   if (!open_module(v, arguments[0]) || !instantiate(v, cid))
     return false;
-  // Ask for the chain's width; a plugin that can take it says so, and the
-  // catalogue was told the same answer when the bundle was scanned.
-  if (!accepts_width(v, host_channels(h))) {
-    fputs("the plugin's main buses do not match the chain's channels\n",
-          stderr);
+  if (!arrange_buses(h, v))
     return false;
-  }
   if (v->processor->canProcessSampleSize(kSample32) != kResultTrue) {
     fputs("the plugin cannot process 32-bit audio\n", stderr);
     return false;
   }
-  // Only the main buses carry audio; everything else stays off.
-  v->main_in = main_bus(v, kInput);
-  v->main_out = main_bus(v, kOutput);
-  for (BusDirection direction : {kInput, kOutput})
-    for (int32 i = 0; i < v->component->getBusCount(kAudio, direction); ++i)
-      v->component->activateBus(kAudio, direction, i,
-                                i == (direction == kInput ? v->main_in : v->main_out));
-  for (BusDirection direction : {kInput, kOutput})
-    for (int32 i = 0; i < v->component->getBusCount(kEvent, direction); ++i)
-      v->component->activateBus(kEvent, direction, i, false);
 
   int32 count = v->controller->getParameterCount();
   v->in_changes.reserve((size_t)count);
   v->out_changes.reserve((size_t)count);
+  v->has_bypass = false;
+  v->bypass_desired = 0.0;
+  v->bypass_sent = -1.0;
   for (int32 i = 0; i < count; ++i) {
     ParameterInfo info;
-    if (v->controller->getParameterInfo(i, info) != kResultOk ||
-        (info.flags & ParameterInfo::kIsHidden))
+    if (v->controller->getParameterInfo(i, info) != kResultOk)
+      continue;
+    if ((info.flags & ParameterInfo::kIsBypass) && !v->has_bypass) {
+      v->has_bypass = true;
+      v->bypass_id = info.id;
+      v->controller->setParamNormalized(info.id, 0.0);
+      continue;
+    }
+    if (info.flags & (ParameterInfo::kIsHidden | ParameterInfo::kIsBypass))
       continue;
     auto *r = new Record();
     r->id = info.id;
@@ -1038,8 +1159,8 @@ bool vst3_load(Host *h, char **arguments) {
   // scanner already assumes. Creating a view here only to release it again
   // is not a harmless question: a plugin can leave a callback to that view
   // behind, and Elgato EQ 1.3.0 ends its process with a pure virtual call on
-  // the activation that follows. The daemon never activates twice in one
-  // process, so a view created after activation is the only kind it sees.
+  // the activation that follows. So no view is created before the first
+  // activation; one opened later stays through a reload (vst3_reload).
   host_set_has_editor(h, true);
   return true;
 }
@@ -1067,7 +1188,7 @@ bool vst3_activate(Host *h) {
   ProcessSetup setup;
   setup.processMode = kRealtime;
   setup.symbolicSampleSize = kSample32;
-  setup.maxSamplesPerBlock = MAX_FRAMES;
+  setup.maxSamplesPerBlock = (int32)host_max_block(h);
   setup.sampleRate = host_rate(h);
   if (v->processor->setupProcessing(setup) != kResultOk) {
     fputs("the plugin refused the processing setup\n", stderr);
@@ -1140,6 +1261,9 @@ bool vst3_activate(Host *h) {
   v->data.outputs = v->out_buses.data();
   v->data.inputParameterChanges = &v->in_changes;
   v->data.outputParameterChanges = &v->out_changes;
+  // A reload asked for before or during this activation is answered by it,
+  // not by another one after it, which could go round for ever.
+  v->restart_requested = false;
   return true;
 }
 
@@ -1182,6 +1306,18 @@ void vst3_process(Host *h, uint32_t frames, float *const *in,
                   float *const *out) {
   Vst3 *v = of(h);
   unsigned channels = host_channels(h);
+  // A reload is under way: let go of the plugin and play silence until the
+  // main thread has activated it again. The plugin is not called at all
+  // meanwhile, and the main thread waits for this block before it touches
+  // the plugin or the buffers below.
+  int restart = v->restart.load();
+  if (restart != RESTART_NONE) {
+    if (restart == RESTART_HOLD)
+      v->restart = RESTART_HELD;
+    for (unsigned i = 0; i < channels; ++i)
+      memset(out[i], 0, frames * sizeof(float));
+    return;
+  }
   for (unsigned i = 0; i < channels; ++i) {
     v->in_ptrs[i] = in[i];
     v->out_ptrs[i] = out[i];
@@ -1200,11 +1336,22 @@ void vst3_process(Host *h, uint32_t frames, float *const *in,
       queue->addPoint(0, wanted, index);
     r->last_sent = wanted;
   }
+  if (v->has_bypass) {
+    double wanted = v->bypass_desired.load();
+    if (wanted != v->bypass_sent) {
+      int32 index;
+      IParamValueQueue *queue = v->in_changes.addParameterData(v->bypass_id, index);
+      if (queue)
+        queue->addPoint(0, wanted, index);
+      v->bypass_sent = wanted;
+    }
+  }
   v->data.numSamples = (int32)frames;
   v->in_buses[(size_t)v->main_in].silenceFlags = 0;  // the side inputs stay silent
   for (AudioBusBuffers &bus : v->out_buses)
     bus.silenceFlags = 0;
   tresult result = v->processor->process(v->data);
+  host_processing_result(h, result == kResultOk, frames);
   if (result != kResultOk)
     for (unsigned i = 0; i < channels; ++i)
       memset(out[i], 0, frames * sizeof(float));
@@ -1234,10 +1381,42 @@ void vst3_process(Host *h, uint32_t frames, float *const *in,
 
 // --- main thread --------------------------------------------------------------
 
+// The reload the plugin asked for (kReloadComponent, or kIoChanged for a
+// new bus layout), one step per tick, in place rather than in a new
+// process. First the audio thread is asked to let go; on its next block it
+// stops calling the plugin and plays silence. Once it has, the plugin is
+// stopped and deactivated, asked for the chain's width again with its main
+// buses switched on, set up with the same rate and block size, and
+// activated and started again, which reads its latency anew for the tick to
+// report like any change. The block after that calls the plugin again. The
+// instance, its controller and an open editor are the same ones throughout,
+// so the plugin keeps its parameters and state without a round trip. A node
+// with no cycles running holds the request until audio comes back, since
+// nothing can say the audio thread is not about to call the plugin. A
+// plugin that will not take the width or activate again ends the helper,
+// and is never called while inactive.
+void vst3_reload(Host *h, Vst3 *v) {
+  int state = v->restart.load();
+  if (state == RESTART_NONE) {
+    if (v->restart_requested.exchange(false) && v->active)
+      v->restart = RESTART_HOLD;
+    return;
+  }
+  if (state != RESTART_HELD)
+    return;
+  vst3_deactivate(h);
+  if (!arrange_buses(h, v) || !vst3_activate(h)) {
+    // Still held, so the audio thread never calls the inactive plugin.
+    host_fail(h, "the plugin did not activate again after asking to be reloaded");
+    return;
+  }
+  v->restart = RESTART_NONE;
+  fputs("trace: the plugin asked to be reloaded and was activated again\n", stderr);
+}
+
 void vst3_main_thread(Host *h) {
   Vst3 *v = of(h);
-  if (v->restart_requested.exchange(false))
-    host_fail(h, "the plugin asked to be reloaded");
+  vst3_reload(h, v);
   bool refresh = v->values_changed.exchange(false);
   for (Record *r : v->records) {
     // The daemon speaks plain values; the processor takes normalised ones.
@@ -1270,20 +1449,31 @@ bool vst3_editor_open(Host *h) {
     host_set_has_editor(h, false);  // now known for certain
     return false;
   }
-  if (v->view->isPlatformTypeSupported(kPlatformTypeX11EmbedWindowID) !=
-      kResultTrue) {
+  if (v->view->isPlatformTypeSupported(editor_platform) != kResultTrue) {
     v->view->release();
     v->view = nullptr;
     host_set_has_editor(h, false);
     return false;
   }
   v->view->setFrame(v->frame);
+#ifdef _WIN32
+  // A Windows editor is told the scale it is shown at, before it is asked
+  // for its size. An X11 editor reads the display's own settings.
+  IPlugViewContentScaleSupport *scaled = nullptr;
+  if (v->view->queryInterface(IID(IPlugViewContentScaleSupport),
+                              (void **)&scaled) == kResultOk &&
+      scaled) {
+    scaled->setContentScaleFactor(
+        (IPlugViewContentScaleSupport::ScaleFactor)host_editor_scale(h));
+    scaled->release();
+  }
+#endif
   ViewRect rect;
   if (v->view->getSize(&rect) == kResultOk && rect.getWidth() > 0 &&
       rect.getHeight() > 0)
     host_resize_editor(h, (unsigned)rect.getWidth(), (unsigned)rect.getHeight());
-  if (v->view->attached((void *)(uintptr_t)host_window(h),
-                        kPlatformTypeX11EmbedWindowID) != kResultOk) {
+  if (v->view->attached((void *)(uintptr_t)host_window(h), editor_platform) !=
+      kResultOk) {
     release_view(v);
     return false;
   }
@@ -1308,7 +1498,9 @@ void vst3_editor_close(Host *h) {
 void vst3_editor_lost(Host *h) {
   // The view's window is inside a display that is gone; removing it would
   // go through that display. It stays until this process exits.
-  of(h)->view = nullptr;
+  Vst3 *v = of(h);
+  v->view = nullptr;
+  stop_watches(v);
 }
 
 bool vst3_editor_idle(Host *) { return false; }
@@ -1356,21 +1548,26 @@ extern "C" const Backend vst3_backend = {
     vst3_latency,
     true,
     0,
+    nullptr,
+    nullptr,
+    false,  // guards_input: a plugin's input is checked by the host
+    false,  // foreign_window_hints: an editor's size hints are its own
 };
 
 // --- the scanner ------------------------------------------------------------
 
 // Describe every audio plugin in one bundle as JSON, for the daemon's
 // catalogue. Each is created once, wired to its controller, and asked about
-// its buses, parameters and editor, then let go.
-extern "C" int vst3_scan(const char *path) {
+// its buses, parameters and editor, then let go. The description goes to
+// `out` and names the bundle by `name`.
+extern "C" int vst3_scan(const char *path, const char *name, FILE *out) {
   fputs("trace: scan VST3: module load\n", stderr);
   Vst3 v;
   if (!open_module(&v, path))
     return 1;
-  printf("{\"file\":");
-  json_string(path);
-  printf(",\"plugins\":[");
+  fprintf(out, "{\"file\":");
+  json_text(out, name);
+  fprintf(out, ",\"plugins\":[");
   fputs("trace: scan VST3: factory classes\n", stderr);
   int32 count = v.factory->countClasses();
   IPluginFactory2 *factory2 = nullptr;
@@ -1380,14 +1577,14 @@ extern "C" int vst3_scan(const char *path) {
     fprintf(stderr, "trace: scan VST3 class %d: class info and component\n", i);
     PClassInfo info;
     if (v.factory->getClassInfo(i, &info) != kResultOk ||
-        strcmp(info.category, kVstAudioEffectClass) != 0)
+        strncmp(info.category, kVstAudioEffectClass, sizeof(info.category)) != 0)
       continue;
     std::string vendor, subcategories;
     if (factory2) {
       PClassInfo2 info2;
       if (factory2->getClassInfo2(i, &info2) == kResultOk) {
-        vendor = info2.vendor;
-        subcategories = info2.subCategories;
+        vendor = text_of(info2.vendor);
+        subcategories = text_of(info2.subCategories);
       }
     }
     if (!instantiate(&v, info.cid, i)) {
@@ -1395,15 +1592,15 @@ extern "C" int vst3_scan(const char *path) {
       release_plugin(&v);
       continue;
     }
-    printf("%s{\"id\":", first ? "" : ",");
+    fprintf(out, "%s{\"id\":", first ? "" : ",");
     first = false;
-    json_string(hex_of(info.cid).c_str());
-    printf(",\"name\":");
-    json_string(info.name);
-    printf(",\"vendor\":");
-    json_string(vendor.c_str());
+    json_text(out, hex_of(info.cid).c_str());
+    fprintf(out, ",\"name\":");
+    json_text(out, text_of(info.name).c_str());
+    fprintf(out, ",\"vendor\":");
+    json_text(out, vendor.c_str());
     // Sub-categories read "Fx|Reverb"; the daemon groups by them.
-    printf(",\"features\":[");
+    fprintf(out, ",\"features\":[");
     size_t start = 0;
     bool first_feature = true;
     while (start <= subcategories.size()) {
@@ -1412,9 +1609,9 @@ extern "C" int vst3_scan(const char *path) {
         end = subcategories.size();
       if (end > start) {
         if (!first_feature)
-          putchar(',');
+          fputc(',', out);
         first_feature = false;
-        json_string(subcategories.substr(start, end - start).c_str());
+        json_text(out, subcategories.substr(start, end - start).c_str());
       }
       start = end + 1;
     }
@@ -1426,19 +1623,20 @@ extern "C" int vst3_scan(const char *path) {
     fprintf(stderr, "trace: scan VST3 class %d: buses and parameters\n", i);
     int default_in = main_bus_channels(&v, kInput);
     int default_out = main_bus_channels(&v, kOutput);
-    printf("],\"audioIns\":%d,\"audioOuts\":%d", default_in, default_out);
+    fprintf(out, "],\"audioIns\":%d,\"audioOuts\":%d", default_in, default_out);
     // Whether a VST3 plugin has an editor can only be learnt by creating
     // one, which for a module of two hundred plugins is most of a minute.
     // Nearly every VST3 plugin ships one, so the catalogue assumes it does;
     // the host finds out for certain when the editor is asked for.
-    printf(",\"gui\":true");
-    printf(",\"params\":[");
+    fprintf(out, ",\"gui\":true");
+    fprintf(out, ",\"params\":[");
     int32 parameters = v.controller->getParameterCount();
     bool first_param = true;
     for (int32 p = 0; p < parameters; ++p) {
       ParameterInfo pinfo;
+      // The plugin's own bypass is left out: the chain has a Bypass of its own.
       if (v.controller->getParameterInfo(p, pinfo) != kResultOk ||
-          (pinfo.flags & ParameterInfo::kIsHidden))
+          (pinfo.flags & (ParameterInfo::kIsHidden | ParameterInfo::kIsBypass)))
         continue;
       double minimum = v.controller->normalizedParamToPlain(pinfo.id, 0.0);
       double maximum = v.controller->normalizedParamToPlain(pinfo.id, 1.0);
@@ -1446,18 +1644,23 @@ extern "C" int vst3_scan(const char *path) {
           pinfo.id, pinfo.defaultNormalizedValue);
       if (minimum > maximum)
         std::swap(minimum, maximum);
-      printf("%s{\"id\":%u,\"name\":", first_param ? "" : ",",
-             (unsigned)pinfo.id);
+      // A NaN or infinite bound or default has no JSON number and no usable
+      // range, so the parameter is left out, as the LV2 scanner does.
+      if (!std::isfinite(minimum) || !std::isfinite(maximum) || !std::isfinite(fallback))
+        continue;
+      fprintf(out, "%s{\"id\":%u,\"name\":", first_param ? "" : ",",
+              (unsigned)pinfo.id);
       first_param = false;
-      json_string(utf8(pinfo.title).c_str());
-      printf(",\"module\":");
-      json_string(utf8(pinfo.units).c_str());
-      printf(",\"min\":%.9g,\"max\":%.9g,\"default\":%.9g,\"readonly\":%s,"
-             "\"stepped\":%s,\"enum\":%s}",
-             minimum, maximum, fallback,
-             (pinfo.flags & ParameterInfo::kIsReadOnly) ? "true" : "false",
-             pinfo.stepCount > 0 ? "true" : "false",
-             (pinfo.flags & ParameterInfo::kIsList) ? "true" : "false");
+      json_text(out, utf8(pinfo.title).c_str());
+      fprintf(out, ",\"module\":");
+      json_text(out, utf8(pinfo.units).c_str());
+      fprintf(out,
+              ",\"min\":%.9g,\"max\":%.9g,\"default\":%.9g,\"readonly\":%s,"
+              "\"stepped\":%s,\"enum\":%s}",
+              minimum, maximum, fallback,
+              (pinfo.flags & ParameterInfo::kIsReadOnly) ? "true" : "false",
+              pinfo.stepCount > 0 ? "true" : "false",
+              (pinfo.flags & ParameterInfo::kIsList) ? "true" : "false");
     }
     // The chain widths this plugin can be inserted at, out of the ones the
     // host carries. Each answer is the one a load would get: the default
@@ -1469,7 +1672,7 @@ extern "C" int vst3_scan(const char *path) {
     // width is listed with none and offered nowhere, rather than failing
     // at load.
     static_assert(MAX_CHANNELS == 2, "accepts_width knows the arrangement of each width the host carries");
-    printf("],\"widths\":[");
+    fprintf(out, "],\"widths\":[");
     fprintf(stderr, "trace: scan VST3 class %d: width probes\n", i);
     bool first_width = true, asked = false;
     for (unsigned width = 1; width <= MAX_CHANNELS; ++width) {
@@ -1487,14 +1690,14 @@ extern "C" int vst3_scan(const char *path) {
       }
       if (!accepted)
         continue;
-      printf("%s%u", first_width ? "" : ",", width);
+      fprintf(out, "%s%u", first_width ? "" : ",", width);
       first_width = false;
     }
-    printf("]}");
+    fprintf(out, "]}");
     fprintf(stderr, "trace: scan VST3 class %d: release\n", i);
     release_plugin(&v);
   }
-  puts("]}");
+  fputs("]}\n", out);
   fputs("trace: scan VST3: module release\n", stderr);
   if (factory2)
     factory2->release();

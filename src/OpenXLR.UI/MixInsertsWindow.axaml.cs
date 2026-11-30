@@ -12,14 +12,9 @@ public partial class MixInsertsWindow : Window
         InitializeComponent();
     }
 
-    private SoundCheckWindow? _soundCheck;
-    private void OnSoundCheck(object? sender, RoutedEventArgs e)
+    private void OnMicSetup(object? sender, RoutedEventArgs e)
     {
-        if (Chain is not { CanSoundCheck: true } chain) return;
-        if (_soundCheck is not null) { _soundCheck.Activate(); return; }
-        _soundCheck = new SoundCheckWindow { DataContext = chain.SoundCheck };
-        _soundCheck.Closed += (_, _) => _soundCheck = null;
-        _soundCheck.Show(this);
+        if (Chain is { CanMicSetup: true } chain) MicSetupWindow.Open(this, chain.MicSetup);
     }
 
     private InsertsViewModel? Chain => DataContext as InsertsViewModel;
@@ -59,6 +54,11 @@ public partial class MixInsertsWindow : Window
     private void OnInsertControls(object? sender, RoutedEventArgs e)
     {
         if ((sender as Control)?.DataContext is InsertViewModel ins) InsertWindows.OpenControls(this, ins);
+    }
+
+    private async void OnInsertPluginUi(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is InsertViewModel ins) await ins.Owner.ShowNativeEditorAsync(ins);
     }
 
     private void OnInsertUp(object? sender, RoutedEventArgs e)

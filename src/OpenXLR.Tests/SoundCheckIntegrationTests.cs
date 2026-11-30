@@ -7,9 +7,14 @@ namespace OpenXLR.Tests;
 public sealed partial class SoundCheckIntegrationTests
 {
     [MonitorPipeWireFact]
-    public async Task TheDrySampleLoopsThroughLiveProcessingAndStopRestoresTheMicrophone()
+    public Task TheDrySampleLoopsThroughLiveProcessingAndStopRestoresTheMicrophone()
+        => CheckMicrophoneLoop(clipGuard: false);
+
+    internal static async Task CheckMicrophoneLoop(bool clipGuard)
     {
         const string channel = "xlr1";
+        double take = clipGuard ? .95 : .25;
+        bool limiting = clipGuard;
         var pw = new PipeWireAdapter();
         using var registry = pw.WatchGraph();
         using var mixer = new Mixer(pw);
@@ -24,22 +29,24 @@ public sealed partial class SoundCheckIntegrationTests
                 new("xlr2", "Second microphone") { InputPair = 1 }],
         });
         mixer.SetMonitorOutputs(["soundcheck_output"]);
+        if (clipGuard) mixer.SetSoftClipGuard(true);
         using var firstStop = new CancellationTokenSource();
         using var secondStop = new CancellationTokenSource();
-        Task<ProcessResult> first = Play(.25, firstStop.Token);
+        Task<ProcessResult> first = Play(take, firstStop.Token);
         Task<ProcessResult>? second = null;
         try
         {
             // Observe the generator in the live output before recording. On
             // slower session managers a newly launched stream first carries
             // silence; recording that startup is valid, but not this fixture.
-            AssertSound(.25);
+            AssertSound(take);
             mixer.SoundCheck(channel, "record");
             Assert.True(SpinWait.SpinUntil(() =>
             {
                 mixer.EnsureFilterRoutes(); mixer.EnsureCellLevels();
                 return mixer.Snapshot().SoundCheck.Seconds >= .5;
             }, TimeSpan.FromSeconds(5)), System.Text.Json.JsonSerializer.Serialize(mixer.Snapshot().SoundCheck) + pw.Run("pw-link", "-l") + (first.IsCompleted ? (await first).Stderr : "generator running"));
+            AssertSound(take);
             Assert.Equal(channel, mixer.SoundCheckChannel);
             Assert.Equal("Stop Sound Check on Microphone first.", Assert.Throws<InvalidOperationException>(() => mixer.SoundCheck("xlr2", "record")).Message);
             mixer.SoundCheck(channel, "loop");
@@ -53,22 +60,33 @@ public sealed partial class SoundCheckIntegrationTests
             Assert.False(mixer.SetHardwareMicMonitor(true));
             firstStop.Cancel(); await first;
             second = Play(.75, secondStop.Token);
-            AssertSound(.25);
+            AssertSound(take);
+            if (clipGuard)
+            {
+                mixer.SetSoftClipGuard(false);
+                limiting = false;
+                AssertSound(take);
+                mixer.SetSoftClipGuard(true);
+                limiting = true;
+                AssertSound(take);
+            }
             mixer.SetLowCutHz(120);
             AssertSound(0); // The sample enters before the current software DSP.
             mixer.SetLowCutHz(0);
-            AssertSound(.25);
-            mixer.SetLevel(channel, "monitor", .5); AssertSound(.25 * Math.Pow(.5, 3));
+            AssertSound(take);
+            mixer.SetLevel(channel, "monitor", .5); AssertSound(take, .5);
             mixer.SetLevel(channel, "monitor", 1);
             mixer.SoundCheck(channel, "live");
             AssertSound(.75);
             mixer.SoundCheck(channel, "loop");
-            AssertSound(.25);
+            AssertSound(take);
             mixer.SoundCheck(channel, "stop");
             AssertSound(.75);
             Assert.Null(mixer.Snapshot().SoundCheck.Channel);
             Assert.Null(mixer.SoundCheckChannel);
-            Assert.True(mixer.SetHardwareMicMonitor(true));
+            // The Pro's direct path comes back once the session ends, unless
+            // the soft ClipGuard is still processing the channel.
+            Assert.Equal(!clipGuard, mixer.SetHardwareMicMonitor(true));
             mixer.SetHardwareMicMonitor(false);
             Assert.True(SpinWait.SpinUntil(() => pw.FindNodeId("OpenXLR_soundcheck_" + channel) is null, TimeSpan.FromSeconds(3)));
             mixer.SoundCheck(channel, "record");
@@ -105,9 +123,14 @@ public sealed partial class SoundCheckIntegrationTests
             if (second is not null) await second;
         }
 
+        // The player asks for the graph's default quantum. Destroying the
+        // helper below cuts the channel off the microphone for a moment, and
+        // PipeWire 1.0 left the test's remap-source microphone silent when
+        // the two halves rejoined at different quanta; a player at pw-cat's
+        // 100 ms default ran its half at 2048 against the meters' 1024.
         static Task<ProcessResult> Play(double value, CancellationToken cancel) => ProcessRunner.RunAsync("python3", ["-c", """
             import subprocess, struct, sys
-            args = ['--format=f32', '--rate=48000', '--channels=2']
+            args = ['--format=f32', '--rate=48000', '--channels=2', '--latency=1024']
             if '--raw' in subprocess.check_output(['pw-cat', '--help'], text=True): args.append('--raw')
             p = subprocess.Popen(['pw-cat', '--playback', *args, '--properties={ node.link-group = openxlr-test-playback }', '--target', 'soundcheck_signal', '-'], stdin=subprocess.PIPE)
             try: p.communicate(struct.pack('<ff', *([float(sys.argv[1])] * 2)) * (48000 * 45), timeout=50)
@@ -116,9 +139,11 @@ public sealed partial class SoundCheckIntegrationTests
                 p.wait()
             """, value.ToString(System.Globalization.CultureInfo.InvariantCulture)], TimeSpan.FromSeconds(55), cancel: cancel);
 
-        static void AssertSound(double expected)
+        void AssertSound(double expected, double level = 1)
         {
-            var result = CaptureSound(expected);
+            Assert.Equal(limiting, mixer.SoftClipGuard);
+            double limited = limiting ? Math.Min(expected, Math.Pow(10, -3.0 / 20)) : expected;
+            var result = CaptureSound(limited * Math.Pow(level, 3));
             Assert.True(result.Ok, result.StdoutText + result.Stderr);
         }
     }

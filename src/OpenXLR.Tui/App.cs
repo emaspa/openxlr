@@ -38,34 +38,58 @@ internal sealed class App
     private readonly List<View> _views;
     private int _helpScroll;
     private string _message = string.Empty;
-    private DateTime _messageUntil = DateTime.MinValue;
+    private long? _messageAt;
     private bool _help;
     private string? _promptTitle;
     private string _promptText = string.Empty;
     private Action<string>? _promptDone;
+    private int _promptLimit = 64;
+
+    private long _importSeen;
+
+    private Task<string?>? _historyRequest;
+    private bool _historyRedo;
+    private string? _historyLine;
+    private bool _historyFailed;
 
     private Theme _chosenTheme;
     private bool _skinOverride;
+    private int _skinFilesChanged;
     private int _systemScheme;
 
     /// <param name="theme">The skin chosen for this run, saved or given at launch.</param>
     /// <param name="appearanceMode">Material's saved mode.</param>
     /// <param name="skinOverride">True when <c>--skin</c> or <c>OPENXLR_SKIN</c> chose the skin, which holds Material dark.</param>
-    public App(DaemonLink link, Theme theme, string appearanceMode = AppearanceModes.System, bool skinOverride = false)
+    /// <param name="time">The clock for temporary notices and feed confirmations.</param>
+    /// <param name="views">The tabs, for a test; the nine sections otherwise.</param>
+    /// <param name="wantedSkin">The id asked for when it differs from the theme's, as for a skin whose folder is missing.</param>
+    public App(DaemonLink link, Theme theme, string appearanceMode = AppearanceModes.System, bool skinOverride = false, TimeProvider? time = null,
+        IEnumerable<View>? views = null, string? wantedSkin = null)
     {
+        Time = time ?? TimeProvider.System;
         Link = link;
         Theme = _chosenTheme = theme;
+        WantedSkin = wantedSkin is { Length: > 0 } ? wantedSkin : theme.Id;
         AppearanceMode = AppearanceModes.Normalize(appearanceMode);
         _skinOverride = skinOverride;
         ApplyAppearance();
-        _views =
+        _views = views is not null ? [.. views] :
         [
             new MixerView(), new MatrixView(), new InputsView(), new OutputsView(), new AppsView(),
-            new InsertsView(), new ProfilesView(), new OptionsView(),
+            new InsertsView(), new ProfilesView(), new OptionsView(), new SoundsView(),
         ];
     }
 
     public DaemonLink Link { get; }
+    internal TimeProvider Time { get; }
+    internal long KeyRevision { get; private set; }
+
+    /// <summary>
+    /// Changes each time this client sends <c>undo</c> or <c>redo</c>, so an
+    /// editor that holds its own recent edits over older reports lets them go
+    /// and shows what the step put back.
+    /// </summary>
+    internal long HistoryRevision { get; private set; }
 
     /// <summary>The palette being drawn with: the chosen skin, or Material's light palette in its place.</summary>
     public Theme Theme { get; private set; }
@@ -73,10 +97,19 @@ internal sealed class App
     /// <summary>Material's mode: system, light or dark.</summary>
     public string AppearanceMode { get; private set; }
 
+    /// <summary>
+    /// The id of the skin asked for, which outlives a fall back to Material
+    /// while that skin's folder is gone, so the skin returns with its folder.
+    /// </summary>
+    public string WantedSkin { get; private set; }
+
     /// <summary>True while the palette depends on the desktop's preference, so the portal is worth watching.</summary>
     public bool FollowsSystem => !_skinOverride && _chosenTheme.Id == "default" && AppearanceMode == AppearanceModes.System;
 
     public bool Running { get; private set; } = true;
+
+    /// <summary>The last failure a frame or a key caught, for the tests; never cleared.</summary>
+    internal Exception? LastFailure { get; private set; }
 
     public int Tab { get; private set; }
 
@@ -92,23 +125,41 @@ internal sealed class App
     /// <summary>A sentence on the bottom line for a few seconds.</summary>
     public void Say(string message)
     {
+        _historyLine = null;
         _message = message;
-        _messageUntil = DateTime.UtcNow.AddSeconds(4);
+        _messageAt = Time.GetTimestamp();
     }
 
     /// <summary>Asks for a line of text, and calls back when it is typed rather than cancelled.</summary>
-    public void Ask(string title, string initial, Action<string> done)
+    /// <param name="limit">The most characters the line takes: 64 for a name, more for a file's path.</param>
+    public void Ask(string title, string initial, Action<string> done, int limit = 64)
     {
         _promptTitle = title;
         _promptText = initial;
         _promptDone = done;
+        _promptLimit = limit;
     }
 
     /// <summary>Wear a skin chosen in Options; it replaces a launch override.</summary>
-    public void UseTheme(Theme theme)
+    /// <param name="wantedSkin">The id chosen, when the theme fell back to Material because it could not be read.</param>
+    public void UseTheme(Theme theme, string? wantedSkin = null)
     {
         _chosenTheme = theme;
+        WantedSkin = wantedSkin is { Length: > 0 } ? wantedSkin : theme.Id;
         _skinOverride = false;
+        ApplyAppearance();
+    }
+
+    /// <summary>
+    /// The skin's files changed on disk. Called from the watcher's thread;
+    /// the next frame reads the skin again on the drawing thread.
+    /// </summary>
+    public void NoteSkinFilesChanged() => Interlocked.Exchange(ref _skinFilesChanged, 1);
+
+    /// <summary>Read the skin asked for again; a launch override stays one.</summary>
+    internal void ReloadSkin()
+    {
+        _chosenTheme = SkinCatalog.Load(WantedSkin);
         ApplyAppearance();
     }
 
@@ -143,9 +194,14 @@ internal sealed class App
     public void Handle(KeyPress key)
     {
         if (key.Key == Key.None) return;
+        // Global keys do not reach the current view, but withdraw its confirmations too.
+        KeyRevision++;
         Link.ClearError();
+        _historyLine = null;
 
         if (key.Ctrl && key.Is('c')) { Stop(); return; }
+        // Ctrl+G marks a glitch wherever the keys are, a prompt included.
+        if (key.Ctrl && key.Is('g')) { MarkGlitch(); return; }
         if (Prompting) { Typing(key); return; }
         bool typing = Current.WantsText;
         if (!typing && key.Is('q')) { Stop(); return; }
@@ -171,10 +227,94 @@ internal sealed class App
             if (index < _views.Count) { Tab = index; return; }
         }
 
-        if (Current.Handle(key, this)) return;
+        // u and U belong to no section, so a view never sees them; a prompt
+        // and a filter that takes text keep them as letters. Ctrl+Z, Ctrl+Y
+        // and Ctrl+Shift+Z are the UI's keys: the terminal hands Ctrl+Z over
+        // as a key, since Ctrl+C is taken as input. Most terminals send
+        // Ctrl+Shift+Z as Ctrl+Z, so Ctrl+Y is the redo chord to document.
+        if (!typing && key.Key == Key.Char
+            && (!key.Ctrl && key.Char is 'u' or 'U' || key.Ctrl && key.Char is 'z' or 'y' or 'Z'))
+        {
+            History(redo: key.Char is 'U' or 'y' or 'Z');
+            return;
+        }
+
+        // A key whose change went nowhere says so, rather than doing nothing.
+        long unsent = Link.Unsent;
+        bool handled;
+        // A key that throws, on a state its tab did not expect, says so on
+        // the bottom line rather than closing the terminal mixer.
+        try { handled = Current.Handle(key, this); }
+        catch (Exception error)
+        {
+            LastFailure = error;
+            Say($"That key failed in {Current.Title}: {error.Message}");
+            return;
+        }
+        if (Link.Unsent != unsent) Say(DaemonLink.NotConnected);
+        if (handled) return;
 
         if (key.Is('q')) { Stop(); return; }
         if (!typing && key.Is('?')) { _help = true; return; }
+    }
+
+    /// <summary>
+    /// Ctrl+G: put a glitch marker on the daemon's timeline, which the next
+    /// diagnostics archive shows with what changed before it. A daemon that
+    /// refuses it says so on the bottom line, as any refused command does.
+    /// </summary>
+    private void MarkGlitch()
+    {
+        if (!Link.Connected) { Say("Not marked: the daemon is not connected"); return; }
+        Link.Send("markGlitch", body => body["label"] = "terminal mixer");
+        Say($"Glitch marked at {Time.GetLocalNow().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}");
+    }
+
+    /// <summary>
+    /// u and U: undo or redo the newest step of the daemon's history, which
+    /// every client shares. The keys send each fader move at once and the
+    /// link writes commands in order, so no move of ours is still on its way
+    /// when the undo goes out. The command carries no step id: the history
+    /// is not named before the press, and a move sent a moment earlier may
+    /// not be in the state yet. The answer reaches the bottom line in
+    /// <see cref="Draw"/>.
+    /// </summary>
+    private void History(bool redo)
+    {
+        if (!Link.Connected)
+        {
+            Say($"Not {(redo ? "redone" : "undone")}: the daemon is not connected");
+            return;
+        }
+        // A daemon from before the history leaves the field out.
+        if (Link.State?.History is null)
+        {
+            Say("Undo needs a newer daemon");
+            return;
+        }
+        HistoryRevision++;
+        _historyRedo = redo;
+        _historyRequest = Link.Request(redo ? "redo" : "undo", _ => { });
+    }
+
+    /// <summary>
+    /// The answer to the last undo or redo, once it came: the state sent
+    /// before it names the step that moved to the other side, or says what
+    /// was skipped. It stays on the bottom line until the next key.
+    /// </summary>
+    private void HistoryAnswer()
+    {
+        if (_historyRequest is not { IsCompleted: true } answered) return;
+        _historyRequest = null;
+        string? error = answered.IsCompletedSuccessfully ? answered.Result : "The daemon did not answer";
+        _historyFailed = error is not null;
+        if (error is not null) { _historyLine = error; return; }
+        HistoryEntry? history = Link.State?.History;
+        // The step undone is the one redo would take now, and the other way round.
+        string? label = (_historyRedo ? history?.Undo : history?.Redo)?.Label;
+        string done = _historyRedo ? "Redone" : "Undone";
+        _historyLine = history?.Note is { Length: > 0 } note ? note
+            : label is { Length: > 0 } ? $"{done}: {label}" : done;
     }
 
     private void Typing(KeyPress key)
@@ -195,17 +335,58 @@ internal sealed class App
             case Key.Backspace:
                 if (_promptText.Length > 0) _promptText = _promptText[..^1];
                 return;
-            case Key.Char when !key.Ctrl && _promptText.Length < 64:
+            case Key.Char when !key.Ctrl && _promptText.Length < _promptLimit:
                 _promptText += key.Char;
                 return;
         }
     }
 
-    /// <summary>Draws the whole screen: the header, the tabs, the current view and the bottom line.</summary>
+    /// <summary>
+    /// Draws the whole screen: the header, the tabs, the current view and the
+    /// bottom line. A frame that throws, on a state its tab did not expect,
+    /// is drawn again as the header, the tabs and the bottom line, with the
+    /// error on the header's second row, so the other tabs stay in reach and
+    /// the next state that draws brings the tab back.
+    /// </summary>
     public void Draw(Screen screen)
+    {
+        if (Interlocked.Exchange(ref _skinFilesChanged, 0) == 1) ReloadSkin();
+        try { DrawFrame(screen); }
+        catch (Exception error)
+        {
+            LastFailure = error;
+            try { DrawFailed(screen, $"Could not draw {Current.Title}: {error.Message}"); }
+            catch (Exception) { }
+        }
+    }
+
+    /// <summary>The frame of a failed draw, which reads nothing of the state.</summary>
+    private void DrawFailed(Screen screen, string failure)
     {
         Theme theme = Theme;
         screen.Clear(theme.Window);
+        screen.Fill(0, 0, screen.Width, 1, theme.Card);
+        screen.Text(1, 0, "OpenXLR", theme.TextPrimary, theme.Card, bold: true);
+        Widgets.Lamp(screen, 10, 0, false, theme, theme.Card, alert: true);
+        screen.Text(12, 0, "this tab could not be drawn", theme.TextDetail, theme.Card,
+            maxWidth: Math.Max(0, screen.Width - 14));
+        screen.TextPad(1, 1, failure, Math.Max(0, screen.Width - 2), theme.TextWarning, theme.Window);
+        if (screen.Height > 3) Tabs(screen);
+        Bottom(screen);
+        if (_help) Help(screen);
+    }
+
+    private void DrawFrame(Screen screen)
+    {
+        Theme theme = Theme;
+        screen.Clear(theme.Window);
+        // An import's answer reaches the bottom line whichever tab is shown.
+        if (Link.LastImport is { } outcome && outcome.Serial != _importSeen)
+        {
+            _importSeen = outcome.Serial;
+            Say(outcome.Message);
+        }
+        HistoryAnswer();
 
         Header(screen);
         if (screen.Width < 80 || screen.Height < 24)
@@ -249,7 +430,7 @@ internal sealed class App
         int height = screen.Height - 3;
         screen.Fill(1, 2, 15, height, theme.Card);
         screen.Text(3, 3, "CONSOLE", theme.TextMuted, theme.Card, bold: true);
-        // Eight entries a row apart fit a short terminal; taller ones space them out.
+        // Nine entries a row apart fit a short terminal; taller ones space them out.
         int step = screen.Height >= 34 ? 2 : 1;
         for (int index = 0; index < _views.Count; index++)
         {
@@ -266,7 +447,12 @@ internal sealed class App
         // channel that carries the input, wherever the layout put it.
         Snapshot? state = Link.State;
         screen.Text(3, bottom - 10, "INTERFACE", theme.TextMuted, theme.Card);
-        if (state is not null && state.Connected)
+        if (!Link.Connected)
+        {
+            // The last state's gains and meters are not live without the daemon.
+            screen.Text(3, bottom - 8, "No daemon", theme.TextMuted, theme.Card);
+        }
+        else if (state is not null && state.Connected)
         {
             int inputs = Math.Min(2, Math.Max(1, state.Count("xlrInputs")));
             for (int i = 0; i < inputs; i++)
@@ -303,16 +489,22 @@ internal sealed class App
         screen.Text(1, 0, "OpenXLR", theme.TextPrimary, theme.Card, bold: true);
         // The lamp is the interface's connection; a microphone bound to a
         // strip shows its own state on the strip and on the Inputs tab.
-        string device = state?.Device is { } descriptor && state.Connected
-            ? $"{descriptor.Vendor} {descriptor.Model}"
-            : state is null ? "waiting for the daemon" : "no interface";
-        bool live = state is not null && state.Connected;
+        // Without the daemon the last state stays on screen, but the header
+        // says what the link is doing instead of naming a device and a
+        // version that are no longer live.
+        bool linked = Link.Connected;
+        string device = state is null ? "waiting for the daemon"
+            : !linked ? "offline, showing the last known state"
+            : state.Device is { } descriptor && state.Connected ? $"{descriptor.Vendor} {descriptor.Model}"
+            : "no interface";
+        bool live = linked && state is not null && state.Connected;
         Widgets.Lamp(screen, 10, 0, live, theme, theme.Card, alert: state is not null && !live);
-        string right = state?.DaemonVersion is { Length: > 0 } version ? $"v{version}" : Link.Status;
+        string right = linked && state?.DaemonVersion is { Length: > 0 } version ? $"v{version}" : Link.Status;
         int rightX = Math.Max(12, screen.Width - right.Length - 2);
         screen.Text(12, 0, device, theme.TextDetail, theme.Card, maxWidth: Math.Max(0, rightX - 14));
         screen.Text(rightX, 0, right, theme.TextSecondary, theme.Card);
-        string? warning = state?.Warning ?? state?.Mixer.LayoutWarning ?? state?.Device?.Note;
+        string? warning = Link.Notice
+            ?? (linked ? state?.Warning ?? state?.Mixer.LayoutWarning ?? state?.Device?.Note : null);
         if (warning is { Length: > 0 })
             screen.TextPad(1, 1, warning, screen.Width - 2, theme.TextWarning, theme.Window);
     }
@@ -323,11 +515,13 @@ internal sealed class App
         int y = screen.Height > 6 ? 2 : 1;
         screen.Fill(0, y, screen.Width, 1, theme.Window);
         int x = 1;
+        // The full names when the whole row fits, the short ones otherwise.
+        string[] shortNames = ["Mix", "Matrix", "In", "Out", "Apps", "FX", "Prof", "Options", "Snd"];
+        bool full = 1 + _views.Select((view, index) => $" {index + 1} {view.Title} ".Length + 1).Sum() <= screen.Width;
         for (int index = 0; index < _views.Count; index++)
         {
             bool chosen = index == Tab;
-            string[] shortNames = ["Mix", "Matrix", "In", "Out", "Apps", "FX", "Profiles", "Options"];
-            string title = screen.Width < 100 ? shortNames[index] : _views[index].Title;
+            string title = full ? _views[index].Title : shortNames[index];
             string label = $" {index + 1} {title} ";
             Rgb back = chosen ? theme.Selection : theme.Card;
             Rgb fore = chosen ? theme.TextPrimary : theme.TextSecondary;
@@ -346,6 +540,14 @@ internal sealed class App
         if (Prompting)
         {
             string prompt = $" {_promptTitle}: {_promptText}";
+            // A long line, such as a file's path, shows its end, where the typing is.
+            if (prompt.Length > screen.Width - 1)
+            {
+                string tail = prompt[^Math.Max(0, screen.Width - 2)..];
+                // Never start on the second half of a character outside the BMP.
+                if (tail.Length > 0 && char.IsLowSurrogate(tail[0])) tail = tail[1..];
+                prompt = "…" + tail;
+            }
             screen.TextPad(0, y, prompt, screen.Width, theme.TextPrimary, theme.Card, bold: true);
             screen.Set(Math.Min(prompt.Length, screen.Width - 1), y, '▁', theme.Accent, theme.Card);
             return;
@@ -357,7 +559,14 @@ internal sealed class App
             return;
         }
 
-        if (DateTime.UtcNow < _messageUntil)
+        if (_historyLine is { Length: > 0 } answer)
+        {
+            screen.TextPad(0, y, $" {answer}", screen.Width,
+                _historyFailed ? theme.DangerFore : theme.TextPrimary, _historyFailed ? theme.DangerBack : theme.Card);
+            return;
+        }
+
+        if (_messageAt is long at && Time.GetElapsedTime(at) < TimeSpan.FromSeconds(4))
         {
             screen.TextPad(0, y, $" {_message}", screen.Width, theme.TextPrimary, theme.Card);
             return;
@@ -383,18 +592,21 @@ internal sealed class App
         Theme theme = Theme;
         string[] lines =
         [
-            "Sections  1-8 or Tab / Shift+Tab. F1 or ? opens this table.",
+            "Sections  1-9 or Tab / Shift+Tab. F1 or ? opens this table.",
             "Quit      q or Ctrl+C. In a text prompt use Ctrl+C to quit.",
+            "Glitch    Ctrl+G marks a glitch for the diagnostics archive.",
+            "Undo      u or Ctrl+Z undoes the last mixer change; U or Ctrl+Y redoes.",
             "Mixer     Up/Down channel; Home masters; End last channel.",
             "          Left/Right mix; PgUp/PgDn jump ten channels.",
             "          Space mute; -/+ five points; [/] one point.",
             "          r rename; n new channel; N new mic; c capture input.",
             "          M monitor mix; d delete; Ctrl+Left/Right reorder.",
+            "          l links a channel's sends at one level in every mix.",
             "Matrix    Up/Down channel; Left/Right mix; Space mute; -/+ [/] level.",
             "Inputs    Up/Down control; Left/Right or -/+ level; [/] fine.",
             "          Ctrl+Left/Right fine; Space toggle; Home/End limits.",
             "          Bindings: pick a strip's source and port, Enter on Apply.",
-            "          Ducking: Left/Right pick a channel or mix, Space ducks it.",
+            "          Ducking: Left/Right pick a key, channel or mix; Space ticks it.",
             "Outputs   Space select; Left/Right feed; Enter main output.",
             "          -/+ sink volume; m sink mute. Arrows set defaults.",
             "Apps      Left/Right channel; i desktop routing; f forget.",
@@ -406,6 +618,15 @@ internal sealed class App
             "Profiles  Enter load; s overwrite; r recall; d delete.",
             "          Save settings as creates a profile. Arrows set recall.",
             "Options   Enter use skin; R reload skins; arrows move.",
+            "Sounds    Enter/Space play; a hold clip plays until pressed again.",
+            "          s stop the clip; S stop all; b board on or off.",
+            "          -/+ [/] gain; m mode; l loop; r rename; d delete.",
+            "          i import a file by its path; Ctrl+Up/Down reorder.",
+            "          R restore the starter sounds the board lacks.",
+            "          a audition in the monitor mixes, not the stream.",
+            "          </> ,/. SFX volume, the board's master.",
+            "          p/P next or previous page; g move a clip to a page;",
+            "          G rename the page shown; - in a page prompt is Main.",
             "Lists     Up/Down or PgUp/PgDn move; Enter or Space acts.",
             "Confirm   Enter accepts; Escape cancels. Deletion needs yes.",
             "Meters    RMS -60 to 0 dBFS; hold 1 s, fall 18 dB/s.",

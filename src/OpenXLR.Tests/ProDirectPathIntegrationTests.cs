@@ -45,7 +45,7 @@ public sealed partial class MonitorVolumeIntegrationTests
             modules.Add(LoadModule("module-remap-source", "source_name=direct_cam", "master=direct_cam_signal.monitor",
                 "source_properties=device.description=Webcam-microphone"));
             WaitForRecovery(() => pw.ListDevices().Any(d => d.Name == DirectSource) && pw.ListDevices().Any(d => d.Name == "direct_cam"));
-            WaitForInputPorts(DirectSink, 12);
+            WaitForInputPorts(pw, DirectSink, 12);
 
             devices = new DeviceManager(NullLogger<DeviceManager>.Instance, config, () => [pro]);
             devices.SweepOnce();
@@ -154,7 +154,7 @@ public sealed partial class MonitorVolumeIntegrationTests
             devices?.SuspendSession();
             devices?.Dispose();
             foreach (uint module in Enumerable.Reverse(modules)) UnloadModule(module);
-            if (File.Exists(MixerSettings.DefaultPath)) File.Delete(MixerSettings.DefaultPath);
+            MixerSettingsFiles.Delete();
             string state = Path.Combine(OpenXlrPaths.ConfigDir, "devices", "0fd9-00b4");
             if (Directory.Exists(state)) Directory.Delete(state, true);
         }
@@ -178,7 +178,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         {
             ["mixer"] = "true", ["monitorOutput"] = katana,
         }).Build();
-        var pro = new DirectPro(new() { GainDb = 30, HpMixMicDirect = true, HpMixMonitorReturn = false });
+        var pro = new DirectPro(micDirect: true);
         DeviceManager? devices = null;
         MixerService? mixer = null;
         try
@@ -191,7 +191,7 @@ public sealed partial class MonitorVolumeIntegrationTests
                 "channel_map=" + string.Join(',', Enumerable.Range(0, 12).Select(i => "aux" + i)), "sink_properties=device.description=Pro-direct-raw"));
             modules.Add(LoadModule("module-null-sink", $"sink_name={katana}", "sink_properties=device.description=Katana"));
             WaitForRecovery(() => pw.ListDevices().Any(d => d.Name == DirectSource) && pw.ListDevices().Any(d => d.Name == katana));
-            WaitForInputPorts(DirectSink, 12);
+            WaitForInputPorts(pw, DirectSink, 12);
 
             devices = new DeviceManager(NullLogger<DeviceManager>.Instance, config, () => [pro]);
             devices.SweepOnce();
@@ -228,6 +228,37 @@ public sealed partial class MonitorVolumeIntegrationTests
             Assert.True(pro.MicDirect);
             Assert.True(pro.MonitorReturn);
 
+            // The path plays the microphone at the send's level: the send,
+            // the channel volume and the mix volume reach it on the cubic
+            // scale, the output volume below 100% comes off it, and none of
+            // them writes the membership again.
+            int opened = pro.MicDirectWrites;
+            Run(new() { Cmd = "setOutputVolume", Value = JsonSerializer.SerializeToElement(1.0) });
+            Run(new() { Cmd = "setLevel", Channel = "xlr1", Mix = "monitor", Value = JsonSerializer.SerializeToElement(1.0) });
+            Run(new() { Cmd = "setMixVolume", Mix = "monitor", Value = JsonSerializer.SerializeToElement(1.0) });
+            Assert.Equal(0, pro.MicLevel);
+            Run(new() { Cmd = "setLevel", Channel = "xlr1", Mix = "monitor", Value = JsonSerializer.SerializeToElement(0.5) });
+            Assert.Equal(-18, pro.MicLevel);
+            Run(new() { Cmd = "setChannelVolume", Channel = "xlr1", Value = JsonSerializer.SerializeToElement(0.5) });
+            Assert.Equal(-36, pro.MicLevel);
+            Run(new() { Cmd = "setMixVolume", Mix = "monitor", Value = JsonSerializer.SerializeToElement(0.0) });
+            Assert.Equal(-60, pro.MicLevel);
+            Run(new() { Cmd = "setMixVolume", Mix = "monitor", Value = JsonSerializer.SerializeToElement(1.0) });
+            Run(new() { Cmd = "setChannelVolume", Channel = "xlr1", Value = JsonSerializer.SerializeToElement(1.0) });
+            Run(new() { Cmd = "setLevel", Channel = "xlr1", Mix = "monitor", Value = JsonSerializer.SerializeToElement(1.0) });
+            Assert.Equal(0, pro.MicLevel);
+            // Half the output volume is 18 dB on the cubic scale, and the
+            // voice follows the computer audio down at once; above 100% it
+            // keeps the send's level.
+            Run(new() { Cmd = "setOutputVolume", Value = JsonSerializer.SerializeToElement(0.5) });
+            Assert.Equal(-18, pro.MicLevel);
+            Run(new() { Cmd = "setOutputVolume", Value = JsonSerializer.SerializeToElement(1.5) });
+            Assert.Equal(0, pro.MicLevel);
+            Run(new() { Cmd = "setOutputVolume", Value = JsonSerializer.SerializeToElement(1.0) });
+            Assert.Equal(0, pro.MicLevel);
+            Assert.Equal(opened, pro.MicDirectWrites);
+            Assert.True(pro.MicDirect);
+
             // The monitor moves to the other device: the path goes off, the
             // return pair stays asserted.
             Run(new() { Cmd = "setMonitorOutputs", Devices = [katana] });
@@ -247,7 +278,102 @@ public sealed partial class MonitorVolumeIntegrationTests
             devices?.SuspendSession();
             devices?.Dispose();
             foreach (uint module in Enumerable.Reverse(modules)) UnloadModule(module);
-            if (File.Exists(MixerSettings.DefaultPath)) File.Delete(MixerSettings.DefaultPath);
+            MixerSettingsFiles.Delete();
+            string state = Path.Combine(OpenXlrPaths.ConfigDir, "devices", "0fd9-00b4");
+            if (Directory.Exists(state)) Directory.Delete(state, true);
+        }
+    }
+
+    /// <summary>
+    /// Each jack plays its own feed: two jacks on one feed share pair 1 and
+    /// section 0 as before; a jack moved to another mix gets pair 2 and
+    /// section 18, with its selector on 1f, and the section is kept as it was
+    /// in the settings before the first write; back on one feed the section
+    /// is put back byte for byte and the kept copy is dropped.
+    /// </summary>
+    [MonitorPipeWireFact]
+    public async Task EachJackPlaysItsOwnFeedOnItsOwnPairAndSection()
+    {
+        const string hp1 = DirectSink + "#hp1", hp2 = DirectSink + "#hp2";
+        var pw = new PipeWireAdapter();
+        using var registry = pw.WatchGraph();
+        var modules = new List<uint>();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["mixer"] = "true" }).Build();
+        // Section 18 as another program left it: pairs 2 and 3 in it, XLR 1 at +6 dB.
+        var pro = new DirectPro(held: "18=0c,30=c1");
+        const string kept = "0C0000000000000000000000C10000AA";
+        DeviceManager? devices = null;
+        MixerService? mixer = null;
+        try
+        {
+            modules.Add(LoadModule("module-null-sink", "sink_name=pro_direct_parent", "channels=6", "sink_properties=device.description=Pro-direct-parent"));
+            WaitForRecovery(() => ProcessRunner.Run("pactl", ["list", "sources", "short"]).StdoutText.Contains("pro_direct_parent.monitor", StringComparison.Ordinal));
+            modules.Add(LoadModule("module-remap-source", $"source_name={DirectSource}", "master=pro_direct_parent.monitor", "channels=6",
+                "source_properties=device.description=Pro-direct-capture"));
+            modules.Add(LoadModule("module-null-sink", $"sink_name={DirectSink}", "channels=12",
+                "channel_map=" + string.Join(',', Enumerable.Range(0, 12).Select(i => "aux" + i)), "sink_properties=device.description=Pro-direct-raw"));
+            WaitForRecovery(() => pw.ListDevices().Any(d => d.Name == DirectSource));
+            WaitForInputPorts(pw, DirectSink, 12);
+
+            devices = new DeviceManager(NullLogger<DeviceManager>.Instance, config, () => [pro]);
+            devices.SweepOnce();
+            Assert.True(pro.Connected);
+            mixer = new MixerService(NullLogger<MixerService>.Instance, config, devices);
+            await mixer.StartAsync(CancellationToken.None);
+            Assert.True(mixer.Built);
+            MixerService service = mixer;
+            void Run(Command command) => Assert.Null(service.Apply(command));
+            void Sweep() { devices.SweepOnce(); service.SweepOnce(); }
+            string[] PortsFrom(string mix) => [.. GraphLinksInto(DirectSink).Where(l => l.From.StartsWith($"OpenXLR_mix_{mix}:", StringComparison.Ordinal))
+                .Select(l => l.To[(DirectSink.Length + 1)..]).Distinct().Order()];
+            string? Kept() => MixerSettings.Load()?.HardwareRestore.GetValueOrDefault("18");
+
+            PrimaryWait(() => { Sweep(); return service.Devices()!.Any(d => d.Name == hp2); });
+            Run(new() { Cmd = "setMonitorOutputs", Devices = [hp1, hp2] });
+            for (int i = 0; i < 2; i++) Sweep();
+            Assert.Equal(0x1e, pro[90]);
+            Assert.Equal(0x1e, pro[91]);
+            Assert.Equal(0xc1, pro[30]);
+            WaitForRecovery(() => PortsFrom("monitor").SequenceEqual(["playback_AUX2", "playback_AUX3"]));
+            Assert.Empty(PortsFrom("monitor2"));
+            Assert.Null(Kept());
+
+            // Headphones 2 on Monitor B: its own section and pair.
+            Run(new() { Cmd = "setMonitorFeed", Device = hp2, Mix = "monitor2" });
+            Assert.Equal("monitor2", service.Snapshot()!.MonitorFeeds[hp2]);
+            Assert.False(service.Snapshot()!.MonitorFeeds.ContainsKey(hp1));
+            Assert.Equal(0x1e, pro[90]);
+            Assert.Equal(0x1f, pro[91]);
+            Assert.Equal(0xd6, pro[24]);
+            Assert.Equal(0x40, pro[30]);
+            Assert.Equal(kept, Kept());
+            WaitForRecovery(() => PortsFrom("monitor2").SequenceEqual(["playback_AUX4", "playback_AUX5"]));
+            WaitForRecovery(() => PortsFrom("monitor").SequenceEqual(["playback_AUX2", "playback_AUX3"]));
+            for (int i = 0; i < 2; i++) Sweep();
+            Assert.Equal(0x40, pro[30]);
+
+            // Back on one feed: section 18 as it was, and the copy dropped
+            // once a poll reads it back.
+            Run(new() { Cmd = "setMonitorFeed", Device = hp2, Mix = "monitor" });
+            Assert.Equal(0x1e, pro[91]);
+            Assert.Equal(0x0c, pro[18]);
+            Assert.Equal(0x00, pro[24]);
+            Assert.Equal(0xc1, pro[30]);
+            WaitForRecovery(() => PortsFrom("monitor2").Length == 0);
+            PrimaryWait(() => { Sweep(); return Kept() is null; });
+            Assert.Equal(0xc1, pro[30]);
+        }
+        finally
+        {
+            if (mixer is not null)
+            {
+                if (mixer.Built) await mixer.StopAsync(CancellationToken.None);
+                mixer.Dispose();
+            }
+            devices?.SuspendSession();
+            devices?.Dispose();
+            foreach (uint module in Enumerable.Reverse(modules)) UnloadModule(module);
+            MixerSettingsFiles.Delete();
             string state = Path.Combine(OpenXlrPaths.ConfigDir, "devices", "0fd9-00b4");
             if (Directory.Exists(state)) Directory.Delete(state, true);
         }
@@ -266,35 +392,56 @@ public sealed partial class MonitorVolumeIntegrationTests
     }
 
     /// <summary>
-    /// A Wave XLR Pro as far as the daemon's output routing goes: the
-    /// selectors and the headphone mix hold what was last written.
+    /// A Wave XLR Pro as far as the daemon's output routing goes: block
+    /// 0x0001, which takes each plan's edits as the driver makes them and
+    /// holds what was last written.
     /// </summary>
-    private sealed class DirectPro(DeviceState? initial = null) : IAudioDevice
+    private sealed class DirectPro : IAudioDevice
     {
-        private DeviceState _state = initial ?? new() { GainDb = 30 };
+        private readonly byte[] _block = ProMixPlanTests.Neutral();
+        private int _gainDb = 30;
         public int MicDirectWrites;
+
+        public DirectPro(bool micDirect = false, string held = "")
+        {
+            if (micDirect) _block[12] |= 0x01;
+            foreach (string pair in held.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] parts = pair.Split('=');
+                _block[int.Parse(parts[0])] = Convert.ToByte(parts[1], 16);
+            }
+        }
+
+        /// <summary>One byte of block 0x0001 as the unit holds it.</summary>
+        public byte this[int offset] { get { lock (this) return _block[offset]; } }
+
         public DeviceInfo Info { get; } = new("Elgato", "Wave XLR Pro", 0x0fd9, 0x00b4) { Location = new(1, 52, "1-" + DirectSerial, DirectSerial) };
         public DeviceCapabilities Capabilities { get; } = new()
         {
             Gain = true, Mute = true, LowCut = true, ClipGuard = true, OutputRouting = true, AuxInput = true, XlrInputs = 2, RetainsSettings = true,
         };
         public bool Connected { get; private set; }
-        public bool MicDirect { get { lock (this) return _state.HpMixMicDirect; } }
-        public bool MonitorReturn { get { lock (this) return _state.HpMixMonitorReturn; } }
+        public bool MicDirect { get { lock (this) return ProMixPlan.Read(_block).Mic1Direct; } }
+        public bool MonitorReturn { get { lock (this) return ProMixPlan.Read(_block).MonitorReturn; } }
+        public double MicLevel { get { lock (this) return ProMixPlan.Read(_block).Mic1LevelDb; } }
         /// <summary>What Wave Link does to the unit from elsewhere: the daemon only reads it.</summary>
-        public void LeaveMicDirectOn() => Write(s => s with { HpMixMicDirect = true });
-        public DeviceState ReadState() { lock (this) return _state; }
-        private void Write(Func<DeviceState, DeviceState> change) { lock (this) _state = change(_state); }
+        public void LeaveMicDirectOn() { lock (this) _block[12] |= 0x01; }
+        public DeviceState ReadState() { lock (this) return ProMixPlanTests.StateOf(_block) with { GainDb = _gainDb }; }
         public void Connect() => Connected = true;
         public void Disconnect() => Connected = false;
         public void Dispose() => Connected = false;
-        public void SetOutHp1(bool on) => Write(s => s with { OutHp1 = on });
-        public void SetOutHp2(bool on) => Write(s => s with { OutHp2 = on });
-        public void SetOutUsbAux(bool on) => Write(s => s with { OutUsbAux = on, AuxReturnEnabled = on });
-        public void SetOutLineOut(bool on) => Write(s => s with { OutLineOut = on });
-        public void SetHpMixMonitorReturn(bool on) => Write(s => s with { HpMixMonitorReturn = on });
-        public void SetHpMixMicDirect(bool on) { Interlocked.Increment(ref MicDirectWrites); Write(s => s with { HpMixMicDirect = on }); }
-        public void SetGainDb(int db) => Write(s => s with { GainDb = db });
+        public ProMixWrite? WriteMix(ProMixPlan plan)
+        {
+            lock (this)
+            {
+                byte[] before = (byte[])_block.Clone();
+                ProMixChanges changes = plan.Apply(before, _block);
+                if (((before[12] ^ _block[12]) & 0x01) != 0) Interlocked.Increment(ref MicDirectWrites);
+                bool wrote = !_block.AsSpan().SequenceEqual(before);
+                return new ProMixWrite(changes, false, "not read", wrote, ProDucking.Diff(before, _block), wrote && changes.Commits());
+            }
+        }
+        public void SetGainDb(int db) { lock (this) _gainDb = db; }
         public void SetMute(bool on) { } public void SetLowCut(bool on) { } public void SetExpander(bool on) { }
         public void SetVoiceTune(bool on) { } public void SetVoiceTuneStrength(int value) { } public void SetHpVolumeDb(double db) { }
         public void SetLowImpedance(bool on) { } public void SetCrossfade(int value) { } public void SetPhantom(bool on) { }

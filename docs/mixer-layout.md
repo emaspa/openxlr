@@ -40,15 +40,36 @@ feeds by surviving mix ids, ignoring whitespace and removed ids. An empty or
 entirely stale feed follows the default monitor, just as the daemon does.
 
 A single invalid entry is dropped and logged with its path, and the rest of the
-file still applies; a file that cannot be parsed at all is copied to
-`mixer.json.corrupt` before the next save replaces it. An empty or malformed
-explicit mix list with no monitor is repaired to one Monitor A with every send
+file still applies. A value of the wrong type, such as `"0.5"` for a level,
+counts as an invalid entry. Inside a list or a map only that entry goes;
+anywhere else the daemon drops that one field. The next save writes the file
+without it. Comments and trailing commas left by a hand edit are accepted.
+
+Each save first copies the file it replaces to `mixer.json.bak`, as long as
+that file still holds a JSON object, so the backup is the last good file
+before the current one. A file that cannot be parsed at all, an empty one
+included, is copied to `mixer.json.corrupt` before the next save replaces it.
+When `mixer.json` is missing, empty or cannot be parsed, the daemon starts
+from the backup and logs that; with neither, it starts with defaults. To
+reset the mixer settings, stop the daemon and remove both files. Each save
+reaches the disk before it replaces the old file, so a power loss right
+after a save leaves either the old file or the new one.
+
+`version` names the format of the release that last saved the file. A file
+without it was written by an older release. Every save writes back the
+top-level keys this release does not know, such as a setting a newer release
+added, so stepping back one release and moving a fader does not erase them.
+Unknown keys inside a channel, a mix, an insert or an EQ are not kept,
+because the daemon rebuilds those from its own state on each save.
+
+An empty or malformed explicit mix list with no monitor is repaired to one Monitor A with every send
 muted, ignoring stale saved levels for that synthesized monitor. At the size
 limit the last accepted virtual microphone is dropped to make room. An empty
 application list falls back to System so incoming applications have a destination.
 
-The settings must be a regular file. Pipes, devices and sockets are refused
-without reading them or replacing an earlier `mixer.json.corrupt` backup.
+The settings must be a regular file of at most 16 MiB. Pipes, devices and
+sockets are refused without reading them or replacing an earlier
+`mixer.json.corrupt` or `mixer.json.bak` copy.
 
 Only hardware inputs and Aux (`auxout`) remain structural. Monitor A
 (`monitor`) and Monitor B (`monitor2`) can be renamed, moved or removed;
@@ -86,9 +107,10 @@ set here never moves a section. Under a skin that draws the submixer as
 mix banks, the mix each bank shows is a UI preference in `ui.json`
 too. Picking one never changes the order kept here, and the banks list
 the channels in that order. Whether the submixer sits in the UI
-or in a window of its own is a UI preference in `ui.json` as well, and so is the
-record of which skins' pop-out defaults have applied; neither is part of
-this file or of a profile.
+or in a window of its own is a UI preference in `ui.json` as well, and so are
+the size it is drawn at in that window and the record of which skins'
+pop-out defaults have applied; none of them is part of this file or of a
+profile.
 
 The optional `inputBindings` field in `mixer.json` is machine wiring. It
 maps a hardware strip to the source it is bound to:
@@ -102,8 +124,8 @@ maps a hardware strip to the source it is bound to:
 }
 ```
 
-`xlr1` and `xlr2` are the only keys; a strip left out, and Aux In always,
-takes the interface's capture pair. `source` is the exact node name,
+`xlr1` and `xlr2` are the only keys; a strip left out, and Aux In and Line
+In always, takes the interface's capture pair. `source` is the exact node name,
 `pair` is 0 and `monoChannel` is the zero-based port fed to both sides of
 the strip, 0 when absent. `unit` is present only for a source that belonged
 to a supported Elgato interface when it was bound, as that unit's id
@@ -140,9 +162,9 @@ writes `inputBindings` only. `setInputBinding` changes the field live; see
 
 - empty or absent: the default for the item's kind, which the daemon
   publishes in the state as `defaultIcon` ([api.md](api.md)). XLR 1 and
-  XLR 2 wear `mic` on a real XLR jack, `microphone` on a Wave:3's or
-  Wave:1's capsule or another source, and `headset` on a Bluetooth
-  headset's source (`bluez_input.`); Aux In wears `jack`, mono capture inputs `microphone`,
+  XLR 2 wear `mic` on a real XLR jack, `microphone` on a Wave:3's,
+  Wave:3 MK.2's or Wave:1's capsule or another source, and `headset` on a Bluetooth
+  headset's source (`bluez_input.`); Aux In and Line In wear `jack`, mono capture inputs `microphone`,
   `bluez_input.` capture sources `headset`, stereo capture pairs `camera`, the
   shipped application channels `game`, `music`, `browser`, `cog` (System),
   `chat` (Voice Chat) and `burst` (SFX), any other application channel
@@ -155,7 +177,7 @@ writes `inputBindings` only. `setInputBinding` changes the field live; see
   letters, digits or hyphens. The built-in set is `mic`, `microphone`, `headset`,
   `speaker`, `jack`, `music`, `game`, `browser`, `chat`, `people`,
   `broadcast`, `camera`, `bell`, `star`, `globe`, `cog`, `film`, `voice`,
-  `podcast`, `record`, `apps`, `burst` and `monitor`; a skin may add names
+  `podcast`, `record`, `apps`, `burst`, `monitor` and `dollar`; a skin may add names
   of its own ([skins.md](skins.md#icons)).
 
 The daemon checks a name's shape only, so a layout may keep the name of an
@@ -165,8 +187,8 @@ and the Stream Deck plugin always, unless the name is in the built-in set.
 The terminal mixer draws each built-in icon as one text character.
 
 `colour` is `#RRGGBB`; absent or null keeps the skin's colours. `hidden`
-leaves a channel's strip out of the UI's and the terminal mixer's full
-mixer; the channel keeps its sends, meter, applications and audio, and
+leaves a channel's strip out of the full mixer of the UI, the terminal
+mixer and the Omarchy bar's popout; the channel keeps its sends, meter, applications and audio, and
 stays in the layout editor, the application pickers and the Stream Deck
 targets.
 
@@ -179,7 +201,8 @@ pickers. A mix matrix drops its column head and the cell under it in
 every row, so the other columns stay lined up. The compact view draws
 every mix, so it leaves a hidden mix out too. The mini view draws the one
 mix chosen for it, hidden or not. The terminal mixer leaves
-a hidden mix out of its Mixer section and keeps it in Matrix. A hidden mix
+a hidden mix out of its Mixer section and keeps it in Matrix. The Omarchy
+bar's popout leaves out its master and skips it with the send arrows. A hidden mix
 stays in the layout editor, in every output's feed picker and in the
 Stream Deck targets. With every mix hidden the full mixer draws the
 channels with no sends and the matrix has row heads and no columns. The
@@ -211,27 +234,53 @@ every save. Every field is optional on read; an absent one is empty or off.
 | `levels` | `channel\|mix` to send level |
 | `channelVolumes` | channel id to its own volume, 0 to 1, the hardware inputs included; an absent channel is at 100% |
 | `channelMuted` | `channel\|mix` cells whose send is muted |
+| `linkedSends` | channel ids whose sends are linked, so every mix gets one level; see [api.md](api.md#linked-sends). A name that is not a channel of the layout is skipped, and a linked channel whose sends differ takes its first mix's level on load. `setLinkedSends` writes it. A profile carries it too |
 | `monitorOutputs` | the selected outputs, in order; the first one is what `@monitor` resolves to |
 | `monitorOutput` | the older single selection, read only when `monitorOutputs` is empty |
 | `monitorFeeds` | output to feed, see [Output feeds](#output-feeds) |
+| `monitorIdleRelease` | the selected Bluetooth outputs whose link comes down while their feed is silent, see [api.md](api.md) `setMonitorIdleRelease`. Empty when absent; a name that is not a `bluez_output.*` sink or not in `monitorOutputs` is dropped. A profile carries it too |
+| `monitorOutputLabels` | selected output name to the description it last had in the device list, reported as the mixer state's `monitorOutputLabels` so a client can name an output that is away. Empty when absent; null entries are dropped, and so is the entry of an output that is not selected. Saved here only, never in profiles |
 | `monitorMuted` | pause every selected monitor output without changing mix or channel mutes, levels or feeds; false when absent. Saved here only, and unchanged by profile recall |
 | `monitorMuteMicrophones` | false when absent; also pause XLR 1, XLR 2 and mono capture channels in all mixes while `monitorMuted` is true. Raw send mutes stay unchanged. Saved here only, never in profiles; [API behaviour and limits](api.md#monitoring-and-microphones) |
+| `outputVolumeLock` | null or absent when no output is locked, otherwise `{device, volume}`: the exact PipeWire sink name whose volume OpenXLR holds and the held level on the desktop scale, 0 to 1.5. `channelVolumes` is added when the sink's channels were at different levels, one value per channel with the first equal to `volume`, and restores that balance. An entry whose `device` is not an exact output name or is an OpenXLR sink, or whose levels are missing or out of range, is dropped on load with a note. `setOutputVolumeLock` writes it. Saved here only, never in profiles |
 | `monitorOutputMutes` | exact physical output name to its previous native mute flag while OpenXLR owns a monitor mute. Empty when absent; null entries and names that are not an exact physical output are dropped. An output outside `monitorOutputs` keeps its entry while its release is pending, and the next start puts its flag back. Saved here only, never in profiles, so pause/resume can restore native flags across daemon restarts |
 | `auxPortEnabled` | whether the Aux mix reaches the USB Aux port; when absent, a saved `#usbaux` monitor selection turns it on once and is dropped from the selection |
 | `enforcedDefaultSink` | the output held as the system default, or `@monitor`; `setEnforcedDefaults` and `setMainOutput` write it |
 | `enforcedDefaultSource` | the source held as the system default |
 | `appOverrides` | application identity to remembered channel |
+| `appVolumes` | application identity to the playback volume `setAppVolume` saved for it, 0 to 1.5 in hundredths, up to 512 entries. An entry the daemon cannot use is dropped. Machine settings, never in a profile |
+| `routeAppsByDefault` | apply name rules to applications without an explicit assignment; true when absent. False leaves them not managed. Explicit assignments still win. Machine setting, never recalled by a profile |
+| `blockSize` | the quantum forced on OpenXLR's graph in frames, 256, 512 or 1024; absent leaves it to PipeWire. Another value is dropped on load. Machine setting, never recalled by a profile; [API behaviour](api.md#block-size) |
 | `preserveBrowserOutputs` | leave recognized Chromium playback on its browser/desktop-selected output; false when absent. Machine setting, never recalled by a profile |
 | `browserSiteChannels` | up to 128 canonical HTTP(S) origins to application channel ids for the optional [browser companion](browser-routing.md). Deleting a channel moves its defaults to the fallback application channel; unknown channels in loaded settings are discarded. Machine settings only; live tab titles, ids and sessions are not saved |
+| `browserSiteVolumes` | up to 128 canonical HTTP(S) origins to the playback volume remembered for their routed tabs, 0 to 1.25 in hundredths; `setBrowserTabVolume` with `remember` writes it. Machine settings, never in a profile |
 | `knownApps` | `{identity, label, channelId}` for every application seen |
 | `lowCutHz` | the software low cut, 0, 80 or 120 |
 | `softClipGuard` | the software ClipGuard |
 | `inserts` | insert chains by `xlr1`, `xlr2`, capture channel id or `mix:<id>` |
-| `eq` | the [microphone EQ](api.md#microphone-eq) of `xlr1` and `xlr2`, by channel id |
+| `eq` | the [microphone EQ](api.md#microphone-eq) of `xlr1`, `xlr2` and every capture input, on one mono port or a stereo pair, by channel id. Its `gainDb` is the whole curve's gain, 0 dB in older files |
+| `noiseRemoval` | channel id to `{enabled, engine, strength}`, the microphone's [noise removal](api.md#noise-removal); a microphone absent here has it off |
+| `voiceChanger` | channel id to `{enabled, voice, pitch, formant}`, the microphone's [voice changer](api.md#voice-changer); a microphone absent here has it off |
+| `dryMonitors` | mix id to `true` for each monitor mix that hears the microphones [dry](api.md#dry-monitor), before their effects; a monitor mix absent here, or false, hears them processed |
+| `mixEq` | mix id to `{enabled, bands, gainDb}`, the mix's [output EQ](api.md#output-eq) in the microphone EQ's shape; a mix absent here has the defaults with the EQ off, and an id that is no mix of the layout is dropped |
+| `compressor` | channel id to `{enabled, threshold, ratio, attack, release, knee, makeup}`, the microphone's [compressor](api.md#compressor-and-expander) on this computer; a microphone absent here has it off |
+| `expander` | channel id to `{enabled, threshold, ratio, range, attack, release, hold}`, the microphone's [expander](api.md#compressor-and-expander) on this computer; a microphone absent here has it off |
 | `eqProcessing` | channel id to `device` or `software`, where that microphone's EQ runs; machine wiring, never in a profile |
+| `dynamicsProcessing` | channel id to `device` or `software`, where that microphone's compressor and expander run; machine wiring, never in a profile |
+| `hardwareRestore` | `"18"` and `"54"` to 32 hex digits: the first 16 bytes of that section of the Wave XLR Pro's block 0x0001 as they were before a second or third jack feed first used it. The daemon writes them back and drops the entry once no jack plays that section. Any other section or length is dropped with a note; machine wiring, never in a profile |
+| `mixing` | `software` (the default) or `hardware`: where the mixes the Wave XLR Pro's jacks play are built, see [hardware mixing](api.md#hardware-mixing). Any other value is read as `software` with a note; machine wiring, never in a profile |
+| `hardwarePairs` | channel id to the USB playback pair it streams on in hardware mixing: 0 to 7. Pair 5 is a channel pair like the others in the mode, where the unit builds the Aux mix itself. An entry with another pair, or a pair an earlier entry holds, is dropped with a note. Kept across restarts and layout edits; machine wiring, never in a profile |
+| `hardwareSections` | feed (`monitor`, `monitor+monitor2`) to the section of the Wave XLR Pro's block 0x0001 it takes in hardware mixing: 0, 18 or 54. The Aux mix always takes section 36 and is not kept here. Checked like `hardwarePairs` |
+| `hardwareEntry` | while hardware mixing runs or is being left: `{section0, section36, section0Level, jacks, offsets, outputVolume, leaving}`, what the unit held before the mode (sections 0 and 36 as 32 hex digits, byte 98) and the mode's own levels (each jack's base in dB, how far each jack was lowered on entry, which leaving gives back, and the jacks' output volume). Absent otherwise. One that does not read is dropped whole with a note; machine wiring, never in a profile |
+| `mixMaximizer` | mix id to the Wave XLR Pro's maximizer amount, 1 to 100, which runs while [hardware mixing](api.md#hardware-mixing) builds the mix alone in a section. A mix absent here has it off, and an amount out of range is dropped. Never in a profile |
 | `compensateMixLatency` | the latency compensation switch across mixes, see [api.md](api.md) |
 | `exclusiveGroups` | exclusive channel groups, see [Exclusive groups](#exclusive-groups) |
-| `ducking` | the [ducking](api.md#ducking) setup, `{enabled, key, channels, mixes, sensitivity, amount, speed, processing}`; absent takes the defaults, off, and the next save writes them; one without `mixes` lowers in the default monitor mix. Unknown ids are dropped and an unknown preset or processing word is reset to its default, each with a note |
+| `ducking` | the [ducking](api.md#ducking) setup, `{enabled, keys, channels, mixes, sensitivity, amount, speed, processing}`, with one to eight `keys`; a file from before several keys holds `key`, one channel id, which loads as that one key. Absent takes the defaults, off, and the next save writes them; one without `mixes` lowers in the default monitor mix. Unknown ids are dropped and an unknown preset or processing word is reset to its default, each with a note |
+
+The microphone `eq` tables keep their band count, from one to sixteen. The
+four-band default is unchanged; a profile also retains the full table. A
+supported unit runs at most four bands, with empty slots off. Larger tables
+use software and leave the saved processing preference intact.
 
 A null field or a null entry inside one is dropped and logged; so is a
 non-finite number in `mixVolumes`, `levels`, `channelVolumes` or an insert's `params`. A
@@ -311,7 +360,7 @@ debounced, retried behaviour.
 - `setLayoutOrder {channels, mixes}` reorders the editable ids. Supply every
   application and capture channel id and every monitor or virtual microphone
   mix id exactly once; only hardware inputs and Aux keep their positions. No node
-  changes. Open windows apply the published order to channel tiles, mix
+  changes. The UI applies the published order to channel tiles, mix
   controls and send rows while retaining the existing controls and their
   values. The layout editor's arrows, a tile dragged in the UI's
   Arrange mode and Ctrl+Left/Right in the terminal mixer all send this
@@ -324,10 +373,29 @@ debounced, retried behaviour.
 
 Every edit keeps the [ducking](api.md#ducking) setup in step in the same
 save: a deleted channel leaves `ducking.channels`, a deleted mix leaves
-`ducking.mixes`, and deleting the key channel turns ducking off and resets
-the key to `xlr1`. A new channel or mix is not added to the setup; a new
+`ducking.mixes`, and a deleted key leaves `ducking.keys`; deleting the last
+key turns ducking off and resets the keys to `xlr1`. A new channel or mix
+is not added to the setup; a new
 channel starts muted in every mix anyway. A rename keeps the id, so the
 setup is unchanged.
+
+The [soundboard](api.md#soundboard) plays its clips into the application
+channel with the id `sfx`, so SFX's fader, mutes and sends carry them.
+Renaming SFX keeps the board working, since the id stays; hiding it keeps
+its audio, so the clips still play; reordering changes nothing. Deleting it
+stops the soundboard's player and unlinks it from the graph, turns the
+board off and leaves `mixer.soundboard.channel` null with a sentence in its
+`error`. `setSoundboard {enabled: true}` then creates an application channel
+named SFX, whose id is `sfx`, muted in every mix like any created channel,
+and links the player into it. An application channel that already has the
+id `sfx` is used as it is; a capture input with that id is not, and turning
+the board on is refused with a sentence. Deleting SFX
+removes it from `ducking.channels` like any channel, and recreating it does
+not add it back. The board's library is `soundboard.json` beside
+`mixer.json`, and its clips are copied into
+`$XDG_DATA_HOME/openxlr/soundboard/` (default
+`~/.local/share/openxlr/soundboard/`); neither is part of this file or of a
+profile.
 
 Every added channel or mix costs pipewire-pulse a few dozen open files;
 the daemon refuses an addition the server has no room for, and the packages
@@ -369,7 +437,8 @@ same id and display name.
 
 Bindings are stored in `userChannels`, for example
 `{"id":"second-mic","name":"Second microphone","captureSource":"alsa_input.usb-headset","capturePair":0}`.
-An entry may also carry `captureMonoChannel` and `captureUnit`.
+An entry may also carry `captureMonoChannel`, `captureUnit` and
+`captureOwnClock`.
 `captureUnit` is null, an instance id such as `0fd9:0070@0123456789abcdef`,
 or a bare model id such as `0fd9:0070`, validated by `SourceBinding.IsUnitId`.
 The daemon writes it when creating a capture on a node marked with
@@ -409,6 +478,23 @@ save restores both and leaves any Sound Check take running. Rebinding rebuilds
 only this input's route and keeps the combine and its sends; a running plugin
 editor may close when its chain restarts. Profiles never restore this wiring.
 
+`setCaptureGain {channel, value}` sets a capture input's gain in dB: the
+volume of its source, which the audio server keeps, so nothing is added to
+the layout or a profile. The state reports it in the channel's
+`captureGain`, on a source that OpenXLR does not drive; a capture input on
+a Wave unit has the unit's gain instead
+([api.md](api.md#capture-input-gain)). `setCaptureMuted {channel, value}`
+and `toggleCaptureMuted {channel}` set and flip the same source's own mute,
+which the state reports as `captureGain.muted`. Neither is saved.
+
+`setCaptureOwnClock {channel, value}` puts a capture input's device on a
+clock of its own, carried into the mixer by a clock bridge, or with `false`
+back on the mixer's clock ([api.md](api.md#own-clock)). It is saved in the
+entry as `captureOwnClock: true`, written only while on. A profile keeps
+it as well, and recalling one sets it and saves the entry. The command
+saves before it rewires the input; a failed save changes nothing. The
+state reports it in the channel's `ownClock`.
+
 Disconnected sources retain their exact binding and faders. They reconnect
 when that node and pair return. With `captureUnit`, a missing exact name
 follows the one source on that unit's card with the selected port, through
@@ -433,9 +519,10 @@ target their unit. The software low cut and ClipGuard stay on the XLR
 strips.
 Capture inputs host their own insert chains through the API. A binding with
 `captureMonoChannel` has `microphone: true` and `chainWidth: 1`; a pair has
-`microphone: false` and `chainWidth: 2`, even while disconnected. A
-microphone capture input also has the microphone EQ, which runs in software
-and is saved in `mixer.json` under `eq` by its channel id, like XLR 1's
+`microphone: false` and `chainWidth: 2`, even while disconnected. Every
+capture input also has the microphone EQ, on a mono stage or a stereo one,
+which runs in software ahead of its inserts and is saved in `mixer.json`
+under `eq` by its channel id, like XLR 1's
 ([api.md](api.md#eq-on-capture-inputs)).
 
 The daemon moves a pair-0 capture input with no mono port to

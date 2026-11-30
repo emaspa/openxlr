@@ -2,8 +2,9 @@ namespace OpenXLR.Core.Mixing;
 
 /// <summary>
 /// Every plugin an insert can hold, whichever format it comes in. The LV2
-/// list is read through lilv in this process; the CLAP and VST3 lists come
-/// from the native host, one scan per bundle. All of them are read once and
+/// list comes from one scan by the native host (through lilv in this process
+/// on a build without it); the CLAP and VST3 lists come from the native
+/// host, one scan per bundle. All of them are read once and
 /// kept, whole: an insert is resolved against everything installed, so a
 /// chain that loaded yesterday loads today.
 ///
@@ -48,33 +49,34 @@ public static class PluginCatalog
     /// builds on its own passes by. Rescanning is how a user who has fixed
     /// a broken plugin gets it looked at again.
     ///
-    /// The old catalogue is dropped first and the heap swept before the new
-    /// one is built: the daemon runs under a firm heap limit, and holding
-    /// two catalogues and a large module's description at once does not fit
-    /// in it. Whatever a caller still holds keeps its own copy alive, so a
-    /// caller that only wants to compare should keep the plugins' names,
-    /// not the plugins.
+    /// The new catalogue is built aside and takes the old one's place only
+    /// once it is complete. Until then every reader gets the old catalogue
+    /// without waiting: the mixer resolves inserts under its own lock for
+    /// every state push, and a lookup that waited for a scan of several
+    /// minutes would hold every command and the sweep with it, long enough
+    /// for the service watchdog to stop the daemon. Module descriptions are
+    /// read as a stream, so the old catalogue and the one being built fit in
+    /// the heap together; the old one is swept as soon as it is replaced.
+    /// Whatever a caller still holds keeps its own copy alive past that, so a
+    /// caller that only wants to compare should keep the plugins' names, not
+    /// the plugins.
     /// </summary>
     public static IReadOnlyList<PluginInfo> Refresh()
     {
-        Lv2Catalog.Reset();
-        ClapCatalog.Reset(retryFailures: true);
-        Vst3Catalog.Reset(retryFailures: true);
-        All.Reset();
-        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true);
-        NativeHeap.Trim();
+        Lv2Catalog.Refresh(retryFailures: true);
+        ClapCatalog.Refresh(retryFailures: true);
+        Vst3Catalog.Refresh(retryFailures: true);
+        All.Refresh();
         IReadOnlyList<PluginInfo> plugins = All.Value;
-        // lilv builds and frees a large model to answer this; without the
+        // The old catalogue goes now. Without the native host lilv builds and
+        // frees a large model in this process to answer this; without the
         // trim the C library keeps every megabyte of it for a use that never
-        // comes, and a few rescans cost more memory than the daemon ever needs.
+        // comes, and a few rescans cost more memory than the daemon ever
+        // needs.
         GC.Collect(2, GCCollectionMode.Aggressive, blocking: true);
         NativeHeap.Trim();
         return plugins;
     }
-
-    /// <summary>Every plugin listed now, by format and identifier: enough to tell what a rescan gained.</summary>
-    public static HashSet<(string Kind, string Plugin)> Identities()
-        => [.. Plugins.Select(p => (p.Kind, p.Plugin))];
 
     /// <summary>Plugin identities supplied by exactly these files or bundle directories.</summary>
     public static HashSet<(string Kind, string Plugin)> IdentitiesUnder(IReadOnlyCollection<string> paths)
@@ -88,10 +90,33 @@ public static class PluginCatalog
             .Select(p => (p.Kind, p.Plugin))];
     }
 
-    /// <summary>The same, but only for plugins that came from one of these directories.</summary>
-    public static int CountUnder(IReadOnlyCollection<string> directories, HashSet<(string Kind, string Plugin)> known)
-        => Plugins.Count(p => !known.Contains((p.Kind, p.Plugin))
+    /// <summary>Plugins in the catalogue not among <paramref name="known"/>, only those that came from one of these directories when any are given.</summary>
+    public static int CountUnder(IEnumerable<PluginInfo> catalogue, IReadOnlyCollection<string> directories, HashSet<(string Kind, string Plugin)> known)
+        => catalogue.Count(p => !known.Contains((p.Kind, p.Plugin))
             && (directories.Count == 0 || p.Path is null || directories.Any(d => p.Path.StartsWith(d, StringComparison.Ordinal))));
+
+    /// <summary>
+    /// Take out of the catalogue, now and without a scan, the plugins under
+    /// these directories whose file is gone. Whatever removes plugin files
+    /// calls this before inserts can be made again: the scan that follows
+    /// can take minutes, and an insert checked against a catalogue that still
+    /// lists a removed plugin would be made from files that are not there.
+    /// Nothing happens before the first catalogue is built.
+    /// </summary>
+    public static void WithdrawMissing(IReadOnlyCollection<string> directories)
+    {
+        string[] roots = [.. directories.Select(WindowsPluginWrappers.Normalize)];
+        All.Amend(plugins => Present(plugins, roots));
+    }
+
+    /// <summary>The catalogue without the plugins under <paramref name="roots"/> whose file is gone; the same list when none is.</summary>
+    internal static IReadOnlyList<PluginInfo> Present(IReadOnlyList<PluginInfo> catalogue, IReadOnlyCollection<string> roots)
+    {
+        bool Gone(PluginInfo p) => p.Path is not null
+            && roots.Any(root => WindowsPluginWrappers.Under(WindowsPluginWrappers.Normalize(p.Path), root))
+            && !Path.Exists(p.Path);
+        return catalogue.Any(Gone) ? [.. catalogue.Where(p => !Gone(p))] : catalogue;
+    }
 
     /// <summary>
     /// Kick both scans off without waiting for them. <paramref name="then"/>

@@ -14,6 +14,84 @@ public sealed class BrowserTabRoutingTests
         => new() { Id = id, Site = site, Title = title };
 
     [Fact]
+    public void TabVolumeIsIndependentOfRoutingAndTabOverridesEndOnNavigation()
+    {
+        using var mixer = new Mixer();
+        Guid owner = Guid.NewGuid();
+        string session = mixer.OpenBrowserSession(owner);
+        var teams = Tab(1) with { VolumeSupported = true };
+        var second = Tab(2) with { VolumeSupported = true };
+        var other = Tab(3, "https://example.com") with { VolumeSupported = true };
+        mixer.SyncBrowserTabs(owner, session, [teams, second, other, Tab(4)]);
+        MixerSettings? saved = null;
+        mixer.SetBrowserTabVolume(session, 1, teams.Site, .45, true, settings => { saved = settings; return null; });
+        Assert.Equal(.45, saved!.BrowserSiteVolumes[teams.Site]);
+        Assert.Empty(saved.BrowserSiteChannels);
+        mixer.SetBrowserTabVolume(session, 2, teams.Site, 0, false, _ => throw new InvalidOperationException());
+        Assert.Equal(new double?[] { .45, 0, null, .45 }, mixer.BrowserTabs.Select(t => t.Volume));
+        Assert.True(mixer.BrowserTabs[0].RememberVolume);
+        Assert.False(mixer.BrowserTabs[1].RememberVolume);
+        Assert.Throws<IOException>(() => mixer.SetBrowserTabVolume(session, 1, teams.Site, .9, true, _ => "disk full"));
+        Assert.Equal(.45, mixer.BrowserTabs[0].Volume);
+        Assert.Throws<InvalidOperationException>(() => mixer.SetBrowserTabVolume(session, 4, teams.Site, .2, false, _ => null));
+
+        mixer.SyncBrowserTabs(owner, session, [teams, second with { Site = other.Site }, other]);
+        Assert.Null(mixer.BrowserTabs[1].Volume);
+        Assert.Throws<InvalidOperationException>(() => mixer.SetBrowserTabVolume(session, 2, teams.Site, .9, false, _ => null));
+        mixer.SetBrowserTabVolume(session, 1, teams.Site, null, true, _ => null);
+        Assert.All(mixer.BrowserTabs, tab => Assert.Null(tab.Volume));
+        using var restored = new Mixer();
+        restored.ApplySettings(saved);
+        string reopened = restored.OpenBrowserSession(owner);
+        restored.SyncBrowserTabs(owner, reopened, [teams]);
+        Assert.Equal(.45, Assert.Single(restored.BrowserTabs).Volume);
+    }
+
+    [Fact]
+    public void SavedTabBoostIsCappedForAnOlderCompanionAndReturnsAfterUpdate()
+    {
+        using var mixer = new Mixer();
+        Guid owner = Guid.NewGuid();
+        string session = mixer.OpenBrowserSession(owner);
+        var modern = Tab(1) with { VolumeSupported = true, VolumeBoostSupported = true };
+        var legacy = Tab(2) with { VolumeSupported = true };
+        mixer.SyncBrowserTabs(owner, session, [modern, legacy]);
+        mixer.SetBrowserTabVolume(session, 1, modern.Site, 1.25, true, _ => null);
+        Assert.Equal((1.25, 1.25), (mixer.BrowserTabs[0].Volume, mixer.BrowserTabs[0].VolumeMaximum));
+        Assert.Equal((1, 1), (mixer.BrowserTabs[1].Volume, mixer.BrowserTabs[1].VolumeMaximum));
+        Assert.Throws<InvalidOperationException>(() =>
+            mixer.SetBrowserTabVolume(session, 2, legacy.Site, 1.01, true, _ => null));
+        Assert.Equal(1.25, mixer.ExportSettings().BrowserSiteVolumes[legacy.Site]);
+
+        mixer.SyncBrowserTabs(owner, session, [modern with { Id = 3 }]);
+        Assert.Equal(1.25, Assert.Single(mixer.BrowserTabs).Volume);
+    }
+
+    [Theory]
+    [InlineData("""{"cmd":"setAppVolume","identity":"discord","value":1.5}""", true)]
+    [InlineData("""{"cmd":"setBrowserTabVolume","session":"e3b0c44298fc4c14b9afbf4c8996fb92","tabId":1,"site":"https://example.com","remember":true,"value":1.25}""", true)]
+    [InlineData("""{"cmd":"setAppVolume","identity":"discord","value":0}""", true)]
+    [InlineData("""{"cmd":"setAppVolume","identity":"discord","value":null}""", true)]
+    [InlineData("""{"cmd":"setAppVolume","identity":"discord"}""", false)]
+    [InlineData("""{"cmd":"setAppVolume","identity":"wine","value":0.5}""", false)]
+    [InlineData("""{"cmd":"setAppVolume","identity":"discord","value":1e999}""", false)]
+    [InlineData("""{"cmd":"setAppVolume","identity":"discord","value":1.51}""", false)]
+    [InlineData("""{"cmd":"setBrowserTabVolume","session":"e3b0c44298fc4c14b9afbf4c8996fb92","tabId":1,"site":"https://example.com","remember":true,"value":0.4}""", true)]
+    [InlineData("""{"cmd":"setBrowserTabVolume","session":"e3b0c44298fc4c14b9afbf4c8996fb92","tabId":1,"site":"https://example.com","remember":false,"value":0}""", true)]
+    [InlineData("""{"cmd":"setBrowserTabVolume","session":"e3b0c44298fc4c14b9afbf4c8996fb92","tabId":1,"site":"https://example.com","remember":true,"value":null}""", true)]
+    [InlineData("""{"cmd":"setBrowserTabVolume","session":"e3b0c44298fc4c14b9afbf4c8996fb92","tabId":1,"site":"https://example.com","remember":true}""", false)]
+    [InlineData("""{"cmd":"setBrowserTabVolume","session":"e3b0c44298fc4c14b9afbf4c8996fb92","tabId":1,"site":"https://example.com","remember":true,"value":1e999}""", false)]
+    [InlineData("""{"cmd":"setBrowserTabVolume","session":"e3b0c44298fc4c14b9afbf4c8996fb92","tabId":1,"site":"https://example.com","remember":true,"value":1.26}""", false)]
+    [InlineData("""{"cmd":"setBrowserTabVolume","session":"e3b0c44298fc4c14b9afbf4c8996fb92","tabId":1,"site":"https://example.com/path","remember":true,"value":0.4}""", false)]
+    [InlineData("""{"cmd":"setBrowserTabVolume","session":"e3b0c44298fc4c14b9afbf4c8996fb92","tabId":1,"site":"https://example.com","remember":0,"value":0.4}""", false)]
+    public void PlaybackVolumeCommandsCheckRangesAndTargets(string json, bool valid)
+    {
+        using var mixer = new Mixer();
+        Command cmd = JsonSerializer.Deserialize<Command>(json)!;
+        Assert.Equal(valid, CommandValidation.Check(cmd, mixer, _ => null) is null);
+    }
+
+    [Fact]
     public void IdenticalRegistrationsDoNotBroadcastState()
     {
         var config = new ConfigurationBuilder().Build();
@@ -664,7 +742,7 @@ public sealed class BrowserTabRoutingTests
         Assert.Null(app.OutputChannelId);
     }
 
-    private sealed class BrowserGraph : IDisposable
+    internal sealed class BrowserGraph : IDisposable
     {
         private readonly string _directory = Directory.CreateTempSubdirectory("openxlr-browser-routing-").FullName;
         private readonly string? _oldPath = Environment.GetEnvironmentVariable("PATH");
@@ -686,6 +764,7 @@ public sealed class BrowserTabRoutingTests
                 echo "$*" >> "$dir/calls"
                 case "$*" in
                   move-sink-input\ *) [ ! -e "$dir/refuse-moves" ] || exit 0 ;;
+                  set-sink-input-volume\ *) [ ! -e "$dir/refuse-volumes" ] && [ ! -e "$dir/refuse-volume-$2" ] || exit 1 ;;
                 esac
                 case "$*" in
                   'list sinks short') printf '1\tOpenXLR_ch_system\n2\tOpenXLR_ch_music\n3\tdesktop\n' ;;
@@ -693,10 +772,15 @@ public sealed class BrowserTabRoutingTests
                   'list sink-inputs short') /bin/cat "$dir/inputs" ;;
                   load-module\ *) printf '1\n' ;;
                   'move-sink-input 100 OpenXLR_ch_system') printf '100\t1\n' > "$dir/inputs" ;;
+                  'move-sink-input 100 desktop') printf '100\t3\n' > "$dir/inputs" ;;
                   'move-sink-input 100 OpenXLR_ch_music') printf '100\t2\n' > "$dir/inputs" ;;
                   'move-sink-input 101 OpenXLR_ch_system') printf '101\t1\n' > "$dir/inputs" ;;
                   'move-sink-input 101 desktop') printf '101\t3\n' > "$dir/inputs" ;;
                 esac
+                """);
+            ExecutableScript.Write(Path.Combine(_directory, "pw-cli"), """
+                dir=${0%/*}
+                echo "pw-cli $*" >> "$dir/calls"
                 """);
             Environment.SetEnvironmentVariable("PATH", _directory);
         }
@@ -714,7 +798,40 @@ public sealed class BrowserTabRoutingTests
             typeof(PipeWireAdapter).GetMethod("InvalidateDump", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(adapter, null);
         }
 
+        /// <summary>Make the sound server refuse volume writes to one sink-input only.</summary>
+        public void RefuseVolume(int serial) => File.WriteAllText(Path.Combine(_directory, $"refuse-volume-{serial}"), "");
+
         public void RefuseMoves() => File.WriteAllText(Path.Combine(_directory, "refuse-moves"), "");
+
+        /// <summary>Make the sound server refuse stream volume writes, or take them again.</summary>
+        public void RefuseVolumes(bool refuse = true)
+        {
+            string path = Path.Combine(_directory, "refuse-volumes");
+            if (refuse) File.WriteAllText(path, "");
+            else File.Delete(path);
+        }
+
+        /// <summary>
+        /// Replace the registry with these playback nodes, all on the Music
+        /// sink, and have <paramref name="mixer"/> read it afresh.
+        /// </summary>
+        public void SetStreams(Mixer mixer, params string[] nodes)
+        {
+            File.WriteAllText(Path.Combine(_directory, "streams"), "[" + string.Join(",", nodes) + "]");
+            File.WriteAllText(Path.Combine(_directory, "inputs"), string.Concat(nodes.Select(node =>
+                System.Text.RegularExpressions.Regex.Match(node, "\"object.serial\":(\\d+)").Groups[1].Value + "\t2\n")));
+            var adapter = (PipeWireAdapter)typeof(Mixer).GetField("_pw", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(mixer)!;
+            typeof(PipeWireAdapter).GetMethod("InvalidateDump", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(adapter, null);
+        }
+
+        /// <summary>A playback node at a desktop percentage, or without a level of its own.</summary>
+        public static string Node(int id, int serial, string props, int? percent = 100, double nodeGain = 1)
+        {
+            string level = percent is int p
+                ? FormattableString.Invariant($",\"params\":{{\"Props\":[{{\"volume\":{nodeGain:R},\"channelVolumes\":[{Math.Pow(p / 100.0, 3):R},{Math.Pow(p / 100.0, 3):R}],\"mute\":false}}]}}")
+                : "";
+            return FormattableString.Invariant($"{{\"id\":{id},\"type\":\"PipeWire:Interface:Node\",\"info\":{{\"props\":{{\"object.serial\":{serial},\"media.class\":\"Stream/Output/Audio\",{props}}}{level}}}}}");
+        }
 
         public void AddElectronStream()
         {

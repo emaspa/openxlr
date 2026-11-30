@@ -1,3 +1,295 @@
+openxlr (0.9.6) resolute; urgency=medium
+
+  * Every EQ has an overall gain from -20 to +20 dB, saved with each EQ profile; a Wave FX unit's EQ runs in software while it is not 0 dB.
+  * Avalonia 12.2.
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Sun, 29 Nov 2026 18:10:04 +0000
+
+openxlr (0.9.5) resolute; urgency=medium
+
+  * Windows VST3 and CLAP plugins run on a Windows plugin host built into the package, editors included, with Wine as the only addition.
+  * Inserts and plugin folders move from yabridge on update, with a host choice per plugin and for all of them; the companion is frozen.
+  * French joins the languages, applications play up to 150% and routed browser tabs up to 125%.
+  * Fixes in the plugin host, the daemon, the devices, the Deck plugin and the Omarchy bar plugin.
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Sat, 28 Nov 2026 06:21:09 +0000
+
+openxlr (0.9.4) resolute; urgency=medium
+
+  * An application's playback volume counts a separate gain PipeWire holds on its stream, and a change of the volume sets that gain back to unity.
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Tue, 24 Nov 2026 10:45:14 +0000
+
+openxlr (0.9.3) resolute; urgency=medium
+
+  * The UI and the terminal mixer read the chosen skin again when its files change, so a skin written by a theme tool follows the desktop.
+  * Reload brings back a chosen skin whose folder was missing once the folder returns.
+  * The Windows bridge companion's Debian recipe builds in Launchpad's tree.
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Fri, 20 Nov 2026 11:39:32 +0000
+
+openxlr (0.9.2) resolute; urgency=medium
+
+  * Windows plugin editors take clicks again on KWin 6.8.3: the plugin host shows the hidden Wine window again.
+  * The LV2 catalogue is read by the plugin host in a scan of its own, and a bundle that crashes or stalls it is skipped.
+  * Plugin host fixes for LV2 port kinds, CLAP port counts, CLAP editor requests and X errors on plugin threads.
+  * Plugin and helper search paths keep only absolute entries.
+  * The plugin host is built with hardening flags, and openxlr-yabridge revision 4 hardens the companion's plugin libraries.
+  * The control socket directory and its parent are checked before use.
+  * Skins cannot read outside their folder or stall the UI with a device or pipe.
+  * The browser companion captures only tabs activated in its popup.
+  * The Deck plugin drops a message it cannot use instead of exiting.
+  * Release assets are built and attested from the tag before the release is published.
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Wed, 18 Nov 2026 18:58:45 +0000
+
+openxlr (0.9.1) resolute; urgency=medium
+
+  * Pro: Line Out's level is a control, set in the HEADPHONES card under Phones 2, and kept by hardware mixing
+  * Mixer: the phantom power lamp on a matrix row's Mic button shows only while phantom power is on
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Wed, 18 Nov 2026 12:03:05 +0000
+
+openxlr (0.9.0) resolute; urgency=medium
+
+  * Mixer: linked sends, one fader for a channel in every mix, with a Deck key
+  * Daemon: the mixer is rebuilt in place after a pipewire-pulse restart instead of the daemon restarting
+  * Daemon: a restore that fails partway is retried, and mixer.json keeps a backup and a version
+  * Daemon: mixer commands wait for the build, and errors are answered instead of closing the connection
+  * UI: greyed sections and a notice when the daemon is down or refuses a change
+  * Packaging: raise PipeWire's own open-file limit, so a WirePlumber restart no longer leaves streams unlinked
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Mon, 16 Nov 2026 20:22:46 +0000
+
+openxlr (0.8.1) resolute; urgency=medium
+
+  * Deck: OpenDeck's icon editor no longer flickers or drops typing on OpenXLR dials and keys
+  * UI: Avalonia 12.1.6
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Sun, 15 Nov 2026 06:52:54 +0000
+
+openxlr (0.8.0) resolute; urgency=medium
+
+  * Mixer: undo and redo for levels, mutes, processing, insert chains and the unit's controls, shared by every client
+  * UI, Deck and terminal mixer: undo and redo buttons, keys and shortcuts
+  * Diagnostics: mark a glitch against a daemon event timeline, from the UI or a desktop key
+  * Desktop keys: microphone mute and push to talk
+  * Mic setup: measure the room for the expander's threshold
+  * Devices: ClipGuard and the mic/PC crossfade on the original Wave XLR
+  * Mixer: Stream, Chat and Aux carry their master and mute on the mix sink, one write per move
+  * Mixer: an option lets a Bluetooth output switch to another device while its feed is silent
+  * UI: faders send one value at a time; no older daemon warning during a restart
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Sat, 14 Nov 2026 21:14:55 +0000
+
+openxlr (0.7.1) resolute; urgency=medium
+
+  * Skins: Broadcast Amber and Broadcast Blue
+  * Skins: VFD Amber, VFD Blue and VFD Classic, with the OpenXLR Segment fonts
+  * Deck: keys and dial strips drawn as a display on the VFD skins
+  * Docs: README, roadmap, features and manual brought to 0.7.0
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Fri, 13 Nov 2026 04:54:10 +0000
+
+openxlr (0.7.0) resolute; urgency=medium
+
+  * Mixer: playback volume for each application, remembered per program
+  * Browser: playback volume for routed tabs, per tab or per website
+  * Ducking: one to eight keys, and the Wave XLR Pro's own inputs as targets
+  * Mixer: a maximizer per mix and section levels on the Wave XLR Pro in hardware mixing
+  * Devices: raw capture before the unit's processing on the Wave XLR Pro and the Wave XLR MK.2
+  * Devices: Wave XLR MK.2 LED ring, meters and status, ClipGuard and gain lock on firmware 1.0.15
+  * Mixer: EQ band gains from -20 to +20 dB
+  * Mixer: return pairs stay with their inputs in hardware mixing
+  * Mixer: lock the active PipeWire output volume
+  * UI: Higher voice EQ preset, Mic setup gain lock, green lock keys
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Thu, 12 Nov 2026 09:34:47 +0000
+
+openxlr (0.6.5) resolute; urgency=medium
+
+  * UI: Hi-Fi Classic, Hi-Fi with a green display whose meters turn yellow and then red
+  * UI: the Profiles button names the active profile
+  * Build: the native helper builds in parallel and rebuilds only what a change touches
+  * Docs: keeping your settings on a new installation
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Mon, 09 Nov 2026 15:04:41 +0000
+
+openxlr (0.6.4) resolute; urgency=medium
+
+  * Mixer: a Windows game under Wine or Proton with no desktop entry shows the icon inside its executable
+  * UI: Avalonia 12.1.5
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Mon, 09 Nov 2026 09:51:20 +0000
+
+openxlr (0.6.3) resolute; urgency=medium
+
+  * Skins: Hi-Fi and Hi-Fi Amber, a 1980s separates stack drawn with images, with Fira Sans Condensed carried in the UI
+  * Skins: built-in skins can carry images, a skin can round the UI's corners and name the size the UI opens at
+  * Skins: mix bank pickers as keys, backlit names, red icons on muted channels, lens lamps and the version beside the title
+  * UI: wide windows widen the matrix and application tiles in Broadcast, Wave and Compact Desk
+  * Mic setup: the Level step edits the input gain, with a field for an exact value
+  * Daemon: a USB microphone capture whose hardware position stops is reopened
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Sat, 07 Nov 2026 13:59:10 +0000
+
+openxlr (0.6.2) resolute; urgency=medium
+
+  * Mixer: a capture input can run its device on its own clock, bridged into the mixer, for capture cards that garble or drop off USB while they follow another clock
+  * Profiles: each capture input's own clock
+  * UI: the Own clock switch in INPUTS, the mix matrix and the terminal mixer, with the bridge's delay and dropouts
+  * Diagnostics: the USB controllers and their chips
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Fri, 06 Nov 2026 19:17:58 +0000
+
+openxlr (0.6.1) resolute; urgency=medium
+
+  * Mixer: an editable EQ on every output mix, with four listening curves, running ahead of the mix's plugins
+  * Mixer: an EQ on stereo capture inputs, and a mute on a capture input's source beside its gain
+  * Mixer: hear the microphones dry on chosen monitor mixes
+  * Mixer: the audio clock in the state, Signal flow and Options, with a picker and the driven unit's input as the default clock
+  * Mixer: WebKitGTK applications are told apart by name
+  * Pro: hardware mixing keeps the Pro's sink with a Wave XLR MK.2 attached, and keeps a saved jack level above 0 dB
+  * Daemon: settings saves are no longer held back while the Pro mixes
+  * Profiles: each capture input's gain and source mute
+  * UI: Options in five tabs, a first-launch guide, three microphone EQ presets, the EQ editor says when this computer runs the EQ
+  * Browser and Deck: tab route controls in the popup, popup activation and clip key fixes
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Fri, 06 Nov 2026 13:51:46 +0000
+
+openxlr (0.6.0) resolute; urgency=medium
+
+  * Pro: hardware mixing (experimental) builds each jack's feed and the Aux mix in the unit, with per-channel ducking, processed microphones on return pairs and a cue pair for auditions
+  * Pro: ducking on the unit reaches the USB Aux port
+  * Pro: a profile recalled in hardware mixing keeps its headphone levels
+  * Wave:3: the mute and headphone level the desktop restores after a replug are written back
+  * Daemon: idle work cut (registry reads, ALSA control events, no repeated state broadcasts, cheaper USB scan, pw-link asked once per port change)
+  * Mixer: ALSA clients are named after their program, and kded5 and kded6 read KDE
+  * UI: five text sizes, Compact Desk fills wide layouts, volume chips on matrix rows and mix columns, application icons in the Manage window
+  * Deck: the monitor output keys refill once the outputs arrive
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Wed, 04 Nov 2026 18:24:27 +0000
+
+openxlr (0.5.1) resolute; urgency=medium
+
+  * Daemon: a microphone card on a profile without capture is switched to one with capture, or the problem is reported
+  * UI: each profile row saves over that profile, and deleting a profile asks first
+  * Deck: a dial's step per tick is chosen in its settings
+  * Deck: dial turns pending when the daemon disconnects are discarded
+  * Packaging: the companion README explains the 5.1.1.54 label
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Mon, 02 Nov 2026 08:02:23 +0000
+
+openxlr (0.5.0) resolute; urgency=medium
+
+  * Mixer: a compressor and an expander per microphone, each with its own window
+  * Devices: the compressor and expander run on the unit's own processor on the MK.2 units and the Pro
+  * Mixer: custom ducking sensitivity, amount and speed, set with sliders that mark the presets
+  * UI: EQ profiles in the EQ editor, kept by the daemon, with three built-in profiles
+  * Deck: a key per EQ profile loads it on a microphone
+  * Plugins: run a plugin on its own block of 1024 samples, which adds a fixed delay
+  * Plugins: the controls window shows the measured plugin delay beside the reported one
+  * Daemon: diagnostics hold the whole boot's journals, a kernel log and the ALSA device status
+  * Packaging: openxlr-yabridge revision 3 gives Windows plugins the system disk's identity
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Sun, 01 Nov 2026 20:04:38 +0000
+
+openxlr (0.3.6) resolute; urgency=medium
+
+  * Wave XLR Pro: the zero-latency path turns off while XLR 1 has software processing, so the jacks play the processed voice
+  * Wave XLR Pro: XLR 2 gets its own zero-latency path at its Monitor send's level
+  * Wave XLR Pro: only the Monitor mix plays on the headphone jacks, other USB playback pairs are taken out of the jacks' mix
+  * Mixer: noise removal reports its own delay, the voice changer reports its delay apart
+  * Plugins: yabridge wrappers whose Windows source is missing are refused before they load
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Sat, 31 Oct 2026 15:57:18 +0000
+
+openxlr (0.3.5) resolute; urgency=medium
+
+  * Voice changer on every microphone with eleven voices, in its own window, the terminal mixer, Deck keys and the API
+  * Wave XLR Pro: the microphone reaches the headphone jacks again through the real zero-latency path, at the Monitor send's level
+  * Wave XLR Pro: the Mic/PC crossfade is removed, its byte is the microphone's level in the jacks' mix
+  * Daemon: the Pro's output selector sync is serialised, so a sweep cannot undo a command
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Fri, 30 Oct 2026 20:46:52 +0000
+
+openxlr (0.3.4) resolute; urgency=medium
+
+  * Soundboard window opens on its own: it stays open when the UI is minimized and pressing a pad no longer brings the UI forward
+  * About lists every supported device, and two hints say the UI instead of the window
+  * Deck Toggle inspector names every feed it cycles
+  * PPA source vendors every listed .NET runtime pack version
+  * Documentation brought up to date with 0.3.3
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Fri, 30 Oct 2026 12:40:55 +0000
+
+openxlr (0.3.3) resolute; urgency=medium
+
+  * Soundboard: clips played into SFX, with pages, pad colours, audition in the monitor mixes, deck keys, desktop keys, a terminal tab and CC0 starter sounds
+  * Wave:3 MK.2 support: gain, mute, headphones, crossfade, hardware EQ, low cut, expander, voice tune, compressor and ClipGuard
+  * Wave:3 MK.2 headphones open as float, so the microphone keeps running while they play
+  * Recover microphone in Options for a Wave:3 MK.2 whose capture stalls
+  * The interface picked last is driven again after a restart
+  * Focused application on Niri, X11 and for Flatpak apps, and an optional GNOME focus extension
+  * Smaller noise removal blocks settle after two seconds
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Fri, 30 Oct 2026 10:18:42 +0000
+
+openxlr (0.3.1) resolute; urgency=medium
+
+  * Block size option in Options sets PipeWire's block for OpenXLR's graph
+  * Level meters ask for PipeWire's default block instead of 50 ms
+  * DeepFilterNet's delay follows the audio block
+  * A plugin putting out NaN on pure silence keeps running
+  * Capture gain range lookups retry after a failure
+  * Mic setup keeps the microphone on the channel while it starts and stops
+  * Fixes for the hardware EQ after long uptimes and for DeepFilterNet workers
+  * Fixes for noise controls, update notices, preset export and Deck dials
+  * Terminal mixer and browser companion fixes
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Wed, 28 Oct 2026 15:33:38 +0000
+
+openxlr (0.3.0) resolute; urgency=medium
+
+  * Mixer: noise removal per microphone with RNNoise or DeepFilterNet 3, built into every package.
+  * Mic setup: a guided window for position, level, listening and shape, replacing Sound Check, with a gain suggestion.
+  * Mixer: the microphone EQ takes one to sixteen bands; the terminal mixer and the Deck edit its bands.
+  * Window: the separate mixer window scales to 125 to 300 percent, to fit the window or a custom size.
+  * Mixer: automatic routing of new applications can be turned off.
+  * Daemon: the control API moves to a Unix socket with peer credentials; no token or TCP port.
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Tue, 27 Oct 2026 18:24:16 +0000
+
+openxlr (0.2.6) resolute; urgency=medium
+
+  * Devices: the Wave XLR Pro no longer plays Line In straight to the headphone jacks beside its channel.
+  * Devices: a Level Lock for the Wave XLR Pro's Line In, in the UI, the Deck and the terminal mixer.
+  * Devices: the Wave XLR Pro's Line In gain is capped at 40 dB.
+  * UI: a selected output that is unplugged keeps its name instead of its device id.
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Mon, 26 Oct 2026 02:43:16 +0000
+
+openxlr (0.2.5) resolute; urgency=medium
+
+  * Mixer: Line In on the Wave XLR Pro is its own channel with the jack's hardware gain, separate from Aux In.
+  * Mixer: capture inputs on sources OpenXLR does not drive have a gain control, the device's own gain when it has one.
+  * UI: the Aux In, Line In and capture input readouts show the gain and switch to the volume while the fader moves.
+  * UI: the Compact Desk skin, Options beside the mixer, output rows sized for one headphone jack, and the Italian review.
+  * Deck: focused application routing on Sway and Hyprland.
+  * Plugins: a CLAP or VST3 plugin that keeps failing to process audio is restarted instead of leaving its chain silent.
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Sun, 25 Oct 2026 20:09:01 +0000
+
+openxlr (0.2.4) resolute; urgency=medium
+
+  * Mixer: internal effect stages are no longer offered as microphones or outputs, and the sweep holds them at full volume.
+  * Devices: the Wave XLR Pro's headphone jacks play the Monitor mix at 0 dB even when Wave Link left that level lower on the unit.
+  * Plugins: a native plugin host that sees NaN or infinite samples silences the block and is restarted under the chain's restart limit.
+  * Sound Check: a session the plugin host ends says the host's last message, in the UI and in the daemon log.
+  * Diagnostics: the archive records the UI's and the daemon's full build versions, with the source commit when the build has one.
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Sun, 25 Oct 2026 06:52:52 +0000
+
 openxlr (0.2.3) resolute; urgency=medium
 
   * Devices: the Wave XLR keeps its ALSA mute and headphone controls in step with the unit, and its capture volume at the unit's gain, as the Wave:3 does; a missing amixer no longer stops polling.

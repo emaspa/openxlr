@@ -6,9 +6,13 @@ src/*/bin/
 src/*/obj/
 native/openxlr-lv2-host
 native/*.o
+native/**/*.d
+native/**/*.d.tmp
 native/tests/*.o
 native/tests/editor
 native/tests/audio
+native/tests/own-block
+native/tests/measure
 native/tests/clap
 native/tests/lv2
 native/tests/latency.lv2/latency.so
@@ -19,6 +23,32 @@ native/tests/scan-plugin.so
 native/tests/sound-check
 native/tests/eq
 native/tests/duck
+native/tests/denoise
+native/tests/denoise-handoff
+native/tests/denoise-recovery
+native/tests/voice
+native/tests/dynamics
+native/tests/player
+native/tests/bridge
+native/tests/disk-identity
+native/openxlr-winhost.exe
+native/winhost/*.obj
+native/tests/winhost
+native/tests/winhost-graph
+native/tests/winhost-rtkit
+native/tests/winhost-editor
+native/tests/winhost-plugin.clap
+native/tests/winhost-plugin-msvcrt.clap
+native/tests/winhost-plugin-ucrt.clap
+native/tests/winhost-ucrt.specs
+native/tests/winhost-plugin.vst3
+native/build-config.h
+native/rnnoise/src/*.o
+native/rnnoise/src/x86/*.o
+# DeepFilterNet's build, its fetched model, and crates vendored by a package
+native/deepfilter/target/
+native/deepfilter/model/
+native/deepfilter/vendor/
 # nix build output symlink
 result
 

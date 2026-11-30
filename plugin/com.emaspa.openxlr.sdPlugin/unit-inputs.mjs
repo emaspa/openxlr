@@ -16,6 +16,7 @@ const UNIT_CONTROLS = {
   voiceTune: [1, "Voice Tune"], voiceTune2: [2, "Voice Tune"],
   clipGuard: [1, "ClipGuard"], clipGuard2: [2, "ClipGuard"],
   compressor: [1, "Comp"], compressor2: [2, "Comp"],
+  rawCapture: [1, "Raw"], rawCapture2: [2, "Raw"],
 };
 const UNIT_DIALS = { gain: 1, gain2: 2 };
 
@@ -42,6 +43,27 @@ export function channelUnitControl(state, channel, control) {
   const max = holder.capabilities.gainMaxDb;
   return { device: input.unit, control: name, value,
     max: control === "gain" ? Number.isInteger(max) && max > 0 ? max : 80 : null };
+}
+
+// A capture input's own gain, its source's volume, as {value, min, max,
+// hardware, muted}, or null. The daemon reports captureGain only on a capture
+// input whose source no Wave unit drives; a channel that carries a unit's
+// input has the unit's gain instead, through channelUnitControl. muted is the
+// source's own mute, null from a daemon that does not report it.
+export function captureGainOf(state, channel) {
+  const c = state?.mixer?.channels?.find(ch => ch.id === channel);
+  const g = c?.captureGain;
+  if (!c || c.unitInput || !g || typeof g !== "object") return null;
+  if (![g.gainDb, g.minDb, g.maxDb].every(Number.isFinite) || g.maxDb <= g.minDb) return null;
+  return { value: g.gainDb, min: g.minDb, max: g.maxDb, hardware: g.hardware === true,
+    muted: typeof g.muted === "boolean" ? g.muted : null };
+}
+
+// A capture input's source mute, true or false, or null where the channel
+// has none: it carries a unit's input, whose mute is the unit's, or the
+// daemon reports no mute beside the gain.
+export function captureMuteOf(state, channel) {
+  return captureGainOf(state, channel)?.muted ?? null;
 }
 
 // The input a unit control acts on, 1 or 2, or null for any other target.
@@ -102,7 +124,7 @@ export function unitDialLabel(state, target) {
 export function unitMeterKey(mixer, target) {
   const channel = channelUnitTarget(target);
   if (channel?.control === "gain")
-    return mixer?.channels?.some(c => c.id === channel.channel && c.unitInput) ? `ch:${channel.channel}` : null;
+    return mixer?.channels?.some(c => c.id === channel.channel && (c.unitInput || c.captureGain)) ? `ch:${channel.channel}` : null;
   const carrier = Object.hasOwn(UNIT_DIALS, target) ? unitCarrier(mixer, UNIT_DIALS[target]) : null;
   return carrier ? `ch:${carrier.id}` : null;
 }
@@ -122,6 +144,59 @@ export function duckingToggle(state) {
   return enabled === null ? null : { cmd: "setDucking", value: { enabled: !enabled } };
 }
 
+// The most keys the daemon takes.
+export const MAX_DUCKING_KEYS = 8;
+
+// Ducking's keys in the order chosen, or null from a daemon that sends no
+// ducking. A daemon from before several keys sends only `key`.
+export function duckingKeys(state) {
+  const ducking = state?.ducking;
+  if (!ducking || typeof ducking !== "object") return null;
+  const keys = Array.isArray(ducking.keys) ? ducking.keys.filter(key => typeof key === "string") : [];
+  return keys.length ? keys : [typeof ducking.key === "string" ? ducking.key : "xlr1"];
+}
+
+// A channel that can key ducking: a microphone, one of the unit's own inputs
+// or an application channel. A stereo capture input cannot.
+export function canKeyDucking(channel) {
+  return !!channel && (channel.microphone === true || channel.hardware === true || !channel.captureSource);
+}
+
+// Whether a channel is one of ducking's keys, or null without ducking or
+// once the channel is gone or cannot key.
+export function duckingKeyOn(state, id) {
+  const keys = duckingKeys(state);
+  const channel = state?.mixer?.channels?.find(c => c.id === id);
+  return keys === null || !canKeyDucking(channel) ? null : keys.includes(id);
+}
+
+// What a press of a channel's ducking key sends: the keys with the channel
+// added at the end or taken out. A channel that becomes a key leaves the
+// ducked channels in the same command, since a key is never ducked. Null
+// when nothing may be sent: the last key stays, a ninth is not added, and
+// a channel that cannot key sends nothing.
+export function duckingKeyToggle(state, id) {
+  if (duckingKeyOn(state, id) === null) return null;
+  const keys = duckingKeys(state);
+  if (keys.includes(id))
+    return keys.length > 1 ? { cmd: "setDucking", value: { keys: keys.filter(key => key !== id) } } : null;
+  if (keys.length >= MAX_DUCKING_KEYS) return null;
+  const value = { keys: [...keys, id] };
+  const channels = state.ducking.channels;
+  if (Array.isArray(channels) && channels.includes(id)) value.channels = channels.filter(channel => channel !== id);
+  return { cmd: "setDucking", value };
+}
+
+// The state as it reads once the daemon takes a ducking command. A second
+// press before the daemon's answer then builds on the first instead of
+// sending a list that drops it; the daemon's next state replaces this one.
+export function withDucking(state, value) {
+  if (!state?.ducking || typeof state.ducking !== "object" || !value || typeof value !== "object") return state;
+  const ducking = { ...state.ducking, ...value };
+  if (Array.isArray(value.keys) && value.keys.length) ducking.key = value.keys[0];
+  return { ...state, ducking };
+}
+
 // Whether the driven unit has a hardware target, by its capabilities alone.
 // A binding never changes this: the unit stays driven whatever XLR 1 takes.
 // With no unit connected the daemon sends no capabilities and every hardware
@@ -131,6 +206,8 @@ export function deviceTargetSupported(capabilities, target) {
   if (!c || typeof c !== "object") return false;
   if (unitInputOf(target) === 2 && (c.xlrInputs ?? 1) < 2) return false;
   if (target === "hp2" && (c.hpOutputs ?? 1) < 2) return false;
+  // Line In sent to the computer as it arrives: a unit with raw capture and the input.
+  if (target === "lineInRawCapture") return c.rawCapture === true && c.lineInput === true;
   const capability = {
     gain: "gain", gain2: "gain", mute: "mute", mute2: "mute",
     phantom: "phantom", phantom2: "phantom", lowCut: "lowCut", lowCut2: "lowCut",
@@ -142,6 +219,8 @@ export function deviceTargetSupported(capabilities, target) {
     crossfade: "crossfade",
     outHp1: "outputRouting", outHp2: "outputRouting",
     outLineOut: "outputRouting", auxLevel: "auxInput", auxLevelLock: "auxInput",
+    lineIn: "lineInput", lineInLevelLock: "lineInput",
+    rawCapture: "rawCapture", rawCapture2: "rawCapture",
   }[target];
   return capability ? c[capability] === true : target === "gainLocked";
 }

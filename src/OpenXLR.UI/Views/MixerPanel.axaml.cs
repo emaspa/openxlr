@@ -1,6 +1,7 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using OpenXLR.UI.Layout;
 using OpenXLR.UI.Skinning;
@@ -45,6 +46,8 @@ public partial class MixerPanel : UserControl
 
     /// <summary>The view the matrix is drawn in, for the tests.</summary>
     internal MixMatrixView MatrixItems => MatrixView;
+
+    internal void SetMatrixFillWidth(bool? fill) => MatrixView.FillWidth = fill;
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -95,10 +98,40 @@ public partial class MixerPanel : UserControl
         return SkinLayoutDefaults.RegionMinWidth(SkinLayoutRegions.Submixer, layout, sizes) - SkinLayoutDefaults.CardPadding;
     }
 
+    /// <summary>
+    /// A key of a bank's picker: show its mix. The key's own toggle is put
+    /// back to what the bank shows, so pressing the lit key leaves it lit.
+    /// </summary>
+    private void OnBankKey(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton { DataContext: BankChoiceViewModel choice } key) return;
+        choice.Select();
+        key.SetCurrentValue(ToggleButton.IsCheckedProperty, choice.IsSelected);
+    }
+
+    /// <summary>
+    /// The volume key ahead of a bank's picker: show every channel's own
+    /// volume in the bank. As with a mix's key, the toggle is put back to
+    /// what the bank shows, so pressing it again leaves it lit.
+    /// </summary>
+    private void OnBankVolumeKey(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton { DataContext: MixBankViewModel bank } key) return;
+        bank.SelectVolume();
+        key.SetCurrentValue(ToggleButton.IsCheckedProperty, bank.ShowsVolume);
+    }
+
     private void OnMixInserts(object? sender, RoutedEventArgs e)
     {
         if ((sender as Control)?.DataContext is BankMasterViewModel master && TopLevel.GetTopLevel((Control)sender!) is Window window)
             InsertWindows.OpenChain(window, master.Mix.Inserts, $"mix:{master.Mix.Id}");
+    }
+
+    private void OnMixEq(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is BankMasterViewModel { Mix.Eq: { CanOpen: true } eq }
+            && TopLevel.GetTopLevel((Control)sender!) is Window window)
+            EqWindows.Show(window, eq);
     }
 
     private async void OnInsertControls(object? sender, RoutedEventArgs e)

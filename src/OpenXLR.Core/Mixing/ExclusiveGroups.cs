@@ -122,17 +122,18 @@ public sealed partial class Mixer
     {
         MixerConfig previous = _config;
         var previousMuted = new HashSet<string>(_muted);
-        string? previousHardwareMic = _hardwareMicChannel;
+        string?[] previousHardwareMics = [.. _hardwareMicChannels];
         _config = _config with { ExclusiveGroups = groups };
         NormalizeExclusiveGroupsLocked();
-        if (_hardwareMicChannel is { } mic && GroupForChannelLocked(mic) is not null) _hardwareMicChannel = null;
+        for (int i = 0; i < _hardwareMicChannels.Length; i++)
+            if (_hardwareMicChannels[i] is { } mic && GroupForChannelLocked(mic) is not null) _hardwareMicChannels[i] = null;
         try { PersistLocked(persist); }
         catch
         {
             _config = previous;
             _muted.Clear();
             _muted.UnionWith(previousMuted);
-            _hardwareMicChannel = previousHardwareMic;
+            previousHardwareMics.CopyTo(_hardwareMicChannels, 0);
             throw;
         }
         ReapplyCellsLocked([.. _config.Mixes.Select(m => m.Id)]);
@@ -228,7 +229,7 @@ public sealed partial class Mixer
 
     /// <summary>
     /// Apply the sends into these mixes, and with <paramref name="masters"/>
-    /// the monitor mixes' sink volume and mute first. With groups present the
+    /// each mix sink's volume and mute, which carry the mix master, first. With groups present the
     /// muted sends go before the open ones, so a member never opens while a
     /// peer is still heard.
     /// </summary>
@@ -236,10 +237,10 @@ public sealed partial class Mixer
     {
         if (masters)
             foreach (string mix in mixes)
-                if (MonitorMixLocked(mix) is { } monitor)
+                if (MixLocked(mix) is { } sink)
                 {
-                    _pw.SetSinkVolume(monitor.SinkName, _mixVolume.GetValueOrDefault(mix, 1));
-                    _pw.SetSinkMuted(monitor.SinkName, _mixMuted.Contains(mix));
+                    _pw.SetSinkVolume(sink.SinkName, _mixVolume.GetValueOrDefault(mix, 1));
+                    _pw.SetSinkMuted(sink.SinkName, _mixMuted.Contains(mix));
                 }
         bool grouped = _config.ExclusiveGroups.Count > 0;
         if (grouped)

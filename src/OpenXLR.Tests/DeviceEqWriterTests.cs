@@ -105,6 +105,25 @@ public sealed class DeviceEqWriterTests
     private static long Now(ManualTime time) => (long)time.Elapsed.TotalMilliseconds;
 
     [Fact]
+    public void EqWritesContinueAcrossTheLongUptimeTimestampBoundary() => WithConfigDir(() =>
+    {
+        var time = new ManualTime(timestampFrequency: 1_000_000_000);
+        // Linux's nanosecond clock passes long.MaxValue / 1000 after about
+        // 107 days. Put the two writes on opposite sides of that instant.
+        time.Advance(TimeSpan.FromTicks(long.MaxValue / 1000 / 100 - TimeSpan.TicksPerMillisecond * 50));
+        var unit = new EqUnit { Clock = time };
+        using DeviceManager manager = Manager(unit, time);
+        manager.PostEq(1, Eq(true, 1), "XLR 1");
+        manager.SweepOnce();
+        Assert.Single(unit.Writes);
+        time.Advance(DeviceManager.EqWriteSpacing);
+        manager.PostEq(1, Eq(true, 2), "XLR 1");
+        manager.SweepOnce();
+        Assert.Equal([Eq(true, 1), Eq(true, 2)], unit.Writes.Select(w => w.Eq));
+        return 0;
+    });
+
+    [Fact]
     public void ADragGoesOutAtMostTenTimesASecondFirstAtOnceAndEndingOnTheLast() => WithConfigDir(() =>
     {
         var time = new ManualTime();
@@ -248,6 +267,32 @@ public sealed class DeviceEqWriterTests
         return 0;
     });
 
+    /// <summary>
+    /// The settle window after a phantom write runs on the monotonic clock: a
+    /// wall clock set back an hour neither stretches it nor holds the EQ back.
+    /// </summary>
+    [Fact]
+    public void APhantomSettleWindowEndsOnTimeWhenTheWallClockStepsBack() => WithConfigDir(() =>
+    {
+        var time = new ManualTime();
+        var usb = new ProHardwareEqTests.Unit();
+        var pro = new WaveXlrProDevice(usb);
+        using DeviceManager manager = Manager(pro, time);
+        using JsonDocument on = JsonDocument.Parse("true");
+        Assert.Null(manager.Apply("phantom", on.RootElement));
+        manager.SweepOnce();
+        Assert.True(manager.Snapshot().State!.PhantomSettling);
+
+        time.StepWallClock(TimeSpan.FromHours(-1));
+        manager.PostEq(1, Eq(true, 12), "XLR 1");
+        // The unit never mutes, so the hold ends with the two second grace.
+        SweepFor(manager, time, 2500);
+        Assert.False(manager.Snapshot().State!.PhantomSettling);
+        Assert.Equal(DeviceEqPhase.Verified, manager.EqStatus(1).Phase);
+        Assert.Equal(Eq(true, 12), WaveFxEq.Decode(usb.Blocks[0x0004].AsSpan(0, 38)));
+        return 0;
+    });
+
     [Fact]
     public void AUnitThatDropsAWriteGetsOneRewriteThenTheInputFails() => WithConfigDir(() =>
     {
@@ -299,6 +344,34 @@ public sealed class DeviceEqWriterTests
         Assert.InRange(unit.Writes[2].At - rewritten, (long)DeviceManager.EqRewriteSpacing.TotalMilliseconds, 5200);
         Assert.Single(log.Written, l => l.Contains("Another program changed the EQ"));
         Assert.Equal(DeviceEqPhase.Verified, manager.EqStatus(1).Phase);
+        return 0;
+    });
+
+    /// <summary>
+    /// The hand-over leaves an input switched off, then the mixer forgets it
+    /// because no microphone holds the unit any more: an EQ another program
+    /// sets there afterwards stays, with nothing written back and nothing
+    /// logged, and the input reports no post.
+    /// </summary>
+    [Fact]
+    public void AForgottenInputKeepsAnEqSetElsewhere() => WithConfigDir(() =>
+    {
+        var time = new ManualTime();
+        var unit = new EqUnit { Clock = time, Held = Eq(true, 6) };
+        var log = new Lines();
+        using DeviceManager manager = Manager(unit, time, log);
+        manager.PostEq(1, DeviceEq.Off, "XLR 1");
+        SweepFor(manager, time, 200);
+        Assert.Single(unit.Writes);
+        Assert.False(unit.Held.Enabled);
+        Assert.True(manager.EqStatus(1).IsOff);
+        manager.ForgetEq(1);
+        Assert.Equal(DeviceEqStatus.None, manager.EqStatus(1));
+        lock (unit) unit.Held = Eq(true, -20);
+        SweepFor(manager, time, (int)DeviceManager.EqRewriteSpacing.TotalMilliseconds * 3);
+        Assert.Single(unit.Writes);
+        Assert.Equal(Eq(true, -20), unit.Held);
+        Assert.DoesNotContain(log.Written, l => l.Contains("Another program changed the EQ"));
         return 0;
     });
 

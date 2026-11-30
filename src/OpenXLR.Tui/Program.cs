@@ -72,12 +72,16 @@ internal static class Program
         using PosixSignalRegistration interrupted = PosixSignalRegistration.Create(
             PosixSignal.SIGTERM, context => { context.Cancel = true; app.Stop(); });
 
+        // A skin rewritten on disk, by hand or by a theme tool, is drawn
+        // again on the next frame.
+        using SkinFolderWatch skinFolders = new(SkinCatalog.Roots(), app.NoteSkinFilesChanged) { Id = app.WantedSkin };
+
         link.Start();
         terminal.Start();
 
         try
         {
-            DateTime nextFrame = DateTime.UtcNow;
+            long? previousFrame = null;
             while (app.Running)
             {
                 KeyPress key = terminal.ReadKey();
@@ -101,13 +105,12 @@ internal static class Program
 
                 // Tick the hold markers and message expiry even between packets.
                 // The diff renderer emits nothing for an unchanged frame.
-                DateTime now = DateTime.UtcNow;
-                if (now < nextFrame) continue;
-                nextFrame = now.AddMilliseconds(66);
+                if (!FrameDue(TimeProvider.System, ref previousFrame)) continue;
 
                 // The portal is watched only while Material follows the
                 // desktop; a frame reads the value it last reported.
                 appearance = await FollowAppearance(app, appearance);
+                skinFolders.Id = app.WantedSkin;
                 app.Draw(screen);
                 terminal.Write(screen.Render());
             }
@@ -122,13 +125,24 @@ internal static class Program
         return 0;
     }
 
+    /// <summary>Draw one frame when its interval has elapsed, with no catch-up burst after a delay.</summary>
+    internal static bool FrameDue(TimeProvider time, ref long? previous)
+    {
+        long now = time.GetTimestamp();
+        if (previous is long last && time.GetElapsedTime(last, now) < TimeSpan.FromMilliseconds(66)) return false;
+        previous = now;
+        return true;
+    }
+
     /// <summary>The app with the saved skin and mode, or the skin given at launch, which holds Material dark.</summary>
     internal static App CreateApp(DaemonLink link, string? skin)
     {
         // An empty variable or argument is no override, as in the window.
         if (string.IsNullOrEmpty(skin)) skin = null;
-        Theme theme = skin is not null ? SkinCatalog.Load(skin) : SkinCatalog.LoadSaved(UiSettingsFile.ReadSkin());
-        return new App(link, theme, UiSettingsFile.ReadAppearanceMode(), skinOverride: skin is not null);
+        string? saved = skin is null ? UiSettingsFile.ReadSkin() : null;
+        Theme theme = skin is not null ? SkinCatalog.Load(skin) : SkinCatalog.LoadSaved(saved);
+        string wanted = skin ?? (saved is { Length: > 0 } ? saved : SkinCatalog.StartingId);
+        return new App(link, theme, UiSettingsFile.ReadAppearanceMode(), skinOverride: skin is not null, wantedSkin: wanted);
     }
 
     /// <summary>Start the portal watch when the app begins following the desktop, stop it when it no longer does.</summary>

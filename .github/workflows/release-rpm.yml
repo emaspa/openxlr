@@ -1,12 +1,17 @@
 name: Release .rpm
 
+# A pushed version tag builds the package and attaches it to the draft
+# release of that tag; the maintainer publishes the draft once every asset
+# is on it. Only the maintainer can push tags. A manual run builds the
+# package as an artifact and attaches nothing.
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
   workflow_dispatch:
 
 # The build job can only read. Writing to the release, and the provenance
-# attestation, happen in a second job that never runs the build tools.
+# attestation, happen in a second job that never runs the build tools; it
+# checks out only the script that attaches the files.
 # Actions are pinned to commit SHAs (the tag is in the comment), and the
 # Fedora image to a digest.
 permissions:
@@ -21,12 +26,15 @@ jobs:
         run: |
           dnf install -y --setopt=install_weak_deps=False \
             rpm-build rpmlint git-core dotnet-sdk-10.0 systemd-rpm-macros \
-            gcc gcc-c++ make pkgconf-pkg-config pipewire-devel lilv-devel lv2-devel libX11-devel
+            gcc gcc-c++ make pkgconf-pkg-config pipewire-devel lilv-devel lv2-devel libX11-devel libsndfile-devel \
+            cargo rust mingw64-gcc mingw64-gcc-c++ mingw64-winpthreads-static dbus-devel
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Versions agree everywhere
-        run: tools/check-version.sh
+      - name: Versions agree everywhere, and with the tag
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: tools/check-version.sh ${TAG:+"$TAG"}
 
       - name: Run tests
         run: |
@@ -41,7 +49,10 @@ jobs:
           mkdir -p rpmbuild/SOURCES dist
           git archive --format=tar.gz --prefix="openxlr-$VER/" \
             -o "rpmbuild/SOURCES/openxlr-$VER.tar.gz" HEAD
-          rpmbuild --define "_topdir $PWD/rpmbuild" -bb packaging/rpm/openxlr.spec
+          # Source1, DeepFilterNet's model, is fetched from its URL; the
+          # native build checks its SHA-256.
+          rpmbuild --define "_topdir $PWD/rpmbuild" --undefine=_disable_source_fetch \
+            -bb packaging/rpm/openxlr.spec
           mv rpmbuild/RPMS/x86_64/openxlr-*.rpm dist/
 
       # packaging/rpm/rpmlint.toml lists the findings that were reviewed and
@@ -56,12 +67,24 @@ jobs:
           test -x /usr/bin/openxlr && test -x /usr/bin/openxlr-daemon
           test -x /usr/lib/openxlr/daemon/OpenXLR.Daemon
           test -x /usr/lib/openxlr/daemon/openxlr-lv2-host
+          /usr/lib/openxlr/daemon/openxlr-lv2-host engines | tee engines.json
+          grep -q '"deepfilternet"' engines.json
+          # The Windows plugin host: a Windows program, and the helper's wine
+          # backend that starts it.
+          [ "$(head -c 2 /usr/lib/openxlr/daemon/openxlr-winhost.exe)" = MZ ]
+          grep -qa 'openxlr-winhost.exe is missing beside the plugin host' /usr/lib/openxlr/daemon/openxlr-lv2-host
+          test -f /usr/share/licenses/openxlr/rnnoise/COPYING
+          test -f /usr/share/licenses/openxlr/deepfilter/LICENSE-MIT
+          test -f /usr/share/licenses/openxlr/signalsmith/stretch/LICENSE.txt
+          test -f /usr/share/licenses/openxlr/winhost/NOTICE
           test -f /usr/lib/udev/rules.d/70-openxlr.rules
           test -f /usr/share/wireplumber/wireplumber.conf.d/50-xlr-dock-capture-hold.conf
           test -f /usr/share/wireplumber/wireplumber.conf.d/52-openxlr-mk1-capture-hold.conf
           test -f /usr/share/wireplumber/wireplumber.conf.d/53-openxlr-wave3-capture-hold.conf
+          test -f /usr/share/wireplumber/wireplumber.conf.d/55-openxlr-wave3-mk2-playback.conf
           test -f /usr/lib/systemd/user/openxlr-daemon.service
           test -f /usr/lib/systemd/user/pipewire-pulse.service.d/openxlr.conf
+          test -f /usr/lib/systemd/user/pipewire.service.d/openxlr.conf
 
       - name: Checksums
         run: cd dist && sha256sum openxlr-*.rpm > SHA256SUMS-rpm.txt && cat SHA256SUMS-rpm.txt
@@ -74,7 +97,7 @@ jobs:
             dist/SHA256SUMS-rpm.txt
 
   publish:
-    if: github.event_name == 'release'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -82,6 +105,13 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: script
+          sparse-checkout: tools/release-attach.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: openxlr-rpm
@@ -92,9 +122,9 @@ jobs:
         with:
           subject-path: dist/*.rpm
 
-      - name: Attach to release
+      - name: Attach to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-          REPO: ${{ github.repository }}
-        run: gh release upload "$TAG" dist/*.rpm dist/SHA256SUMS-rpm.txt --repo "$REPO"
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: python3 -I script/tools/release-attach.py "$TAG" dist/*.rpm dist/SHA256SUMS-rpm.txt

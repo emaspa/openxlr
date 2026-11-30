@@ -27,6 +27,7 @@
       <option value="hp">Headphones 1 volume</option>
       <option value="hp2">Headphones 2 volume</option>
       <option value="auxLevel">Aux In level</option>
+      <option value="lineIn">Line In gain</option>
       <option value="crossfade">Mic / PC crossfade</option>
     </optgroup>
     <!-- The mix master and send groups are generated from the daemon's
@@ -40,6 +41,15 @@
     <label style="display:inline"><input type="radio" name="gesture" value="tap" checked> Screen tap</label>
     <label style="display:inline; margin-left:14px"><input type="radio" name="gesture" value="push"> Dial press</label>
   </div>
+  <label for="stepSize" style="margin-top:12px">Step per tick</label>
+  <select id="stepSize" aria-describedby="stepHint">
+    <option value="">Default (per control)</option>
+    <option value="1">1</option>
+    <option value="3">3</option>
+    <option value="5">5</option>
+    <option value="10">10</option>
+  </select>
+  <p id="stepHint" style="color:#8b93a7; line-height:1.4">dB for gain, headphones and Aux In. Percentage points for faders and crossfade. EQ and insert controls keep their own steps.</p>
   <script src="layout-options.js"></script>
   <script>
     let ws = null, piUuid = null, settings = {};
@@ -47,20 +57,22 @@
     function connect(inPort, inPropertyInspectorUUID, inRegisterEvent, inInfo, inActionInfo) {
       piUuid = inPropertyInspectorUUID;
       const actionInfo = JSON.parse(inActionInfo);
-      settings = actionInfo.payload?.settings ?? {};
-      if (!Array.isArray(settings.targets))
-        settings.targets = settings.target ? [settings.target] : [];
       ws = new WebSocket("ws://localhost:" + inPort);
       ws.onopen = () => {
         ws.send(JSON.stringify({ event: inRegisterEvent, uuid: piUuid }));
-        const g = ["tap", "push"].includes(settings.cycleGesture) ? settings.cycleGesture : "tap";
-        document.querySelector('input[name="gesture"][value="' + g + '"]').checked = true;
+        loadSettings(actionInfo.payload?.settings ?? {});
         for (const r of document.querySelectorAll('input[name="gesture"]'))
           r.addEventListener("change", () => {
             settings.cycleGesture = document.querySelector('input[name="gesture"]:checked').value;
             save();
           });
-        render();
+        const step = document.getElementById("stepSize");
+        step.addEventListener("change", () => {
+          const value = Number(step.value);
+          if ([1, 3, 5, 10].includes(value)) settings.stepSize = value;
+          else settings.stepSize = null;
+          save(false);
+        });
         // The plugin lists the loaded inserts' controls from live state.
         for (const request of ["layout", "inserts"])
           ws.send(JSON.stringify({ event: "sendToPlugin", context: actionInfo.context,
@@ -69,34 +81,43 @@
       ws.onmessage = (e) => {
         let m;
         try { m = JSON.parse(e.data); } catch { return; }
+        if (m.event === "didReceiveSettings") {
+          const value = m.payload?.settings;
+          if (m.context === actionInfo.context && value && typeof value === "object" && !Array.isArray(value))
+            loadSettings(value);
+          return;
+        }
         if (m.event !== "sendToPropertyInspector") return;
         if (Array.isArray(m.payload?.levelGroups)) {
           replaceLayoutOptions(m.payload.levelGroups);
           render();
         }
         if (!Array.isArray(m.payload?.params)) return;
+        // Sent again whenever the inserts or their controls change.
         const sel = document.getElementById("target");
-        if (document.getElementById("param-group") || !m.payload.params.length) return;
-        const group = document.createElement("optgroup");
-        group.id = "param-group";
-        group.label = "Insert plugin controls";
-        for (const it of m.payload.params) {
-          const opt = document.createElement("option");
-          opt.value = it.target;
-          opt.textContent = it.label;
-          opt.dataset.meta = JSON.stringify(it.meta);
-          group.appendChild(opt);
-        }
-        sel.appendChild(group);
+        replaceOptionGroup(sel, "param-group", "Insert plugin controls", m.payload.params, sel.value);
         render();   // stack entries for insert controls now have readable labels
       };
     }
     window.connectElgatoStreamDeckSocket = connect;
     window.connectOpenActionSocket = connect;
 
-    function save() {
-      settings.target = settings.targets[0] ?? "";
-      settings.activeIndex = 0;
+    function loadSettings(value) {
+      settings = value;
+      if (!Array.isArray(settings.targets))
+        settings.targets = settings.target ? [settings.target] : [];
+      const gesture = ["tap", "push"].includes(settings.cycleGesture) ? settings.cycleGesture : "tap";
+      for (const radio of document.querySelectorAll('input[name="gesture"]'))
+        radio.checked = radio.value === gesture;
+      document.getElementById("stepSize").value = [1, 3, 5, 10].includes(settings.stepSize) ? String(settings.stepSize) : "";
+      render();
+    }
+
+    function save(resetTarget = true) {
+      if (resetTarget) {
+        settings.target = settings.targets[0] ?? "";
+        settings.activeIndex = 0;
+      }
       ws.send(JSON.stringify({ event: "setSettings", context: piUuid, payload: settings }));
     }
     function labelFor(v) {
@@ -118,7 +139,8 @@
     document.getElementById("add").onclick = () => {
       const sel = document.getElementById("target");
       const v = sel.value;
-      if (!v || !ws) return;
+      // The "Unavailable" entry names a control that is gone: nothing to add.
+      if (!v || sel.selectedOptions?.[0]?.disabled || !ws) return;
       // Insert controls carry {plugin, index} so the dial survives a chain
       // rebuild that hands the insert a new id.
       const meta = sel.selectedOptions[0]?.dataset.meta;

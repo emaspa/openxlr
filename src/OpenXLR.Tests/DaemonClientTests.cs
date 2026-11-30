@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using OpenXLR.UI;
 
 namespace OpenXLR.Tests;
@@ -5,11 +6,74 @@ namespace OpenXLR.Tests;
 public sealed class DaemonClientTests
 {
     [Fact]
+    public async Task ANewConnectionDoesNotPresentThePreviousDaemonsStateAsItsOwn()
+    {
+        int connections = 0, connectedEvents = 0;
+        var drop = Completion();
+        var release = Completion();
+        var firstState = Completion();
+        var reconnected = Completion();
+        var secondState = Completion();
+        var disconnected = new TaskCompletionSource<DaemonClient.StateObservation>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var server = await SocketTestServer.Start(async (socket, stop) =>
+        {
+            if (Interlocked.Increment(ref connections) == 1)
+            {
+                await SocketTestServer.Send(socket, new { type = "state", daemonBuildVersion = "first" }, stop);
+                await drop.Task.WaitAsync(stop);
+                socket.Abort();
+            }
+            else
+            {
+                await release.Task.WaitAsync(stop);
+                await SocketTestServer.Send(socket, new { type = "state", daemonBuildVersion = "second" }, stop);
+                await Task.Delay(Timeout.Infinite, stop);
+            }
+        });
+        await using var client = new DaemonClient(server.Url);
+        client.ConnectionChanged += up =>
+        {
+            if (up && Interlocked.Increment(ref connectedEvents) == 2) reconnected.TrySetResult();
+            if (!up) disconnected.TrySetResult(client.StateForDiagnostics);
+        };
+        client.StateReceived += state =>
+        {
+            if (state["daemonBuildVersion"]!.GetValue<string>() == "first") firstState.TrySetResult();
+            else secondState.TrySetResult();
+        };
+        client.Start();
+        await firstState.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains("first", client.LastStateJson);
+        var initial = client.StateForDiagnostics;
+        Assert.True(initial.Connected);
+        Assert.NotNull(initial.ReceivedAt);
+        Assert.Equal(TimeSpan.Zero, initial.ReceivedAt.Value.Offset);
+        drop.SetResult();
+        var stopped = await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(stopped.Connected);
+        Assert.Equal(initial.Json, stopped.Json);
+        Assert.Equal(initial.ReceivedAt, stopped.ReceivedAt);
+        await reconnected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Null(client.LastStateJson);
+        Assert.Null(client.StateForDiagnostics.ReceivedAt);
+        Assert.True(client.StateForDiagnostics.Connected);
+        release.SetResult();
+        await secondState.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains("second", client.LastStateJson);
+        Assert.NotNull(client.StateForDiagnostics.ReceivedAt);
+        Assert.True(initial.Connected);
+        Assert.Contains("first", initial.Json);
+    }
+
+    [Fact]
     public async Task DisconnectedQueriesDoNotRetainUnsentReplySlots()
     {
         await using var client = new DaemonClient();
         for (int i = 0; i < 100; i++)
             Assert.Null(await client.RequestPluginsAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(client.StateForDiagnostics.Connected);
+        Assert.Null(client.StateForDiagnostics.Json);
+        Assert.Null(client.StateForDiagnostics.ReceivedAt);
         // Inspect retention without adding a diagnostics-only API to the client.
         // _queriesById is the map that kept an entry per unsent query; _queries
         // and _lastReply were already released on the way out.
@@ -29,7 +93,6 @@ public sealed class DaemonClientTests
             while (!stop.IsCancellationRequested)
             {
                 var command = await SocketTestServer.Receive(socket, stop);
-                if (command["cmd"]!.GetValue<string>() == "auth") continue;   // every connection opens with the token
                 // Like the daemon: the reply, then the commandResult for the requestId.
                 string requestId = command["requestId"]!.GetValue<string>();
                 if (command["cmd"]!.GetValue<string>() == "listPlugins")
@@ -75,7 +138,6 @@ public sealed class DaemonClientTests
             while (!stop.IsCancellationRequested)
             {
                 var command = await SocketTestServer.Receive(socket, stop);
-                if (command["cmd"]!.GetValue<string>() == "auth") continue;
                 answers.Enqueue((command["requestId"]!.GetValue<string>(), answers.Count == 0 ? "OLD" : "NEW"));
                 if (answers.Count < 2) { await release.Task.WaitAsync(stop); continue; }
                 while (answers.TryDequeue(out var a))
@@ -105,7 +167,6 @@ public sealed class DaemonClientTests
         {
             if (Interlocked.Increment(ref connections) == 1)
             {
-                Assert.Equal("auth", (await SocketTestServer.Receive(socket, stop))["cmd"]!.GetValue<string>());
                 await SocketTestServer.Receive(socket, stop);
                 Interlocked.Increment(ref requests);
                 socket.Abort();
@@ -137,7 +198,6 @@ public sealed class DaemonClientTests
         {
             if (Interlocked.Increment(ref connections) == 1)
             {
-                await SocketTestServer.Receive(socket, stop); // authentication frame
                 Assert.Equal("setMonitorFeed", (await SocketTestServer.Receive(socket, stop))["cmd"]!.GetValue<string>());
                 socket.Abort();
             }
@@ -204,7 +264,6 @@ public sealed class DaemonClientTests
             {
                 var command = await SocketTestServer.Receive(socket, stop);
                 string name = command["cmd"]!.GetValue<string>();
-                if (name == "auth") continue;
                 commands.Add((name, command["path"]?.GetValue<string>()));
                 if (commands.Count == 1)
                 {
@@ -250,7 +309,6 @@ public sealed class DaemonClientTests
             while (!stop.IsCancellationRequested)
             {
                 var command = await SocketTestServer.Receive(socket, stop);
-                if (command["cmd"]!.GetValue<string>() == "auth") continue;
                 if (++requests == 1) { received.SetResult(); await release.Task.WaitAsync(stop); }
                 await SocketTestServer.Send(socket, new
                 {
@@ -282,7 +340,6 @@ public sealed class DaemonClientTests
             while (!stop.IsCancellationRequested)
             {
                 var command = await SocketTestServer.Receive(socket, stop);
-                if (command["cmd"]!.GetValue<string>() == "auth") continue;
                 Assert.Equal("setNativeEditorRule", command["cmd"]!.GetValue<string>());
                 bool blocked = command["blocked"]?.GetValue<bool>() ?? true;
                 await SocketTestServer.Send(socket, new { type = "nativeEditorRulesChanged" }, stop);
@@ -315,7 +372,6 @@ public sealed class DaemonClientTests
             while (!stop.IsCancellationRequested)
             {
                 var command = await SocketTestServer.Receive(socket, stop);
-                if (command["cmd"]!.GetValue<string>() == "auth") continue;
                 if (step == 0)
                 {
                     Assert.Equal("getPluginSetup", command["cmd"]!.GetValue<string>());
@@ -345,6 +401,98 @@ public sealed class DaemonClientTests
         Assert.False((await read)!["wineTrace"]!.GetValue<bool>());
         Assert.True((await enable)!["wineTrace"]!.GetValue<bool>());
         Assert.False((await disable)!["wineTrace"]!.GetValue<bool>());
+    }
+
+    /// <summary>
+    /// The soundboard's commands as the daemon reads them, each answered by
+    /// its own commandResult; two imports started together each get their
+    /// own clipImport, the refused one with its sentence, and a library
+    /// export and import read their own replies.
+    /// </summary>
+    [Fact]
+    public async Task SoundboardCommandsAreSentAsTheDaemonReadsThemAndImportsDoNotShareAnAnswer()
+    {
+        var commands = new System.Collections.Concurrent.ConcurrentQueue<JsonNode>();
+        await using var server = await SocketTestServer.Start(async (socket, stop) =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                var command = await SocketTestServer.Receive(socket, stop);
+                commands.Enqueue(command);
+                string id = command["requestId"]!.GetValue<string>();
+                if (command["cmd"]!.GetValue<string>() == "importClip")
+                {
+                    bool ok = command["path"]!.GetValue<string>().EndsWith(".wav", StringComparison.Ordinal);
+                    await SocketTestServer.Send(socket, new { type = "clipImport", ok, message = ok ? "Airhorn was added to the soundboard." : "This build cannot decode the file.",
+                        clip = ok ? "airhorn" : null }, stop);
+                    await SocketTestServer.Send(socket, new { type = "commandResult", requestId = id, error = ok ? null : "This build cannot decode the file." }, stop);
+                }
+                else if (command["cmd"]!.GetValue<string>() == "restoreStarterSounds")
+                {
+                    await SocketTestServer.Send(socket, new { type = "starterSounds", ok = true, message = "Every starter sound is on the soundboard already.",
+                        clips = Array.Empty<string>(), skipped = Array.Empty<string>() }, stop);
+                    await SocketTestServer.Send(socket, new { type = "commandResult", requestId = id, error = (string?)null }, stop);
+                }
+                else if (command["cmd"]!.GetValue<string>() is "exportSoundboard" or "importSoundboard")
+                {
+                    bool export = command["cmd"]!.GetValue<string>() == "exportSoundboard";
+                    await SocketTestServer.Send(socket, export
+                        ? new { type = "soundboardExport", ok = true, message = "2 clips were exported to board.zip.", clips = 2, skipped = Array.Empty<string>() }
+                        : (object)new { type = "soundboardImport", ok = true, message = "1 clip was added from the archive.", clips = new[] { "a" }, skipped = new[] { "b: the file is empty" } }, stop);
+                    await SocketTestServer.Send(socket, new { type = "commandResult", requestId = id, error = (string?)null }, stop);
+                }
+                else
+                {
+                    string? error = command["cmd"]!.GetValue<string>() == "playClip" ? "playClip: the soundboard is off" : null;
+                    await SocketTestServer.Send(socket, new { type = "commandResult", requestId = id, error }, stop);
+                }
+            }
+        });
+        await using var client = new DaemonClient(server.Url);
+        var connected = Completion();
+        client.ConnectionChanged += up => { if (up) connected.TrySetResult(); };
+        client.Start();
+        await connected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Task<ClipImportResult?> wav = client.ImportClipAsync("/music/airhorn.wav", "Intro"), mod = client.ImportClipAsync("/music/song.mod", "");
+        Assert.Equal(new ClipImportResult(true, "Airhorn was added to the soundboard.", "airhorn"), await wav);
+        Assert.Equal(new ClipImportResult(false, "This build cannot decode the file.", null), await mod);
+        Assert.Null(await client.SetSoundboardAsync(true));
+        Assert.Null(await client.UpdateClipAsync("airhorn", new Dictionary<string, object> { ["gain"] = 0.5, ["mode"] = "hold" }));
+        Assert.Null(await client.SetClipOrderAsync(["b", "airhorn"]));
+        Assert.Equal("playClip: the soundboard is off", await client.PlayClipAsync("airhorn"));
+        Assert.Null(await client.ReleaseClipAsync("airhorn"));
+        Assert.Null(await client.StopClipAsync("airhorn"));
+        Assert.Null(await client.StopClipsAsync());
+        Assert.Null(await client.DeleteClipAsync("airhorn"));
+        Assert.Null(await client.RenameClipPageAsync("Intro", ""));
+        Assert.Equal(new SoundboardTransferResult(true, "2 clips were exported to board.zip."), await client.ExportSoundboardAsync("/home/me/board.zip"));
+        Assert.Equal(new SoundboardTransferResult(true, "1 clip was added from the archive.", Partial: true), await client.ImportSoundboardAsync("/home/me/board.zip", merge: true));
+        Assert.Equal(new SoundboardTransferResult(true, "Every starter sound is on the soundboard already."), await client.RestoreStarterSoundsAsync());
+
+        static string Wire(JsonNode command)
+        {
+            var copy = command.DeepClone().AsObject();
+            copy.Remove("requestId");
+            return copy.ToJsonString();
+        }
+        Assert.Equal(new[]
+        {
+            """{"path":"/music/airhorn.wav","page":"Intro","cmd":"importClip"}""",
+            """{"path":"/music/song.mod","cmd":"importClip"}""",
+            """{"cmd":"setSoundboard","enabled":true}""",
+            """{"gain":0.5,"mode":"hold","cmd":"updateClip","clip":"airhorn"}""",
+            """{"cmd":"setClipOrder","clips":["b","airhorn"]}""",
+            """{"cmd":"playClip","clip":"airhorn"}""",
+            """{"cmd":"releaseClip","clip":"airhorn"}""",
+            """{"cmd":"stopClip","clip":"airhorn"}""",
+            """{"cmd":"stopClips"}""",
+            """{"cmd":"deleteClip","clip":"airhorn"}""",
+            """{"cmd":"renameClipPage","page":"Intro","name":""}""",
+            """{"path":"/home/me/board.zip","cmd":"exportSoundboard"}""",
+            """{"path":"/home/me/board.zip","merge":true,"cmd":"importSoundboard"}""",
+            """{"cmd":"restoreStarterSounds"}""",
+        }, commands.Select(Wire));
     }
 
     private static TaskCompletionSource Completion()

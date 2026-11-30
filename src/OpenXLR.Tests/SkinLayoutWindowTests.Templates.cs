@@ -51,11 +51,11 @@ internal static partial class SkinLayoutWindowTests
                       "master":{"template":"master-strip"}}}}}
         """;
 
-    /// <summary>The same window with the submixer as two send lists one above the other, reversed faders and icons for names.</summary>
+    /// <summary>The same window with the submixer as three send lists one above the other, reversed faders, icons for names and keys for pickers.</summary>
     private const string ListSkin = """
         {"schema":1,"name":"List","tokens":{"Ox.Card.Background":"#20232a"},"layout":{"version":1,
          "regions":{
-          "submixer":{"template":"mix-banks","orientation":"vertical","visibleBanks":3,
+          "submixer":{"template":"mix-banks","orientation":"vertical","visibleBanks":3,"picker":"buttons",
                       "strip":{"template":"send-list","hidden":["value"],"label":{"style":"icon"},
                                "fader":{"direction":"reversed"},"meter":{"placement":"beside-label"}},
                       "master":{"template":"master-card"}}}}}
@@ -67,13 +67,18 @@ internal static partial class SkinLayoutWindowTests
     {
         Write(dir, "banks", BanksSkin);
         Write(dir, "list", ListSkin);
+        // A rack of keys: a hi-fi skin's own tokens, its images given flat
+        // colours, with the badge chips, check keys and lamp-lettered faces.
+        Write(dir, "keys", File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "skin-rack-keys.json")));
         var window = new MainWindow(new DaemonClient("ws://127.0.0.1:1/ws"));
         try
         {
             var model = (MainViewModel)window.DataContext!;
             typeof(MainViewModel).GetMethod("ApplyMixer", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(model, [JsonNode.Parse("""
                 {"mixes":[{"id":"monitor","name":"Monitor A","kind":"monitor"},{"id":"monitor2","name":"Monitor B","kind":"monitor"},
-                          {"id":"stream","name":"Stream","kind":"virtualMic"},{"id":"chat","name":"Chat","kind":"virtualMic"},
+                          {"id":"stream","name":"Stream","kind":"virtualMic",
+                           "eq":{"enabled":false,"bands":[{"enabled":true,"type":"peak","frequency":1000,"gain":0,"q":0.707}],"available":true,"processing":"software"}},
+                          {"id":"chat","name":"Chat","kind":"virtualMic"},
                           {"id":"auxout","name":"Aux","kind":"auxPort"}],
                  "channels":[{"id":"xlr1","name":"XLR 1","hardware":true,"levels":{"monitor":0.8,"stream":0.6},"volume":0.75},
                              {"id":"xlr2","name":"XLR 2","hardware":true,"volume":1},
@@ -90,6 +95,27 @@ internal static partial class SkinLayoutWindowTests
             Layout(window, 1040, 900);
             Wear("banks");
             Layout(window, 1040, 900);
+            // A skin that sets the optional styles keeps every strip its own
+            // height through a reload and through a change of skin and back.
+            // Rebuilding those styles in place once restyled every control,
+            // and a strip measured while its hidden handle briefly counted
+            // stayed a handle's height taller than what it holds.
+            {
+                Wear("keys");
+                Layout(window, 1920, 1200);
+                string Heights() => string.Join(" | ", BankCells(window).Select(b => string.Join(",", b.Select(c => c.Bounds.Height.ToString("0.#")))));
+                string worn = Heights();
+                Assert.Empty(SkinService.Reload());
+                Layout(window, 1920, 1200);
+                Assert.Equal(worn, Heights());
+                Wear("banks");
+                Layout(window, 1920, 1200);
+                Wear("keys");
+                Layout(window, 1920, 1200);
+                Assert.Equal(worn, Heights());
+                Wear("banks");
+                Layout(window, 1040, 900);
+            }
 
             var panel = window.FindControl<MixerPanel>("MixerPanel")!;
             var rack = window.FindControl<InputRackView>("InputRack")!;
@@ -113,12 +139,14 @@ internal static partial class SkinLayoutWindowTests
             Border Card(string tile) => (Border)window.FindControl<Expander>(tile)!.Parent!;
             Border[] cards = [.. Usual.Select(Card)];
             var scroll = window.FindControl<ScrollViewer>("SectionScroll")!;
+            int mixEqs = 0;
             foreach (double width in new[] { 640d, 1040, 2560 })
             {
                 Layout(window, width, 1200);
                 string where = $"at {width}";
                 AssertNoOverlap([.. cards.Where(c => c.IsVisible), window.FindControl<Border>("HeaderCard")!]);
                 foreach (Border card in cards.Where(c => c.IsVisible)) AssertControlsInside(card, scroll);
+                LocalizationRenderingTests.CheckLongMixerActions(window, Card("SubmixerTile"));
                 Assert.Equal(280, Card("InputsTile").Bounds.Width, 0.5);
                 double banksNeed = SkinLayoutDefaults.RegionMinWidth(SkinLayoutRegions.Submixer, SkinService.Layout,
                     new RegionSizes(strip, (double)window.FindResource("Ox.Mixer.MixWidth")!,
@@ -152,6 +180,14 @@ internal static partial class SkinLayoutWindowTests
                     var master = bank.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "BankMaster");
                     AssertInside(master, bank);
                     AssertNoOverlap([cells, master]);
+                    // An upright master beside the strips is as tall as they are.
+                    if (master.Classes.Contains("beside"))
+                    {
+                        double tallest = cells.GetVisualDescendants().OfType<Border>()
+                            .Where(b => b.Name == "BankCell" && b.IsEffectivelyVisible).Max(b => b.Bounds.Height);
+                        Assert.Equal(tallest, master.Bounds.Height, 0.5);
+                    }
+                    mixEqs += MixEqOverChain(master, where);
                     foreach (Slider fader in bank.GetVisualDescendants().OfType<Slider>().Where(f => f.IsEffectivelyVisible))
                     {
                         Assert.Equal(Orientation.Vertical, fader.Orientation);
@@ -171,6 +207,8 @@ internal static partial class SkinLayoutWindowTests
                 foreach (Border s in strips) AssertPartsApart(s);
                 Capture(window, $"skin-layout-banks-{width}");
             }
+            // Stream's master strip in the second bank, at every width.
+            Assert.Equal(3, mixEqs);
             Layout(window, 1040, 1200);
 
             // The rack's parts in the skin's order; effects left out and out of the tab order.
@@ -292,7 +330,100 @@ internal static partial class SkinLayoutWindowTests
             Assert.Equal(model.Channels.Count(c => c.IsEditable), handles.Length);
             Assert.All(handles, h => Assert.Contains(rack, h.GetVisualAncestors()));
             Assert.Equal(handles.Length, handles.Select(h => h.Tag).Distinct().Count());
+            // Each bank's master strip carries its mix's handle, bound as the
+            // classic mix tile's and the matrix column's are; a mix that keeps
+            // its place has none.
+            Button[] mixHandles = MixHandles(window);
+            Assert.Equal(banks.Banks.Select(b => b.Mix!).Where(m => m.IsEditable).Cast<object?>(), mixHandles.Select(h => h.Tag));
+            Assert.Equal(2, mixHandles.Length);
+            foreach (Button mixHandle in mixHandles)
+            {
+                Border master = mixHandle.GetVisualAncestors().OfType<Border>().First(b => b.Name == "BankMaster");
+                Assert.Same(((BankMasterViewModel)master.DataContext!).Mix, mixHandle.Tag);
+                Assert.Same(Part(master, SkinStripParts.Identity), mixHandle.Parent);
+                Assert.Equal(Localizer.Format("MoveItem", ((MixViewModel)mixHandle.Tag!).Name), AutomationProperties.GetName(mixHandle));
+                AssertInside(mixHandle, master);
+                AssertPartsApart(master);
+            }
+            model.Mixes.Single(m => m.Id == "chat").Kind = "monitor";
+            Layout(window, 1040, 1200);
+            Assert.Equal(new object?[] { model.Mixes.Single(m => m.Id == "stream") }, MixHandles(window).Select(h => h.Tag));
+            model.Mixes.Single(m => m.Id == "chat").Kind = "virtualMic";
             Arrange(window, false);
+            Assert.Empty(MixHandles(window));
+
+            // The volume key ahead of the picker turns the bank into every
+            // channel's own volume: no master, a fader per channel on its
+            // volume, the channel's own mute where it has one, the meter
+            // named for what it reads. The choice is kept like a mix's.
+            ToggleButton volumeKey = VolumeKey(Banks(window)[0]);
+            Assert.Equal(Localizer.Text("BankVolumeKeyName"), AutomationProperties.GetName(volumeKey));
+            Assert.Equal(Localizer.Text("Volume"), volumeKey.Content);
+            Assert.False(volumeKey.IsChecked);
+            Assert.True(volumeKey.TranslatePoint(default, window)!.Value.X < Pickers(window)[0].TranslatePoint(default, window)!.Value.X,
+                "the volume key stands ahead of the dropdown");
+            PressKey(volumeKey);
+            Layout(window, 1040, 1200);
+            Assert.True(volumeKey.IsChecked);
+            Assert.True(banks.Banks[0].ShowsVolume);
+            Assert.Equal([MixerPresentationViewModel.VolumeChoice, "chat"], banks.Selection);
+            Assert.Equal([MixerPresentationViewModel.VolumeChoice, "chat"], UiSettings.Load().SkinBanksFor("banks", 1));
+            Assert.Null(Pickers(window)[0].SelectedItem);
+            Assert.DoesNotContain(Banks(window)[0].GetVisualDescendants().OfType<Border>(), b => b.Name == "BankMaster");
+            Assert.Single(Banks(window)[1].GetVisualDescendants().OfType<Border>(), b => b.Name == "BankMaster");
+            ChannelViewModel gameChannel = model.Channels.Single(c => c.Id == "game");
+            double[] sendLevels = [.. gameChannel.Sends.Select(s => s.Level)];
+            Border gameVolumeCell = BankCells(window)[0].Single(b => ((BankCellViewModel)b.DataContext!).Channel.Id == "game");
+            Slider gameVolume = gameVolumeCell.GetVisualDescendants().OfType<Slider>().Single();
+            Assert.Equal(Localizer.Format("ChannelVolumeName", "Game"), AutomationProperties.GetName(gameVolume));
+            Assert.Equal(gameChannel.VolumeTip, ToolTip.GetTip(gameVolume));
+            Assert.Equal(1, gameVolume.Value);
+            Assert.Equal(Localizer.Text("BankVolumeMeterTip"),
+                ToolTip.GetTip((Control)gameVolumeCell.GetVisualDescendants().OfType<LevelMeter>().First().Parent!));
+            gameVolume.Value = 0.4;
+            Assert.Equal(0.4, gameChannel.Volume);
+            Assert.Equal(sendLevels, gameChannel.Sends.Select(s => s.Level));
+            Assert.Equal("40%", Part(gameVolumeCell, SkinStripParts.Value).GetVisualDescendants().OfType<TextBlock>().First().Text);
+            // A state from the daemon moves the fader with it, once the fader's own move is answered.
+            SliderSync.FlushPending();
+            SliderSync.ReleaseTouchGuards();
+            gameChannel.ApplyFromDaemon(JsonNode.Parse("""{"id":"game","name":"Game","volume":0.6,"linkedSends":false,"levels":{"monitor":1,"stream":1}}""")!);
+            Layout(window, 1040, 1200);
+            Assert.Equal(0.6, gameVolume.Value, 3);
+            // An application channel's mutes are its sends', so its volume
+            // has none; XLR 1's is the interface's input mute, as on its matrix row.
+            Assert.False(Part(gameVolumeCell, SkinStripParts.Mute).GetVisualDescendants().OfType<ToggleButton>().Single(b => b.Classes.Contains("mute")).IsVisible);
+            // The volume view has no send to link, so no Link chip, though the daemon offers it.
+            Assert.True(gameChannel.HasLinkedSends);
+            Assert.False(gameVolumeCell.GetVisualDescendants().OfType<ToggleButton>().Single(b => b.Name == "BankLinkSends").IsVisible);
+            Border xlr1VolumeCell = BankCells(window)[0].Single(b => ((BankCellViewModel)b.DataContext!).Channel.Id == "xlr1");
+            ToggleButton xlr1Mute = Part(xlr1VolumeCell, SkinStripParts.Mute).GetVisualDescendants().OfType<ToggleButton>().Single(b => b.Classes.Contains("mute"));
+            Assert.True(xlr1Mute.IsEffectivelyVisible);
+            Assert.Equal(Localizer.Text("TheDeviceMutesThisInputForAbout13"), ToolTip.GetTip(xlr1Mute));
+            Assert.False(model.Mute);
+            xlr1Mute.IsChecked = true;
+            Assert.True(model.Mute);
+            Assert.All(model.Channels.Single(c => c.Id == "xlr1").Sends, s => Assert.False(s.Muted));
+            xlr1Mute.IsChecked = false;
+            Assert.False(model.Mute);
+            // The other bank still shows its mix's sends.
+            Assert.All(BankCells(window)[1], c => Assert.NotNull(((BankCellViewModel)c.DataContext!).Send));
+            // Every channel has its strip, scrolling sideways inside the bank as the sends do.
+            Assert.Equal(model.Channels.Count(c => c.DisplayVisible), BankCells(window)[0].Length);
+            foreach (Border cell in BankCells(window)[0]) AssertPartsApart(cell);
+            Capture(window, "skin-layout-banks-volume-1040");
+            // Picking a mix takes the bank back to that mix and its master.
+            Pickers(window)[0].SelectedItem = model.Mixes.Single(m => m.Id == "stream");
+            Layout(window, 1040, 1200);
+            Assert.False(VolumeKey(Banks(window)[0]).IsChecked);
+            Assert.Equal(["stream", "chat"], banks.Selection);
+            Assert.Equal(["stream", "chat"], UiSettings.Load().SkinBanksFor("banks", 1));
+            Assert.Single(Banks(window)[0].GetVisualDescendants().OfType<Border>(), b => b.Name == "BankMaster");
+            Assert.True(BankCells(window)[0].Single(b => ((BankCellViewModel)b.DataContext!).Channel.Id == "game")
+                .GetVisualDescendants().OfType<ToggleButton>().Single(b => b.Name == "BankLinkSends").IsEffectivelyVisible,
+                "back on a mix, the bank shows the Link chip again");
+            Assert.Same(gameChannel.Sends.Single(s => s.MixId == "stream"),
+                ((BankCellViewModel)BankCells(window)[0].Single(b => ((BankCellViewModel)b.DataContext!).Channel.Id == "game").DataContext!).Send);
 
             MixerPopOutWindowTests.CheckBanks(window, model);
 
@@ -317,13 +448,53 @@ internal static partial class SkinLayoutWindowTests
             TextBlock icon = Part(row, SkinStripParts.Identity).GetVisualDescendants().OfType<TextBlock>().Single(t => t.IsVisible);
             Assert.Equal("♫", icon.Text);
             Assert.Equal("Music with a long display name", AutomationProperties.GetName(icon));
+            mixEqs = 0;
             foreach (Border list in lists)
             {
                 AssertInside(list, Card("SubmixerTile"));
-                AssertInside(list.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "BankMaster"), list);
+                Border master = list.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "BankMaster");
+                AssertInside(master, list);
+                mixEqs += MixEqOverChain(master, "in a master card");
             }
+            Assert.Equal(1, mixEqs);
             foreach (Border cell in BankCells(window).SelectMany(c => c)) AssertPartsApart(cell);
+
+            // Each bank picks with a row of keys instead of the dropdown: one
+            // key per mix, the shown mix's key lit, and a press makes the
+            // dropdown's pick, trading places with the bank that showed it.
+            Assert.Empty(Pickers(window));
+            ToggleButton[][] keys = [.. lists.Select(BankKeys)];
+            // The volume key leads each row of keys, in the bank.
+            foreach (Border list in lists)
+            {
+                ToggleButton key = VolumeKey(list);
+                AssertInside(key, list);
+                Assert.True(key.TranslatePoint(default, list)!.Value.X < BankKeys(list)[0].TranslatePoint(default, list)!.Value.X,
+                    "the volume key stands ahead of the mixes' keys");
+                Assert.False(key.IsChecked);
+            }
+            Assert.All(keys, row => Assert.Equal(BankFixtureMixes, row.Select(k => ((BankChoiceViewModel)k.DataContext!).Mix.Id)));
+            Assert.All(keys, row => Assert.Equal(["Monitor A", "Monitor B", "Stream", "Chat", "Aux"], row.Select(k => AutomationProperties.GetName(k))));
+            Assert.Equal(Localizer.Format("BankPickerName", 2),
+                AutomationProperties.GetName(lists[1].GetVisualDescendants().OfType<ItemsControl>().Single(i => i.Name == "BankKeys")));
+            string[] shown = [.. banks.Selection];
+            for (int b = 0; b < lists.Length; b++)
+                Assert.Equal(BankFixtureMixes.Select(id => id == shown[b]), keys[b].Select(k => k.IsChecked == true));
+            foreach (Border list in lists)
+                foreach (ToggleButton key in BankKeys(list)) AssertInside(key, list);
             Capture(window, "skin-layout-send-lists-1040");
+            PressKey(keys[0].Single(k => ((BankChoiceViewModel)k.DataContext!).Mix.Id == shown[2]));
+            Layout(window, 1040, 1200);
+            Assert.Equal([shown[2], shown[1], shown[0]], banks.Selection);
+            Assert.Equal(banks.Selection, UiSettings.Load().SkinBanksFor("list", 1));
+            for (int b = 0; b < lists.Length; b++)
+                Assert.Equal(BankFixtureMixes.Select(id => id == banks.Selection[b]), BankKeys(Banks(window)[b]).Select(k => k.IsChecked == true));
+            // The lit key stays lit when pressed again, and nothing moves.
+            ToggleButton lit = BankKeys(Banks(window)[1]).Single(k => k.IsChecked == true);
+            PressKey(lit);
+            Layout(window, 1040, 1200);
+            Assert.True(lit.IsChecked);
+            Assert.Equal([shown[2], shown[1], shown[0]], banks.Selection);
 
             // Back to the classic templates: the same channel, mix and send objects throughout.
             Wear(SkinPackage.DefaultId);
@@ -364,9 +535,46 @@ internal static partial class SkinLayoutWindowTests
         }
     }
 
+    /// <summary>
+    /// A bank master's EQ button stands over its plugin chain's, the order
+    /// the signal meets them, as on a microphone. 1 when the master shows an
+    /// EQ, else 0.
+    /// </summary>
+    private static int MixEqOverChain(Border master, string where)
+    {
+        Button[] buttons = [.. master.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && b.Classes.Contains("fx"))];
+        Button? eq = buttons.SingleOrDefault(b => b.Name is "MixEq" or "MixEqCompact");
+        if (eq is null) return 0;
+        Button chain = Assert.Single(buttons, b => b != eq);
+        double Top(Control c) => c.TranslatePoint(default, master)!.Value.Y;
+        Assert.True(Top(eq) + eq.Bounds.Height <= Top(chain) + 0.5, $"The mix EQ is not over its plugin chain {where}");
+        AssertNoOverlap([eq, chain]);
+        return 1;
+    }
+
     /// <summary>The bank tiles in the window, first bank first.</summary>
     internal static Border[] Banks(Window window) =>
         [.. window.GetVisualDescendants().OfType<Border>().Where(b => b.Name == "Bank" && b.IsEffectivelyVisible)];
+
+    /// <summary>The keys of a bank's picker drawn as keys, in the mixer's order.</summary>
+    internal static ToggleButton[] BankKeys(Border bank) =>
+        [.. bank.GetVisualDescendants().OfType<ToggleButton>().Where(k => k.Name == "BankKey" && k.IsEffectivelyVisible)];
+
+    /// <summary>The key ahead of a bank's picker that shows every channel's own volume.</summary>
+    internal static ToggleButton VolumeKey(Border bank) =>
+        bank.GetVisualDescendants().OfType<ToggleButton>().Single(k => k.Name == "BankVolumeKey" && k.IsEffectivelyVisible);
+
+    /// <summary>The Arrange handles shown on the banks' masters, first bank first.</summary>
+    private static Button[] MixHandles(Window window) =>
+        [.. Banks(window).SelectMany(b => b.GetVisualDescendants().OfType<Button>())
+            .Where(b => b.Classes.Contains("reorderHandle") && b.Tag is MixViewModel && b.IsEffectivelyVisible)];
+
+    /// <summary>A press as the key takes one: it flips its own state, then raises Click.</summary>
+    private static void PressKey(ToggleButton key)
+    {
+        key.SetCurrentValue(ToggleButton.IsCheckedProperty, key.IsChecked != true);
+        key.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
 
     internal static ComboBox[] Pickers(Window window) =>
         [.. window.GetVisualDescendants().OfType<ComboBox>().Where(b => b.Name == "BankPicker" && b.IsEffectivelyVisible)];

@@ -33,6 +33,82 @@ public sealed class PreferenceFileTests : IDisposable
     private static string UiJson => Path.Combine(UiSettings.ConfigDir, "ui.json");
     private static string DaemonJson => Path.Combine(UiSettings.ConfigDir, "daemon.json");
 
+    [Fact]
+    public void WelcomeGuideStaysPendingAcrossPreferenceSavesUntilDismissed()
+    {
+        Assert.False(File.Exists(UiJson));
+        Assert.True(UiSettings.PrepareWelcomeGuide());
+        Assert.False(UiSettings.Load().WelcomeGuideCompleted);
+        Assert.Null((UiSettings.Load() with { StartMinimized = true }).Save());
+        Assert.True(UiSettings.PrepareWelcomeGuide());
+
+        Assert.Null((UiSettings.Load() with { WelcomeGuideCompleted = true }).Save());
+        Assert.False(UiSettings.PrepareWelcomeGuide());
+        Assert.True(UiSettings.Load().StartMinimized);
+    }
+
+    [Theory]
+    [InlineData("""{"startMinimized":true,"futureSetting":13}""")]
+    [InlineData("""{"welcomeGuideCompleted":true,"dismissedUpdate":"0.1.0","futureSetting":13}""")]
+    [InlineData("""{"startMinimized":""")]
+    public void WelcomeGuideDoesNotTreatExistingPreferencesAsAFirstLaunch(string text)
+    {
+        File.WriteAllText(UiJson, text);
+        Assert.False(UiSettings.PrepareWelcomeGuide());
+        Assert.Equal(text, File.ReadAllText(UiJson));
+    }
+
+    [Fact]
+    public void WelcomeGuideTreatsAnEarlierUiWithoutPreferencesAsAnUpgrade()
+    {
+        File.WriteAllText(Path.Combine(UiSettings.ConfigDir, "deck-palette.json"), "{\"schema\":1}");
+        Assert.False(UiSettings.PrepareWelcomeGuide());
+        Assert.False(File.Exists(UiJson));
+    }
+
+    [Theory]
+    [InlineData(-100)]
+    [InlineData(0)]
+    [InlineData(105)]
+    [InlineData(int.MaxValue)]
+    public void InvalidTextSizesKeepTheNormalSizeAndOtherPreferences(int percent)
+    {
+        Assert.Null(new UiSettings { TextSizePercent = percent, StartMinimized = true }.Save());
+        UiSettings saved = UiSettings.Load();
+        Assert.Equal(100, saved.TextSizePercent);
+        Assert.True(saved.StartMinimized);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DismissingAnUpdateWhileCheckingKeepsOnlyThatReleaseHidden(bool newerRelease)
+    {
+        var pending = new TaskCompletionSource<UpdateResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int checks = 0;
+        const string dismissed = "v9.9.9";
+        var updates = new UpdatesViewModel(_ => ++checks == 1
+            ? Task.FromResult(new UpdateResult(true, dismissed, "Update available", "", null))
+            : pending.Task);
+        await updates.CheckAsync(manual: true);
+        Assert.True(updates.BannerVisible);
+
+        Task checking = updates.CheckAsync(manual: true);
+        Assert.True(updates.Busy);
+        updates.DismissBanner();
+        Assert.False(updates.BannerVisible);
+        Assert.Null((UiSettings.Load() with { StartMinimized = true }).Save());
+        string reported = newerRelease ? "v9.9.10" : dismissed;
+        pending.SetResult(new UpdateResult(true, reported, "Update available", "", null));
+        await checking.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(updates.Busy);
+        Assert.Equal(newerRelease, updates.BannerVisible);
+        UiSettings saved = UiSettings.Load();
+        Assert.Equal(dismissed, saved.DismissedUpdate);
+        Assert.True(saved.StartMinimized);
+    }
+
     private static OptionsViewModel Options()
     {
         var client = new DaemonClient();

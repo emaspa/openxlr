@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 // Shared with the window, which draws and edits the EQ with the same model
 // and snapping the daemon uses.
@@ -26,14 +27,14 @@ public sealed record EqBand
     public string Type { get; init; } = MicEq.Peak;
     /// <summary>Hz, 20 to 20000, on whole hertz.</summary>
     public double Frequency { get; init; } = 1000;
-    /// <summary>dB, -12 to +12, in quarter decibels.</summary>
+    /// <summary>dB, -20 to +20, in quarter decibels.</summary>
     public double Gain { get; init; }
     /// <summary>Linear Q, 0.1 to 10, on the log10 grid of <see cref="MicEq.QLog10Step"/>.</summary>
     public double Q { get; init; } = MicEq.DefaultQ;
 }
 
 /// <summary>
-/// A microphone's four-band EQ: an on switch and four bands with Wave Link's
+/// A microphone's EQ: an on switch and one to sixteen bands with Wave Link's
 /// types, ranges, steps and defaults. The daemon snaps every value it takes
 /// to those steps, so the files, every client and a later hardware backend
 /// hold the same numbers. Off by default, so an upgrade changes nobody's
@@ -48,14 +49,17 @@ public sealed record MicEq
     public static readonly IReadOnlyList<string> Types = [LowCut, LowShelf, Peak, Notch, HighShelf, HighCut];
 
     public const int BandCount = 4;
+    public const int MinimumBands = 1, MaximumBands = 16;
     public const double MinFrequency = 20, MaxFrequency = 20000, FrequencyStep = 1;
-    public const double MinGain = -12, MaxGain = 12, GainStep = 0.25;
+    public const double MinGain = -20, MaxGain = 20, GainStep = 0.25;
     public const double MinQ = 0.1, MaxQ = 10, QLog10Step = 0.016;
 
     /// <summary>Wave Link's Q of 0.707 on the grid: 10^(-1 + 53 x 0.016) = 10^-0.152.</summary>
     public static readonly double DefaultQ = SnapQ(0.707);
 
     public bool Enabled { get; init; }
+    /// <summary>Gain of the whole curve in dB, bypassed with the EQ.</summary>
+    public double GainDb { get; init; }
     public IReadOnlyList<EqBand> Bands { get; init; } = DefaultBands;
 
     private static readonly IReadOnlyList<EqBand> DefaultBands =
@@ -70,17 +74,35 @@ public sealed record MicEq
     public static MicEq Default { get; } = new();
 
     public bool Equals(MicEq? other)
-        => other is not null && Enabled == other.Enabled
+        => other is not null && Enabled == other.Enabled && GainDb == other.GainDb
             && (ReferenceEquals(Bands, other.Bands) || Bands is not null && other.Bands is not null && Bands.SequenceEqual(other.Bands));
 
-    public override int GetHashCode() => HashCode.Combine(Enabled, Bands?.Count ?? 0);
+    public override int GetHashCode() => HashCode.Combine(Enabled, GainDb, Bands?.Count ?? 0);
 
-    /// <summary>The same EQ with band <paramref name="band"/> (1 to 4) replaced.</summary>
+    /// <summary>The same EQ with band <paramref name="band"/> replaced.</summary>
     public MicEq WithBand(int band, EqBand value)
     {
+        if (band < 1 || band > Bands.Count) throw new ArgumentOutOfRangeException(nameof(band));
         var bands = Bands.ToArray();
         bands[band - 1] = value;
         return this with { Bands = bands };
+    }
+
+    /// <summary>Add a neutral bell in the largest frequency gap, keeping existing bands unchanged.</summary>
+    public MicEq WithAddedBand()
+    {
+        if (Bands.Count >= MaximumBands) throw new InvalidOperationException($"The EQ has at most {MaximumBands} bands.");
+        double[] frequencies = [.. Bands.Select(b => b.Frequency).Append(MinFrequency).Append(MaxFrequency).Order()];
+        var gap = frequencies.Zip(frequencies.Skip(1), (a, b) => (Low: a, High: b)).MaxBy(g => g.High / g.Low);
+        return this with { Bands = [.. Bands, new EqBand { Enabled = true, Frequency = SnapFrequency(Math.Sqrt(gap.Low * gap.High)) }] };
+    }
+
+    /// <summary>Remove one numbered band; following bands take the preceding number.</summary>
+    public MicEq WithoutBand(int band)
+    {
+        if (band < 1 || band > Bands.Count) throw new ArgumentOutOfRangeException(nameof(band));
+        if (Bands.Count <= MinimumBands) throw new InvalidOperationException("The EQ needs at least one band.");
+        return this with { Bands = [.. Bands.Where((_, index) => index != band - 1)] };
     }
 
     /// <summary>The native backend's number for a type, or -1 for an unknown one.</summary>
@@ -114,7 +136,28 @@ public sealed record MicEq
         Q = SnapQ(band.Q),
     };
 
-    public static MicEq Snap(MicEq eq) => eq with { Bands = [.. eq.Bands.Select(Snap)] };
+    public static MicEq Snap(MicEq eq) => eq with { GainDb = SnapGain(eq.GainDb), Bands = [.. eq.Bands.Select(Snap)] };
+
+    /// <summary>
+    /// This EQ holds <paramref name="target"/>: the same switch, overall gain and band
+    /// count, and every band with the target's switch and type and its values
+    /// within half a step of the grid, so a value that came back through the
+    /// daemon still counts.
+    /// </summary>
+    public bool Holds(MicEq target)
+    {
+        if (Enabled != target.Enabled || Bands.Count != target.Bands.Count || Math.Abs(GainDb - target.GainDb) >= GainStep / 2) return false;
+        for (int i = 0; i < Bands.Count; i++)
+        {
+            EqBand a = Bands[i], b = target.Bands[i];
+            if (a.Enabled != b.Enabled || a.Type != b.Type
+                || Math.Abs(a.Frequency - b.Frequency) >= FrequencyStep / 2
+                || Math.Abs(a.Gain - b.Gain) >= GainStep / 2
+                || Math.Abs(QLog10(a.Q) - QLog10(b.Q)) >= QLog10Step / 2)
+                return false;
+        }
+        return true;
+    }
 
     /// <summary>
     /// Why a band cannot be taken, or null. Values outside a range are refused,
@@ -134,19 +177,24 @@ public sealed record MicEq
         return null;
     }
 
+    public static string? CheckGainDb(double gainDb) => double.IsFinite(gainDb) && gainDb is >= MinGain and <= MaxGain
+        ? null : string.Create(CultureInfo.InvariantCulture, $"gainDb must be {MinGain} to +{MaxGain} dB");
+
     /// <summary>Why an EQ cannot be taken, or null.</summary>
     public static string? Check(MicEq? eq)
     {
         if (eq?.Bands is null) return "need 'enabled' and 'bands'";
-        if (eq.Bands.Count != BandCount) return $"need exactly {BandCount} bands";
-        for (int i = 0; i < BandCount; i++)
+        if (CheckGainDb(eq.GainDb) is string problem) return problem;
+        if (eq.Bands.Count is < MinimumBands or > MaximumBands) return $"need {MinimumBands} to {MaximumBands} bands";
+        for (int i = 0; i < eq.Bands.Count; i++)
             if (Check(eq.Bands[i]) is string error) return $"band {i + 1}: {error}";
         return null;
     }
 
     /// <summary>
     /// Read an EQ from a command's <c>eq</c> object, which must hold
-    /// <c>enabled</c> and four <c>bands</c>, each with every field. Fields a
+    /// <c>enabled</c> and one to sixteen <c>bands</c>, each with every field.
+    /// An omitted <c>gainDb</c> means unity. Fields a
     /// client copied from the state beside them (<c>backend</c>,
     /// <c>available</c>, <c>error</c>) are ignored. Null with
     /// <paramref name="error"/> set when it cannot be taken.
@@ -161,10 +209,17 @@ public sealed record MicEq
             error = "need 'eq' with 'enabled' and 'bands'";
             return null;
         }
-        if (bands.GetArrayLength() != BandCount)
+        if (bands.GetArrayLength() is < MinimumBands or > MaximumBands)
         {
-            error = $"need exactly {BandCount} bands";
+            error = $"need {MinimumBands} to {MaximumBands} bands";
             return null;
+        }
+        double gainDb = 0;
+        if (json.TryGetProperty("gainDb", out _))
+        {
+            if (Number(json, "gainDb") is not double gain) { error = "gainDb must be a number"; return null; }
+            if ((error = CheckGainDb(gain)) is not null) return null;
+            gainDb = gain;
         }
         var read = new List<EqBand>();
         foreach (JsonElement band in bands.EnumerateArray())
@@ -188,7 +243,7 @@ public sealed record MicEq
             }
             read.Add(value);
         }
-        return Snap(new MicEq { Enabled = enabled.GetBoolean(), Bands = read });
+        return Snap(new MicEq { Enabled = enabled.GetBoolean(), GainDb = gainDb, Bands = read });
 
         static double? Number(JsonElement band, string name)
             => band.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number
@@ -225,12 +280,15 @@ public sealed record EqLimits
     public sealed record EqQRange(double Min, double Max, double Log10Step);
 
     public int Bands { get; init; } = MicEq.BandCount;
+    public int MinBands { get; init; } = MicEq.BandCount;
+    public int MaxBands { get; init; } = MicEq.BandCount;
     public IReadOnlyList<string> Types { get; init; } = MicEq.Types;
     public EqRange Frequency { get; init; } = new(MicEq.MinFrequency, MicEq.MaxFrequency, MicEq.FrequencyStep);
     public EqRange Gain { get; init; } = new(MicEq.MinGain, MicEq.MaxGain, MicEq.GainStep);
+    public EqRange GainDb => Gain;
     public EqQRange Q { get; init; } = new(MicEq.MinQ, MicEq.MaxQ, MicEq.QLog10Step);
 
-    public static EqLimits Instance { get; } = new();
+    public static EqLimits Instance { get; } = new() { MinBands = MicEq.MinimumBands, MaxBands = MicEq.MaximumBands };
 }
 
 /// <summary>
@@ -241,6 +299,8 @@ public sealed record EqLimits
 /// </summary>
 public sealed record MicEqState(bool Enabled, IReadOnlyList<EqBand> Bands, string? Backend, bool Available, string? Error)
 {
+    public double GainDb { get; init; }
+
     /// <summary>The channel's choice, <c>device</c> (the default) or <c>software</c>: where the EQ runs when the unit can run it.</summary>
     public string Processing { get; init; } = MicEqProcessing.Device;
 
@@ -265,4 +325,20 @@ public static class MicEqProcessing
 /// <see cref="MinimumFirmware"/> is the first version the unit runs it on.
 /// </summary>
 public sealed record MicEqDevice(string Unit, int Input, string Name, string? Firmware, bool Ready,
-    string? Reason = null, string? Note = null, string MinimumFirmware = "1.0.15");
+    string? Reason = null, string? Note = null, string MinimumFirmware = "1.0.15")
+{
+    /// <summary>
+    /// On the compressor's and expander's <c>device</c> only: whether the
+    /// unit reports their levels while it runs them, so <c>watchDynamics</c>
+    /// brings <c>exp:</c> and <c>comp:</c> from the unit. Null on the EQ's.
+    /// </summary>
+    public bool? Levels { get; init; }
+
+    /// <summary>
+    /// The EQ's alone: the widest band gain, in dB either way, the unit is
+    /// written. A band beyond it runs the microphone's EQ in software. Left
+    /// out of the compressor's and expander's <c>device</c>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MaxGain { get; init; }
+}

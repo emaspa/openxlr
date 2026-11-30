@@ -10,10 +10,10 @@ namespace OpenXLR.Core.Devices;
 ///
 /// The order of the table is also the daemon's preference when several
 /// supported interfaces are attached and none is chosen: <see cref="DetectAll"/>
-/// lists them in this order. The XLR interfaces come first: a Wave:3 or
-/// Wave:1 beside one is usually a second microphone, so the USB microphones
-/// come last, in that order, and drive the mixer only when no interface is on
-/// the bus or the user picks them.
+/// lists them in this order. The XLR interfaces come first: a Wave:3,
+/// Wave:3 MK.2 or Wave:1 beside one is usually a second microphone, so the
+/// USB microphones come last, in that order, and drive the mixer only when no
+/// interface is on the bus or the user picks them.
 /// </summary>
 public static class DeviceRegistry
 {
@@ -27,6 +27,7 @@ public static class DeviceRegistry
         (new Key(WaveXlrMk2Device.VendorId, WaveXlrMk2Device.ProductId), () => new WaveXlrMk2Device()),
         (new Key(XlrDockMk2Device.VendorId, XlrDockMk2Device.ProductId), () => new XlrDockMk2Device()),
         (new Key(Wave3Device.VendorId, Wave3Device.ProductId), () => new Wave3Device()),   // after the XLR interfaces
+        (new Key(Wave3Mk2Device.VendorId, Wave3Mk2Device.ProductId), () => new Wave3Mk2Device()),
         (new Key(Wave1Device.VendorId, Wave1Device.ProductId), () => new Wave1Device()),   // last: the Wave:3's backend under the Wave:1's id
         // Add more brands/models here, e.g.:
         // (new Key(0x1220, 0x8fe0), () => new GoXlrDevice()),
@@ -35,7 +36,7 @@ public static class DeviceRegistry
     /// <summary>Every supported device currently attached, in the table's order.</summary>
     public static IReadOnlyList<IAudioDevice> DetectAll()
     {
-        var attached = EnumerateUsbLocations().ToArray();
+        var attached = EnumerateUsbLocations(SysfsRoot).ToArray();
         var duplicateSerials = attached.Where(a => !string.IsNullOrEmpty(a.Location.Serial))
             .GroupBy(a => (a.Vid, a.Pid, a.Location.Serial)).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         attached = [.. attached.Select(a => duplicateSerials.Contains((a.Vid, a.Pid, a.Location.Serial))
@@ -71,19 +72,29 @@ public static class DeviceRegistry
         return all[0];
     }
 
-    private static IEnumerable<(ushort Vid, ushort Pid, UsbLocation Location)> EnumerateUsbLocations()
+    private const string SysfsRoot = "/sys/bus/usb/devices";
+
+    /// <summary>
+    /// The supported units under a sysfs USB device directory. The daemon
+    /// scans it ten times a second, so entries that cannot be a unit are
+    /// passed over by name before any file is opened: an interface
+    /// ("1-4:1.0") has no idVendor, and asking for it raised and caught an
+    /// exception per interface per scan.
+    /// </summary>
+    internal static IEnumerable<(ushort Vid, ushort Pid, UsbLocation Location)> EnumerateUsbLocations(string root)
     {
-        const string root = "/sys/bus/usb/devices";
         if (!Directory.Exists(root)) yield break;
         foreach (string dir in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
         {
+            string name = Path.GetFileName(dir);
+            if (name.Contains(':') || name.StartsWith("usb", StringComparison.Ordinal)) continue;   // an interface, or a root hub
             ushort vid, pid;
             byte bus, address;
             string? serial;
             try
             {
-                vid = Convert.ToUInt16(File.ReadAllText(Path.Combine(dir, "idVendor")).Trim(), 16);
-                pid = Convert.ToUInt16(File.ReadAllText(Path.Combine(dir, "idProduct")).Trim(), 16);
+                string vendorPath = Path.Combine(dir, "idVendor");
+                if (!File.Exists(vendorPath) || !TryReadHexId(vendorPath, out vid) || !TryReadHexId(Path.Combine(dir, "idProduct"), out pid)) continue;
                 if (!Factories.Any(f => f.Key == new Key(vid, pid))) continue;
                 bus = byte.Parse(File.ReadAllText(Path.Combine(dir, "busnum")).Trim(), System.Globalization.CultureInfo.InvariantCulture);
                 address = byte.Parse(File.ReadAllText(Path.Combine(dir, "devnum")).Trim(), System.Globalization.CultureInfo.InvariantCulture);
@@ -93,7 +104,23 @@ public static class DeviceRegistry
             }
             catch (Exception ex) when (ex is FormatException or OverflowException or IOException or UnauthorizedAccessException) { continue; }
             if (bus == 0 || address == 0) continue;
-            yield return (vid, pid, new UsbLocation(bus, address, Path.GetFileName(dir), serial));
+            yield return (vid, pid, new UsbLocation(bus, address, name, serial));
         }
+    }
+
+    /// <summary>
+    /// A four-digit hex id file such as idVendor ("0fd9\n"), read into a
+    /// stack buffer: every attached device is read twice per scan, and
+    /// File.ReadAllText allocated a stream and its buffers each time.
+    /// </summary>
+    private static bool TryReadHexId(string path, out ushort id)
+    {
+        id = 0;
+        Span<byte> buffer = stackalloc byte[16];
+        int read;
+        using (Microsoft.Win32.SafeHandles.SafeFileHandle handle = File.OpenHandle(path))
+            read = RandomAccess.Read(handle, buffer, 0);
+        ReadOnlySpan<byte> text = buffer[..read].Trim("\n "u8);
+        return System.Buffers.Text.Utf8Parser.TryParse(text, out id, out int used, 'x') && used == text.Length && text.Length > 0;
     }
 }

@@ -116,7 +116,7 @@
     <value>Ngitngit</value>
   </data>
   <data name="AppearanceDialogHint" xml:space="preserve">
-    <value>Ipakita sa window, terminal mixer ug mga Stream Deck key ang icon ug kolor. Dili mausab ang routing ug mga level.</value>
+    <value>Ipakita sa UI, terminal mixer ug mga Stream Deck key ang icon ug kolor. Dili mausab ang routing ug mga level.</value>
   </data>
   <data name="AppearanceLight" xml:space="preserve">
     <value>Hayag</value>
@@ -235,6 +235,15 @@
   <data name="CaptureConnectedPort" xml:space="preserve">
     <value>Konektado · port {0}</value>
   </data>
+  <data name="CaptureGainName" xml:space="preserve">
+    <value>Gain sa {0}</value>
+  </data>
+  <data name="CaptureGainHardwareTip" xml:space="preserve">
+    <value>Ang kaugalingong capture gain sa device, sumala sa iyang ALSA control. Mahimo usab kining usbon sa ubang mga programa; mosunod ang channel kanila.</value>
+  </data>
+  <data name="CaptureGainSoftwareTip" xml:space="preserve">
+    <value>Ang level sa source sa PipeWire; sa 0 dB moagi ang tingog sama sa pagpadala sa device. Mahimo usab kining usbon sa ubang mga programa; mosunod ang channel kanila.</value>
+  </data>
   <data name="CaptureOfflinePair" xml:space="preserve">
     <value>Offline · pares {0}</value>
   </data>
@@ -344,6 +353,45 @@
   <data name="ColourPlaceholder" xml:space="preserve">
     <value>#RRGGBB, o walay sulod alang sa mga kolor sa skin</value>
   </data>
+  <data name="ColourNone" xml:space="preserve">
+    <value>Walay kolor</value>
+  </data>
+  <data name="ColourRed" xml:space="preserve">
+    <value>Pula</value>
+  </data>
+  <data name="ColourOrange" xml:space="preserve">
+    <value>Kahel</value>
+  </data>
+  <data name="ColourYellow" xml:space="preserve">
+    <value>Dalag</value>
+  </data>
+  <data name="ColourLime" xml:space="preserve">
+    <value>Lime</value>
+  </data>
+  <data name="ColourGreen" xml:space="preserve">
+    <value>Berde</value>
+  </data>
+  <data name="ColourTeal" xml:space="preserve">
+    <value>Teal</value>
+  </data>
+  <data name="ColourCyan" xml:space="preserve">
+    <value>Cyan</value>
+  </data>
+  <data name="ColourBlue" xml:space="preserve">
+    <value>Asul</value>
+  </data>
+  <data name="ColourIndigo" xml:space="preserve">
+    <value>Indigo</value>
+  </data>
+  <data name="ColourPurple" xml:space="preserve">
+    <value>Lila</value>
+  </data>
+  <data name="ColourPink" xml:space="preserve">
+    <value>Rosas</value>
+  </data>
+  <data name="ColourBrown" xml:space="preserve">
+    <value>Kape</value>
+  </data>
   <data name="CompactShowsOneChannelStripWithEvery" xml:space="preserve">
     <value>Ipakita sa Compact ang usa ka channel strip uban sa tanang send. Ipakita sa Mini ang send nianang channel ngadto sa usa ka mix ug ang master sa mix, ug itago ang MGA INPUT, HEADPHONE ug MGA APP. Pilia ang channel ug mix ibabaw sa submixer. Dili mausab ang mga level ug routing.</value>
   </data>
@@ -361,9 +409,6 @@
   </data>
   <data name="ConnectionLostUnconfirmed" xml:space="preserve">
     <value>Naputol ang koneksyon; dili makumpirma ang kausaban.</value>
-  </data>
-  <data name="ContributorsAndCredits" xml:space="preserve">
-    <value>Mga kontribyutor ug pagpasalamat</value>
   </data>
   <data name="Controls" xml:space="preserve">
     <value>Mga control</value>
@@ -446,6 +491,9 @@
   <data name="DaemonRestartedSubmixerOn" xml:space="preserve">
     <value>Na-restart ang daemon nga naka-on ang submixer.</value>
   </data>
+  <data name="DaemonStateUnreadableNote" xml:space="preserve">
+    <value>Nagpadala ang daemon (v{0}) og state nga dili mabasa niining window (v{1}); gipakita sa mga kontrol ang katapusang state nga nabasa. I-restart ang daemon aron gamiton ang na-install nga bersyon.</value>
+  </data>
   <data name="DaemonVersionNote" xml:space="preserve">
     <value>v{0} ang daemon; v{1} kining window. I-restart ang daemon aron gamiton ang na-install nga bersyon.</value>
   </data>
@@ -503,6 +551,9 @@
   <data name="DeletePreset" xml:space="preserve">
     <value>Papasa ang preset</value>
   </data>
+  <data name="DeleteProfileTitle" xml:space="preserve">
+    <value>Papasa ang profile?</value>
+  </data>
   <data name="DeleteThisProfile" xml:space="preserve">
     <value>Papasa kining profile</value>
   </data>
@@ -546,10 +597,10 @@
     <value>Naka-on ang focus routing sa OpenDeck. Pagpili og mga channel sa ubos aron magtakda og PC shortcut.</value>
   </data>
   <data name="DesktopKeysIntro" xml:space="preserve">
-    <value>Naggamit og KDE Plasma ang routing sa naka-focus nga app. I-enable kini alang sa mga OpenDeck key, dayon pagpili og mga channel sa ubos aron magtakda og PC shortcut pinaagi sa dialog sa pagtugot sa desktop. Padagana ang OpenXLR, bisan anaa sa tray.</value>
+    <value>Naggamit og KDE Plasma, Sway, Hyprland, Niri, X11 o GNOME Shell ang routing sa naka-focus nga app. I-enable kini alang sa mga OpenDeck key, dayon pagpili og mga channel sa ubos aron magtakda og PC shortcut pinaagi sa dialog sa pagtugot sa desktop. Padagana ang OpenXLR, bisan anaa sa tray.</value>
   </data>
   <data name="DesktopKeysNote" xml:space="preserve">
-    <value>Mga shortcut alang sa channel sa app, volume ug system output, ug focus routing sa OpenDeck nga nagkinahanglan og KDE Plasma.</value>
+    <value>Mga shortcut alang sa channel sa app, volume ug system output, ug focus routing sa OpenDeck nga nagkinahanglan og KDE Plasma, Sway, Hyprland, Niri, X11 o GNOME Shell.</value>
   </data>
   <data name="DesktopKeysTitle" xml:space="preserve">
     <value>Mga desktop key sa OpenXLR</value>
@@ -574,6 +625,18 @@
   </data>
   <data name="DiagnosticsSavedTo" xml:space="preserve">
     <value>na-save sa {0}</value>
+  </data>
+  <data name="MarkGlitch" xml:space="preserve">
+    <value>Markahi ang glitch</value>
+  </data>
+  <data name="MarkGlitchHint" xml:space="preserve">
+    <value>Nakadungog ka og kagiskis o pagkaputol? Markahi dayon, diri o gamit ang Ctrl+G sa pangunang window, unya tigoma ang diagnostics: ang timeline.txt sa archive nagpakita kung unsay nausab sa 30 ka segundo sa wala pa ang matag marka.</value>
+  </data>
+  <data name="GlitchMarkedAt" xml:space="preserve">
+    <value>Namarkahan ang glitch sa {0}</value>
+  </data>
+  <data name="GlitchNotMarked" xml:space="preserve">
+    <value>Wala mamarkahi: {0}</value>
   </data>
   <data name="DirectMonitorBlendLeftOnlyYourMicRight" xml:space="preserve">
     <value>Direct-monitor blend: wala = mikropono ra, tuo = PC audio ra</value>
@@ -761,8 +824,8 @@
   <data name="Forget" xml:space="preserve">
     <value>Kalimti</value>
   </data>
-  <data name="ForReproducingABridgedPluginFailureForA" xml:space="preserve">
-    <value>Aron masubli ang pagkapakyas sa gi-bridge nga plugin alang sa bug report. Mas hinay ang scan ug dagko ang mga log. I-enable kini, pislita ang Pangitaa pag-usab sa MGA PLUGIN, hulata nga mahuman, tigoma ang diagnostics, dayon i-off kini. Sulayan pag-usab sa pagpangita ang napakyas nga mga bundle; magpabiling naka-cache ang malampuson ug wala mausab nga mga bundle.</value>
+  <data name="ForReproducingAWindowsPluginFailureForA" xml:space="preserve">
+    <value>Aron masubli ang pagkapakyas sa Windows plugin alang sa bug report. Mas hinay ang scan ug dagko ang mga log. I-enable kini, pislita ang Pangitaa pag-usab sa MGA PLUGIN, hulata nga mahuman, tigoma ang diagnostics, dayon i-off kini. Sulayan pag-usab sa pagpangita ang napakyas nga mga bundle; magpabiling naka-cache ang malampuson ug wala mausab nga mga bundle.</value>
   </data>
   <data name="FrontJack" xml:space="preserve">
     <value>Jack sa atubangan</value>
@@ -796,9 +859,6 @@
   </data>
   <data name="HearingB" xml:space="preserve">
     <value>Gipaminaw ang B</value>
-  </data>
-  <data name="HearLiveMic" xml:space="preserve">
-    <value>Paminawa ang live mic</value>
   </data>
   <data name="HiddenInTheMixer" xml:space="preserve">
     <value>gitago sa mixer</value>
@@ -953,14 +1013,32 @@
   <data name="LatencyUnknown" xml:space="preserve">
     <value>Latency: wala mahibaloi. Isipon kini nga zero sa pagpahiuyon sa latency.</value>
   </data>
+  <data name="LatencyReportedMeasured" xml:space="preserve">
+    <value>Latency: {0:0.##} ms ang gi-report, {1:0.#} ms ang nasukod</value>
+  </data>
+  <data name="LatencyReportedMeasuring" xml:space="preserve">
+    <value>Latency: {0:0.##} ms ang gi-report, ginasukod pa</value>
+  </data>
+  <data name="LatencyUnreportedMeasured" xml:space="preserve">
+    <value>Latency: walay gi-report, {0:0.#} ms ang nasukod. Isipon kini nga zero sa pagpahiuyon sa latency.</value>
+  </data>
+  <data name="LatencyUnreportedMeasuring" xml:space="preserve">
+    <value>Latency: walay gi-report, ginasukod pa. Isipon kini nga zero sa pagpahiuyon sa latency.</value>
+  </data>
   <data name="LeftLevel" xml:space="preserve">
     <value>Level sa wala</value>
   </data>
   <data name="LevelLock" xml:space="preserve">
     <value>Level Lock</value>
   </data>
-  <data name="LineInUsbAux" xml:space="preserve">
-    <value>Line In / USB Aux</value>
+  <data name="LineIn" xml:space="preserve">
+    <value>Line In</value>
+  </data>
+  <data name="LineInGain" xml:space="preserve">
+    <value>Line In gain</value>
+  </data>
+  <data name="LineInJack" xml:space="preserve">
+    <value>Line In jack</value>
   </data>
   <data name="LoadPreset" xml:space="preserve">
     <value>I-load ang preset</value>
@@ -970,9 +1048,6 @@
   </data>
   <data name="Lock" xml:space="preserve">
     <value>I-lock</value>
-  </data>
-  <data name="LoopSample" xml:space="preserve">
-    <value>I-loop ang sample</value>
   </data>
   <data name="LowCut" xml:space="preserve">
     <value>Low Cut</value>
@@ -1251,7 +1326,7 @@
     <value>Ablihi ang kaugalingong editor sa plugin</value>
   </data>
   <data name="OpenSourceControlSuiteForElgatoXLRInterfaces" xml:space="preserve">
-    <value>Open-source nga control suite alang sa mga Elgato XLR interface sa Linux (Wave XLR Pro, XLR Dock, XLR Dock MK.2, Wave XLR, Wave XLR MK.2): hardware control pinaagi sa gi-analisar nga mga protocol, PipeWire submixer sama sa Wave Link nga adunay mga channel matag app ug virtual nga mga mikropono, monitoring sa daghang output, gitagana nga mix alang sa ikaduhang computer sa USB Aux port, ug OpenDeck plugin alang sa Stream Deck.</value>
+    <value>Open-source nga control suite alang sa mga Elgato XLR interface ug USB microphone sa Linux (Wave XLR Pro, XLR Dock, XLR Dock MK.2, Wave XLR, Wave XLR MK.2, Wave:3, Wave:3 MK.2, Wave:1): hardware control pinaagi sa gi-analisar nga mga protocol, PipeWire submixer sama sa Wave Link nga adunay mga channel matag app ug virtual nga mga mikropono, monitoring sa daghang output, gitagana nga mix alang sa ikaduhang computer sa USB Aux port, ug OpenDeck plugin alang sa Stream Deck.</value>
   </data>
   <data name="OpenTheManualSectionOnInstallingPlugins" xml:space="preserve">
     <value>Ablihi ang manwal sa pag-install og plugin</value>
@@ -1300,6 +1375,33 @@
   </data>
   <data name="Options" xml:space="preserve">
     <value>Mga opsyon</value>
+  </data>
+  <data name="OptionsTabGeneral" xml:space="preserve">
+    <value>Kinatibuk-an</value>
+  </data>
+  <data name="OptionsTabAudio" xml:space="preserve">
+    <value>Audio</value>
+  </data>
+  <data name="OptionsTabPlugins" xml:space="preserve">
+    <value>Mga plugin</value>
+  </data>
+  <data name="OptionsTabAppearance" xml:space="preserve">
+    <value>Panagway</value>
+  </data>
+  <data name="OptionsTabSupport" xml:space="preserve">
+    <value>Tabang</value>
+  </data>
+  <data name="LockActiveOutputVolume" xml:space="preserve">
+    <value>I-lock ang volume sa aktibong output</value>
+  </data>
+  <data name="LockActiveOutputVolumeHint" xml:space="preserve">
+    <value>Tipigan ang usa ka output sa volume niini karon: ang Default output nga gipili sa ibabaw, o ang default output sa desktop kon walay gipili. Kon OpenXLR device kana, ang unang MONITOR output ang tipigan. Aron i-lock ang laing output, i-off ang lock ug i-on pag-usab.</value>
+  </data>
+  <data name="OutputVolumeLockHolding" xml:space="preserve">
+    <value>Naka-lock ang {0} sa {1:0}%.</value>
+  </data>
+  <data name="OutputVolumeLockSuspended" xml:space="preserve">
+    <value>Gi-mix ang {0} sa unit. Mobalik ang lock sa {1:0}% kon niini nga computer na usab ang pag-mix.</value>
   </data>
   <data name="OutputMixesHeading" xml:space="preserve">
     <value>MGA OUTPUT MIX</value>
@@ -1436,6 +1538,8 @@
   <data name="ShowHiddenHint" xml:space="preserve">
     <value>Ipakita sa ilang dapit ang mga channel ug mix nga gitago sa I-edit ang layout, nga luspad. Magtrabaho gihapon sila sama sa naandan; walay mausab sa layout.</value>
   </data>
+  <data name="RouteAppsByDefault" xml:space="preserve"><value>Awtomatikong i-route ang mga aplikasyon nga walay pagtudlo</value></data>
+  <data name="RouteAppsByDefaultHint" xml:space="preserve"><value>I-off aron magpabilin ang mga app sa desktop hangtod motudlo ka og channel. Magamit gihapon ang mga natipigang pagtudlo. Ang mga app nga naggamit og OpenXLR nga system default makadula gihapon pinaagi niadtong channel.</value></data>
   <data name="PreAssignAChannelToAnAppThat" xml:space="preserve">
     <value>Itakda daan ang channel sa app nga wala pa makapatukar. Tag-anon ang identity gikan sa launcher niini; kon lahi ang ireport sa app sa unang pagpatukar, makita kini isip bag-ong entry.</value>
   </data>
@@ -1508,12 +1612,18 @@
   <data name="PrimaryInterface" xml:space="preserve">
     <value>Pangunang interface</value>
   </data>
+  <data name="ProfileDeleteMessage" xml:space="preserve">
+    <value>Papasa ang profile nga "{0}" alang niining device? Dili na kini mabawi.</value>
+  </data>
   <data name="ProfileName" xml:space="preserve">
     <value>ngalan sa profile</value>
   </data>
   <data name="ProfileOverwriteMessage" xml:space="preserve">
     <value>Aduna nay profile nga "{0}" alang niining device.
 Ilisan kini sa kasamtangang eksena kon i-save.</value>
+  </data>
+  <data name="ActiveProfileLabel" xml:space="preserve">
+    <value>({0})</value>
   </data>
   <data name="Profiles" xml:space="preserve">
     <value>Mga profile</value>
@@ -1550,9 +1660,6 @@ Ilisan kini sa kasamtangang eksena kon i-save.</value>
   </data>
   <data name="Record" xml:space="preserve">
     <value>Irekord</value>
-  </data>
-  <data name="RecordUpToTenSecondsOfYour" xml:space="preserve">
-    <value>Pagrekord og hangtod napulo ka segundo sa mikropono, dayon i-loop kini sa kasamtangang mga effect. I-adjust ang mga effect samtang naminaw sa samang take.</value>
   </data>
   <data name="Refresh" xml:space="preserve">
     <value>I-refresh</value>
@@ -1716,6 +1823,12 @@ Ilisan kini sa kasamtangang eksena kon i-save.</value>
   <data name="Running" xml:space="preserve">
     <value>nagdagan</value>
   </data>
+  <data name="RunOnItsOwnBlock" xml:space="preserve">
+    <value>Padagana sa kaugalingong block (dugang delay)</value>
+  </data>
+  <data name="RunOnItsOwnBlockTip" xml:space="preserve">
+    <value>Para sa plugin nga dili makaapas: mag-utod-utod ang tingog, o mawala ang interface samtang modagan kini. Ang plugin magtrabaho dayon og 1024 ka sample matag higayon sa kaugalingon niining thread, nga magdugang og pirmi nga delay, 32 ms sa block size nga 256. Ang pag-ilis mo-restart sa plugin ug mohunong kadiyot ang tingog niini.</value>
+  </data>
   <data name="RunThisInsertInItsOwnProcessWhich" xml:space="preserve">
     <value>Padagana kining insert sa kaugalingong proseso aron maablihan ang kaugalingong editor niini. Tukoron pag-usab sa pagbalhin ang chain ug kadiyot nga maputol ang audio.</value>
   </data>
@@ -1745,6 +1858,9 @@ Ilisan kini sa kasamtangang eksena kon i-save.</value>
   </data>
   <data name="SaveLoadImportAndExportPresetsFor" xml:space="preserve">
     <value>I-save, i-load, i-import ug i-export ang mga preset niining plugin</value>
+  </data>
+  <data name="SaveOverThisProfile" xml:space="preserve">
+    <value>I-save ang kasamtangang eksena niining profile</value>
   </data>
   <data name="SavePreset" xml:space="preserve">
     <value>I-save ang preset</value>
@@ -1876,18 +1992,6 @@ Pilia ang interface nga kontrolon sa OpenXLR</value>
   <data name="SoftClipGuardUnavailable" xml:space="preserve">
     <value>Dili magamit ang software ClipGuard</value>
   </data>
-  <data name="SoundCheck" xml:space="preserve">
-    <value>Sound Check</value>
-  </data>
-  <data name="SoundCheckEmpty" xml:space="preserve">
-    <value>Live nga mikropono. Walay narekord nga sample</value>
-  </data>
-  <data name="SoundCheckLooping" xml:space="preserve">
-    <value>Gi-loop ang {0:0.0} ka segundo sa aktibong chain</value>
-  </data>
-  <data name="SoundCheckReady" xml:space="preserve">
-    <value>Live nga mikropono. Andam i-loop ang {0:0.0} ka segundo</value>
-  </data>
   <data name="SoundCheckRecording" xml:space="preserve">
     <value>Nagrekord: {0:0.0} / 10 ka segundo</value>
   </data>
@@ -1930,9 +2034,6 @@ Pilia ang interface nga kontrolon sa OpenXLR</value>
   <data name="StopAndDiscard" xml:space="preserve">
     <value>Hunonga ug ilabay</value>
   </data>
-  <data name="StopOrCloseThisWindowToRestoreTheMicrophoneAndDiscardTheSampleTheSessi" xml:space="preserve">
-    <value>Hunonga o sirad-i kining window aron ibalik ang mikropono ug ilabay ang sample. Matapos usab ang session sa pag-usab sa source, pagkawala sa device, pagtangtang sa channel, pag-restart sa daemon o human sa napulo ka minuto. Tipigan ang imong mga giusab sa effect.</value>
-  </data>
   <data name="StoreA" xml:space="preserve">
     <value>Tipigi sa A</value>
   </data>
@@ -1962,6 +2063,9 @@ Pilia ang interface nga kontrolon sa OpenXLR</value>
   </data>
   <data name="MixerWaitingForAudioServer" xml:space="preserve">
     <value>Gihulat sa mixer ang audio server, nga wala motubag sa pagsugod sa daemon. Makita kini dinhi kon motubag ang server, nga dili kinahanglan mag-restart.</value>
+  </data>
+  <data name="MixerRebuildingAfterAudioServer" xml:space="preserve">
+    <value>Gitukod pag-usab ang mixer kay nag-restart ang audio server o nawala ang usa sa mga device niini. Makita kini dinhi kon motubag ang server, nga dili kinahanglan mag-restart.</value>
   </data>
   <data name="SubmixerIsOffTurnItOnInOptions" xml:space="preserve">
     <value>Naka-off ang submixer. I-enable kini sa Mga opsyon alang sa channel matag app, mix, virtual nga mikropono ug insert; hardware ra ang gikontrol sa OpenXLR.</value>
@@ -1999,9 +2103,6 @@ Pilia ang interface nga kontrolon sa OpenXLR</value>
   <data name="ThePluginOperation" xml:space="preserve">
     <value>ang operasyon sa plugin</value>
   </data>
-  <data name="TheRecordingStaysInMemoryItIsCapturedBeforeSoftwareEffectsButAfterTheI" xml:space="preserve">
-    <value>Magpabilin sa memory ang recording. Kuhaon kini sa dili pa ang software effect, apan human sa gain ug hardware processing sa interface.</value>
-  </data>
   <data name="TheRescan" xml:space="preserve">
     <value>ang pagpangita pag-usab</value>
   </data>
@@ -2015,7 +2116,7 @@ Pilia ang interface nga kontrolon sa OpenXLR</value>
     <value>ang pag-sync</value>
   </data>
   <data name="MonitorOutputRoutingTip" xml:space="preserve">
-    <value>Tseki ang matag output nga gusto nimong madungog, dayon pagpili og usa o daghang mix tupad sa matag output. Ihiusa ang mga mix sa ilang kasamtangang mga level. Tipigi ang labing menos usa ka mix; tangtanga ang tsek sa output aron idiskonektar kini. Usa ra ka feed ang Headphones 1/2 ug Line Out sa Wave XLR Pro. Sundon sa USB Aux port niini ang lahi nga Aux mix. Anaa sa Mga opsyon ang system default device alang sa mga app.</value>
+    <value>Tseki ang matag output nga gusto nimong madungog, dayon pagpili og usa o daghang mix tupad sa matag output. Ihiusa ang mga mix sa ilang kasamtangang mga level. Tipigi ang labing menos usa ka mix; tangtanga ang tsek sa output aron idiskonektar kini. Mahimong adunay kaugalingong feed ang matag usa sa Headphones 1, Headphones 2 ug Line Out sa Wave XLR Pro. Sundon sa USB Aux port niini ang lahi nga Aux mix. Anaa sa Mga opsyon ang system default device alang sa mga app.</value>
   </data>
   <data name="TimeNotRecorded" xml:space="preserve">
     <value>wala marekord ang oras</value>
@@ -2028,6 +2129,9 @@ Pilia ang interface nga kontrolon sa OpenXLR</value>
   </data>
   <data name="ToUSBAuxPort" xml:space="preserve">
     <value>Ngadto sa USB Aux port</value>
+  </data>
+  <data name="MatrixAuxPortChip" xml:space="preserve">
+    <value>USB</value>
   </data>
   <data name="TrayOnly" xml:space="preserve">
     <value>Tray ra</value>
@@ -2095,11 +2199,20 @@ Pilia ang interface nga kontrolon sa OpenXLR</value>
   <data name="ChooseOutputMixes" xml:space="preserve">
     <value>Pagpili og usa o daghang mix alang niining output.</value>
   </data>
+  <data name="MonitorIdleRelease" xml:space="preserve">
+    <value>Tugoti nga mobalhin sa laing device kung hilom</value>
+  </data>
+  <data name="MonitorIdleReleaseTip" xml:space="preserve">
+    <value>Human sa 10 ka segundo nga kahilom sa mga mix niining output, tangtangon sa OpenXLR ang link niini, busa mohunong ang stream sa headphones ug makabalhin ang multipoint headphones sa laing device, sama sa telepono. Mobalik ang link dayon kung adunay tingog ang usa ka mix, ug mahimong maputol ang unang higayon sa maong tingog samtang mokonekta pag-usab ang headphones. Ang mix nga nagdala sa imong mikropono dili gayud mahilom, mao nga magpabilin nga naka-link ang output.</value>
+  </data>
   <data name="WINDOW" xml:space="preserve">
     <value>WINDOW</value>
   </data>
   <data name="WindowsPluginsChecking" xml:space="preserve">
-    <value>Mga Windows plugin: gisusi ang yabridge…</value>
+    <value>Mga Windows plugin: gisusi…</value>
+  </data>
+  <data name="YabridgeInstalledUnused" xml:space="preserve">
+    <value>Na-install ang yabridge {0}. Walay insert nga mogamit niini.</value>
   </data>
   <data name="WindowsPluginsNoAnswer" xml:space="preserve">
     <value>Mga Windows plugin: walay tubag ang daemon.</value>
@@ -2173,11 +2286,161 @@ Pilia ang interface nga kontrolon sa OpenXLR</value>
   <data name="MoreActions" xml:space="preserve">
     <value>Ubang mga aksyon</value>
   </data>
+  <data name="Undo" xml:space="preserve">
+    <value>I-undo</value>
+  </data>
+  <data name="Redo" xml:space="preserve">
+    <value>I-redo</value>
+  </data>
+  <data name="UndoStep" xml:space="preserve">
+    <value>I-undo ang {0} (Ctrl+Z)</value>
+  </data>
+  <data name="RedoStep" xml:space="preserve">
+    <value>I-redo ang {0} (Ctrl+Shift+Z)</value>
+  </data>
+  <data name="NothingToUndo" xml:space="preserve">
+    <value>Walay i-undo (Ctrl+Z)</value>
+  </data>
+  <data name="NothingToRedo" xml:space="preserve">
+    <value>Walay i-redo (Ctrl+Shift+Z)</value>
+  </data>
+  <data name="UndidStep" xml:space="preserve">
+    <value>Na-undo ang {0}</value>
+  </data>
+  <data name="RedidStep" xml:space="preserve">
+    <value>Na-redo ang {0}</value>
+  </data>
+  <data name="HistorySendLevel" xml:space="preserve">
+    <value>level sa {0} sulod sa {1}</value>
+  </data>
+  <data name="HistoryChannelVolume" xml:space="preserve">
+    <value>volume sa {0}</value>
+  </data>
+  <data name="HistoryMixVolume" xml:space="preserve">
+    <value>volume sa {0}</value>
+  </data>
+  <data name="HistorySendMute" xml:space="preserve">
+    <value>mute sa {0} sulod sa {1}</value>
+  </data>
+  <data name="HistoryMixMute" xml:space="preserve">
+    <value>mute sa {0}</value>
+  </data>
+  <data name="HistoryExclusiveGroup" xml:space="preserve">
+    <value>pag-ilis sa {0}</value>
+  </data>
+  <data name="LinkSends" xml:space="preserve">
+    <value>I-link</value>
+  </data>
+  <data name="LinkSendsName" xml:space="preserve">
+    <value>I-link ang mga send sa {0}</value>
+  </data>
+  <data name="HistoryLinkedSends" xml:space="preserve">
+    <value>naka-link nga mga send sa {0}</value>
+  </data>
+  <data name="LinkSendsTip" xml:space="preserve">
+    <value>I-link ang mga send niini nga channel: parehas ang level sa matag mix, ug kung imong lihokon ang usa ka send, molihok silang tanan. Ang pag-link mokuha sa level sa unang mix. Ang mute magpabilin nga tagsa-tagsa sa matag mix.</value>
+  </data>
+  <data name="HistoryEq" xml:space="preserve">
+    <value>EQ sa {0}</value>
+  </data>
+  <data name="HistoryMixEq" xml:space="preserve">
+    <value>EQ sa {0}</value>
+  </data>
+  <data name="HistoryNoiseRemoval" xml:space="preserve">
+    <value>pagtangtang sa kasaba sa {0}</value>
+  </data>
+  <data name="HistoryVoiceChanger" xml:space="preserve">
+    <value>tig-usab sa tingog sa {0}</value>
+  </data>
+  <data name="HistoryCompressor" xml:space="preserve">
+    <value>compressor sa {0}</value>
+  </data>
+  <data name="HistoryExpander" xml:space="preserve">
+    <value>expander sa {0}</value>
+  </data>
+  <data name="HistoryInsertParam" xml:space="preserve">
+    <value>mga setting sa {0} sulod sa {1}</value>
+  </data>
+  <data name="HistoryInsertBypass" xml:space="preserve">
+    <value>bypass sa {0} sulod sa {1}</value>
+  </data>
+  <data name="HistoryInsertName" xml:space="preserve">
+    <value>ngalan sa {0} sulod sa {1}</value>
+  </data>
+  <data name="HistoryInsertChain" xml:space="preserve">
+    <value>mga insert sa {0}</value>
+  </data>
+  <data name="HistoryLowCut" xml:space="preserve">
+    <value>low cut sa {0}</value>
+  </data>
+  <data name="HistoryClipGuard" xml:space="preserve">
+    <value>ClipGuard sa {0}</value>
+  </data>
+  <data name="HistoryUnitGain" xml:space="preserve">
+    <value>gain sa {0}</value>
+  </data>
+  <data name="HistoryVoiceTune" xml:space="preserve">
+    <value>Voice Tune sa {0}</value>
+  </data>
+  <data name="HistoryHeadphones" xml:space="preserve">
+    <value>volume sa headphones</value>
+  </data>
+  <data name="HistoryHeadphones2" xml:space="preserve">
+    <value>volume sa headphones 2</value>
+  </data>
+  <data name="HistoryCrossfade" xml:space="preserve">
+    <value>sagol sa mic ug PC</value>
+  </data>
+  <data name="HistoryLowImpedance" xml:space="preserve">
+    <value>impedance sa headphones</value>
+  </data>
+  <data name="HistoryAuxLevel" xml:space="preserve">
+    <value>level sa USB Aux</value>
+  </data>
+  <data name="HistoryLineInGain" xml:space="preserve">
+    <value>gain sa Line In</value>
+  </data>
+  <data name="HistoryLineOutLevel" xml:space="preserve">
+    <value>level sa Line Out</value>
+  </data>
+  <data name="LineOutLevelTip" xml:space="preserve">
+    <value>Ang level sa Line Out sa Wave XLR Pro. Walay kontrol niini sa unit, busa itakda kini dinhi.</value>
+  </data>
+  <data name="HistoryMonitorDry" xml:space="preserve">
+    <value>dry nga monitor sulod sa {0}</value>
+  </data>
+  <data name="HistoryDucking" xml:space="preserve">
+    <value>ducking</value>
+  </data>
+  <data name="HistoryMore" xml:space="preserve">
+    <value>{0} ug {1} pa</value>
+  </data>
+  <data name="HistoryUndoValues" xml:space="preserve">
+    <value>{0}: gikan {1} balik sa {2}</value>
+  </data>
+  <data name="HistoryRedoValues" xml:space="preserve">
+    <value>{0}: gikan {1} ngadto sa {2}</value>
+  </data>
+  <data name="HistoryThen" xml:space="preserve">
+    <value>Human: {0}</value>
+  </data>
+  <data name="HistoryThenMore" xml:space="preserve">
+    <value>Human: {0} ug {1} pa</value>
+  </data>
   <data name="BankPickerName" xml:space="preserve">
     <value>Mix nga gipakita sa bank {0}</value>
   </data>
   <data name="BankPickerTip" xml:space="preserve">
     <value>Ang mix nga gipakita niining bank. Gilista ang tanang mix; kon pilion ang gipakita sa laing bank, magbaylo ang duha. Gitipigan alang niining skin ang gipili ug dili usbon ang han-ay sa mixer.</value>
+  </data>
+  <data name="BankVolumeKeyName" xml:space="preserve">
+    <value>Volume sa mga channel</value>
+  </data>
+  <data name="BankVolumeTip" xml:space="preserve">
+    <value>Ipakita niining bank ang kaugalingong volume sa matag channel, nga dungan nga mopataas o mopaubos sa tanang send sa channel. Gitipigan alang niining skin ang gipili.</value>
+  </data>
+  <data name="BankVolumeMeterTip" xml:space="preserve">
+    <value>Kaugalingong level sa channel, sa dili pa ang volume niini</value>
   </data>
   <data name="BankSendName" xml:space="preserve">
     <value>Send sa {0} ngadto sa {1}</value>
@@ -2201,10 +2464,10 @@ Pilia ang interface nga kontrolon sa OpenXLR</value>
     <value>Kaugalingong volume sa channel. Dungan niini nga usbon ang tanang send sa channel; tipigan sa matag send ang kaugalingong level ug mute.</value>
   </data>
   <data name="ChannelVolumeDirectTip" xml:space="preserve">
-    <value>Kaugalingong volume sa channel. Usbon niini ang matag mix nga padad-an sa channel. Madungog sa headphone kining mikropono pinaagi sa zero-latency nga agianan sa interface, nga dili usbon sa volume.</value>
+    <value>Kaugalingong volume sa channel. Usbon niini ang matag mix nga padad-an sa channel. Madungog sa headphone kining mikropono pinaagi sa zero-latency nga agianan sa interface, nga mosunod sa volume. Kon i-on nimo ang usa ka epekto, madungog ang mikropono pinaagi sa mixer, uban ang epekto.</value>
   </data>
   <data name="ChannelVolumeMixesOnly" xml:space="preserve">
-    <value>Sa mga mix ra ang volume, dili sa direct monitor</value>
+    <value>Mosunod usab ang direct monitor niini nga volume</value>
   </data>
   <data name="MixFaderName" xml:space="preserve">
     <value>Master level sa {0}</value>
@@ -2214,6 +2477,21 @@ Pilia ang interface nga kontrolon sa OpenXLR</value>
   </data>
   <data name="BankChoiceNotSaved" xml:space="preserve">
     <value>Magamit ang gipiling bank hangtod sirad-an ang window, apan dili kini ma-save: {0}</value>
+  </data>
+  <data name="PlaybackVolume" xml:space="preserve">
+    <value>Volume sa playback</value>
+  </data>
+  <data name="AppPlaybackVolumeHint" xml:space="preserve">
+    <value>Usba ang lebel niining programa sa dili pa kini mosulod sa mix. Mosunod ang lebel sa volume control sa desktop, ug ibalik sa I-reset ang programa sa tibuok volume.</value>
+  </data>
+  <data name="BrowserPlaybackVolumeHint" xml:space="preserve">
+    <value>Gi-adjust niini ang tibuok browser. Gamita ang Mga tab aron bulag nga i-adjust ang matag na-route nga tab o web app.</value>
+  </data>
+  <data name="TabPlaybackVolumeHint" xml:space="preserve">
+    <value>Ipadapat kini nga lebel kon i-route na sa extension kining tab.</value>
+  </data>
+  <data name="RememberTabPlaybackVolume" xml:space="preserve">
+    <value>Hinumdomi ang volume alang niining website</value>
   </data>
   <data name="ApplicationChannelName" xml:space="preserve">
     <value>Channel alang sa {0}</value>
@@ -2225,7 +2503,7 @@ Pilia ang interface nga kontrolon sa OpenXLR</value>
     <value>Tipigan niining skin ang naandang han-ay sa window.</value>
   </data>
   <data name="SkinLayoutSummary" xml:space="preserve">
-    <value>Ingon niini ihan-ay sa skin ang window: {0}. Lahi nga i-save matag skin ang paghan-ay ug pagpili sa bank.</value>
+    <value>Ingon niini ihan-ay sa skin ang UI: {0}. Lahi nga i-save matag skin ang paghan-ay ug pagpili sa bank.</value>
   </data>
   <data name="LayoutPartColumn" xml:space="preserve">
     <value>mga seksyon nga nagsapaw patindog</value>
@@ -2442,10 +2720,10 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
     <value>EQ</value>
   </data>
   <data name="EqButtonTip" xml:space="preserve">
-    <value>Four-band EQ sa mikropono, sa sinugdanan sa input sa dili pa ang low cut, ClipGuard ug mga plugin. Mosiga kon naka-on, pula kon dili makadagan. Ablihan ang editor.</value>
+    <value>EQ sa mikropono, sa sinugdanan sa input sa dili pa ang low cut, ClipGuard ug mga plugin. Mosiga kon naka-on, pula kon dili makadagan. Ablihan ang editor.</value>
   </data>
   <data name="EqButtonTipCapture" xml:space="preserve">
-    <value>Four-band EQ sa mikropono, niining computer sa sinugdanan sa input sa dili pa ang mga plugin. Mosiga kon naka-on, pula kon dili makadagan. Ablihan ang editor.</value>
+    <value>EQ sa input, niining computer sa sinugdanan sa input sa dili pa ang mga plugin. Mosiga kon naka-on, pula kon dili makadagan. Ablihan ang editor.</value>
   </data>
   <data name="EqButtonNameOn" xml:space="preserve">
     <value>EQ sa {0}, on</value>
@@ -2475,7 +2753,7 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
     <value>Kopyaha</value>
   </data>
   <data name="EqCopyTip" xml:space="preserve">
-    <value>Kopyaha kining EQ, ang switch ug upat ka band niini, aron i-paste sa laing mikropono.</value>
+    <value>Kopyaha ang switch, gain ug mga band aron i-paste sa laing EQ.</value>
   </data>
   <data name="EqPaste" xml:space="preserve">
     <value>I-paste</value>
@@ -2487,10 +2765,85 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
     <value>I-reset</value>
   </data>
   <data name="EqResetTip" xml:space="preserve">
-    <value>Ibalik ang upat ka band sa sinugdanang value. Dili mausab ang on/off sa EQ.</value>
+    <value>Ibalik ang upat ka default nga band ug itakda ang gain sa EQ sa 0 dB. Dili mausab ang on/off sa EQ.</value>
   </data>
   <data name="EqResetConfirm" xml:space="preserve">
-    <value>Ibalik ang upat ka band sa EQ sa {0} sa sinugdanang value? Dili mausab ang on/off sa EQ.</value>
+    <value>Ibalik ang upat ka default nga band ug itakda ang gain sa EQ sa {0} sa 0 dB? Dili mausab ang on/off sa EQ.</value>
+  </data>
+  <data name="EqProfileLabel" xml:space="preserve">
+    <value>Profile</value>
+  </data>
+  <data name="EqProfileChoose" xml:space="preserve">
+    <value>Pagpili og profile</value>
+  </data>
+  <data name="EqProfileListName" xml:space="preserve">
+    <value>Mga na-save nga EQ profile</value>
+  </data>
+  <data name="EqProfileListTip" xml:space="preserve">
+    <value>I-load ang gain ug mga band sa profile ug i-on ang EQ.</value>
+  </data>
+  <data name="EqProfileSaveTip" xml:space="preserve">
+    <value>I-save ang gain ug mga band isip EQ profile.</value>
+  </data>
+  <data name="EqProfileRenameTip" xml:space="preserve">
+    <value>Hatagi og laing ngalan ang napiling profile.</value>
+  </data>
+  <data name="EqProfileDeleteTip" xml:space="preserve">
+    <value>Papasa ang napiling profile.</value>
+  </data>
+  <data name="EqProfileSaveTitle" xml:space="preserve">
+    <value>I-save ang EQ profile</value>
+  </data>
+  <data name="EqProfileRenameTitle" xml:space="preserve">
+    <value>Ilisi ang ngalan sa EQ profile nga {0}</value>
+  </data>
+  <data name="EqProfileNameHint" xml:space="preserve">
+    <value>Hangtod {0} ka character. Ang profile nagtipig sa mga band, dili sa switch sa EQ, ug ma-load kini sa bisan unsang mikropono.</value>
+  </data>
+  <data name="EqProfileReplaceTitle" xml:space="preserve">
+    <value>Ilisan ang EQ profile</value>
+  </data>
+  <data name="EqProfileReplaceConfirm" xml:space="preserve">
+    <value>Aduna nay EQ profile nga ginganlan og {0}. Ilisan ang gain ug mga band niini sa mga value niining EQ?</value>
+  </data>
+  <data name="EqProfileReplace" xml:space="preserve">
+    <value>Ilisan</value>
+  </data>
+  <data name="EqProfileDeleteTitle" xml:space="preserve">
+    <value>Papasa ang EQ profile</value>
+  </data>
+  <data name="EqProfileDeleteConfirm" xml:space="preserve">
+    <value>Papasa ang EQ profile nga {0}? Dili na kini mabawi.</value>
+  </data>
+  <data name="EqProfileNameRule" xml:space="preserve">
+    <value>Ang ngalan sa profile adunay 1 hangtod {0} ka character ug walay control character.</value>
+  </data>
+  <data name="EqProfileNameExists" xml:space="preserve">
+    <value>Aduna nay EQ profile nga ginganlan og {0}.</value>
+  </data>
+  <data name="EqProfileMissing" xml:space="preserve">
+    <value>Wala na'y EQ profile nga ginganlan og {0}.</value>
+  </data>
+  <data name="EqProfileLimit" xml:space="preserve">
+    <value>Hangtod {0} ka EQ profile ang gitipigan sa OpenXLR. Papasa ang usa aron maka-save og lain.</value>
+  </data>
+  <data name="EqProfileBandsInvalid" xml:space="preserve">
+    <value>Dili ma-save kining EQ: adunay band nga lapas sa sakup sa EQ.</value>
+  </data>
+  <data name="EqProfileBandCount" xml:space="preserve">
+    <value>Ang {0} adunay {1} ka band, ug ang EQ niining mikropono modawat og {2} hangtod {3}.</value>
+  </data>
+  <data name="EqProfileFileTooLarge" xml:space="preserve">
+    <value>Ang {0} mas dako sa 1 MiB ug wala kini basaha.</value>
+  </data>
+  <data name="EqProfileFileDamaged" xml:space="preserve">
+    <value>Ang {0} dili EQ profile file nga mabasa sa OpenXLR. Ayoha o ibalhin kini; dili kini sapawan sa OpenXLR.</value>
+  </data>
+  <data name="EqProfileFileUnreadable" xml:space="preserve">
+    <value>Adunay mga profile sa {1} nga wala mabasa ({0}) ug wala malista. Hangtod dili kini maayo o makuha, walay usab nga i-save sa OpenXLR sa file.</value>
+  </data>
+  <data name="EqProfileBuiltInName" xml:space="preserve">
+    <value>{0} (kauban)</value>
   </data>
   <data name="EqColumnOn" xml:space="preserve">
     <value>On</value>
@@ -2537,6 +2890,12 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
   <data name="EqHardwareBadgeTipUnnamed" xml:space="preserve">
     <value>Nagdagan kining EQ sa kaugalingong processor sa interface, sa dili pa ang USB.</value>
   </data>
+  <data name="EqSoftwareBadge" xml:space="preserve">
+    <value>Software processing</value>
+  </data>
+  <data name="EqSoftwareBadgeTip" xml:space="preserve">
+    <value>Nagdagan kining EQ niining kompyuter.</value>
+  </data>
   <data name="EqTheInterface" xml:space="preserve">
     <value>interface</value>
   </data>
@@ -2559,7 +2918,7 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
     <value>Nagdagan sa software sumala sa imong gipili; makapadagan niini ang {0} sa kaugalingong processor.</value>
   </data>
   <data name="EqButtonTipDevice" xml:space="preserve">
-    <value>Four-band EQ sa mikropono, nagdagan sa kaugalingong processor sa {0} sa dili pa ang USB. Mosiga kon naka-on. Ablihan ang editor.</value>
+    <value>EQ sa mikropono, nagdagan sa kaugalingong processor sa {0} sa dili pa ang USB. Mosiga kon naka-on. Ablihan ang editor.</value>
   </data>
   <data name="EqStatusStarting" xml:space="preserve">
     <value>Naka-on, nagsugod.</value>
@@ -2703,10 +3062,10 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
     <value>12 hangtod 20 kHz: ginhawa ug kabukas sa tingog. Makadugang og kasidlak ang hinay nga high shelf.</value>
   </data>
   <data name="FlowEq" xml:space="preserve">
-    <value>EQ sa software, {0} sa 4 ka band ang on</value>
+    <value>EQ sa software, {0} sa {1} ka band ang on</value>
   </data>
   <data name="FlowEqDevice" xml:space="preserve">
-    <value>EQ sa {1}, {0} sa 4 ka band ang on</value>
+    <value>EQ sa {1}, {0} sa {2} ka band ang on</value>
   </data>
   <data name="CaptureSourcePair" xml:space="preserve">
     <value>{0}, pares {1}</value>
@@ -2729,9 +3088,6 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
   <data name="Ducking" xml:space="preserve">
     <value>Ducking</value>
   </data>
-  <data name="DuckingEnabled" xml:space="preserve">
-    <value>Pahinayi ang ubang audio samtang kusog ang key microphone</value>
-  </data>
   <data name="DuckingSensitivity" xml:space="preserve">
     <value>Pagkasensitibo</value>
   </data>
@@ -2750,23 +3106,17 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
   <data name="DuckingHigh" xml:space="preserve">
     <value>Taas</value>
   </data>
-  <data name="DuckingAmountLow" xml:space="preserve">
-    <value>Ubos, 6 dB</value>
-  </data>
-  <data name="DuckingAmountMedium" xml:space="preserve">
-    <value>Tunga, 12 dB</value>
-  </data>
-  <data name="DuckingAmountHigh" xml:space="preserve">
-    <value>Taas, 24 dB</value>
-  </data>
   <data name="DuckingSlow" xml:space="preserve">
     <value>Hinay</value>
   </data>
   <data name="DuckingFast" xml:space="preserve">
     <value>Paspas</value>
   </data>
-  <data name="DuckingHint" xml:space="preserve">
-    <value>Pahinayon sa ducking ang gipiling mga channel sa gipiling mga mix samtang kusog ang key microphone. Niining computer kini nagdagan, o sa kaugalingong processor sa Wave XLR Pro kung mohaum ang setup sa mahimo sa unit.</value>
+  <data name="DuckingDbfs" xml:space="preserve">
+    <value>{0} dBFS</value>
+  </data>
+  <data name="DuckingMarkTip" xml:space="preserve">
+    <value>{0}, {1}</value>
   </data>
   <data name="DuckingNotHeld" xml:space="preserve">
     <value>Wala pa tipigi sa unit kining setting; isulat kini pag-usab sa OpenXLR sulod sa pipila ka segundo.</value>
@@ -2779,15 +3129,6 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
   </data>
   <data name="DuckingNotRunning" xml:space="preserve">
     <value>Walay nagpadagan niining setup.</value>
-  </data>
-  <data name="DuckingButtonTip" xml:space="preserve">
-    <value>Pahinayi ang ubang audio samtang kusog ang mikropono: key, channel, mix, preset ug asa kini nagdagan.</value>
-  </data>
-  <data name="DuckingKey" xml:space="preserve">
-    <value>Key microphone</value>
-  </data>
-  <data name="DuckingKeyTip" xml:space="preserve">
-    <value>Mikropono nga ang tingog maoy mopahinay sa ubang audio. Dili niini pahinayon ang kaugalingon.</value>
   </data>
   <data name="DuckingChannels" xml:space="preserve">
     <value>Pahinayi kining mga channel</value>
@@ -2813,26 +3154,11 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
   <data name="DuckingProcessingSoftware" xml:space="preserve">
     <value>Kining computer</value>
   </data>
-  <data name="DuckingProcessingDeviceTip" xml:space="preserve">
-    <value>Padagana ang ducking sa kaugalingong processor sa {0}. Madungog niini ang XLR 1 sama sa unit, sa dili pa ang USB, busa sa dili pa ang software EQ, mga insert ug bisan unsang gate niining computer. Dili makapugong ang noise gate o suppressor sa XLR 1 sa pag-trigger niini sa kasaba. Pahinayon niini ang nahuman nang mix samtang ipatukar sa unit sa mga output, human sa tanang pagproseso niining computer. Pilia kining computer kon ang gate sa XLR 1 kinahanglan mopugong sa sayop nga pag-trigger.</value>
-  </data>
-  <data name="DuckingProcessingSoftwareTip" xml:space="preserve">
-    <value>Padagana ang ducking niining computer. Ang key mao ang mikropono human sa EQ, insert ug Sound Check loop, sa dili pa ang volume ug send niini, busa mapugngan sa gate dinhi ang sayop nga pag-trigger. Moubos ang gipiling mga channel sulod sa matag mix, sa dili pa ang kaugalingong plugin ug latency delay sa mix. Naka-off ang kaugalingong ducking sa unit.</value>
-  </data>
-  <data name="DuckingStatusOnUnit" xml:space="preserve">
-    <value>Naka-on, nagdagan sa kaugalingong processor sa {0}. Madungog niini ang XLR 1 sa dili pa ang USB, tanang gate ug plugin niining computer, ug pahinayon ang nahuman nang mix sa mga output sa unit.</value>
-  </data>
-  <data name="DuckingStatusOnComputer" xml:space="preserve">
-    <value>Naka-on, nagdagan niining computer. Madungog niini ang {0} human sa EQ, insert ug Sound Check loop, ug pahinayon ang gipiling mga channel sulod sa matag mix, sa dili pa ang kaugalingong plugin sa mix.</value>
-  </data>
   <data name="DuckingMixerOff" xml:space="preserve">
     <value>Naka-off ang software mixer, busa dili modagan ang ducking. I-enable kini sa Mga opsyon, AUDIO.</value>
   </data>
   <data name="DuckingNothingChosen" xml:space="preserve">
     <value>Naka-on, apan walay gipahinay. Pagpili og labing menos usa ka channel ug mix.</value>
-  </data>
-  <data name="DuckingDeviceKeyNotSupported" xml:space="preserve">
-    <value>XLR 1 ra ang key nga suportahan sa {0} alang sa ducking.</value>
   </data>
   <data name="DuckingDeviceFailed" xml:space="preserve">
     <value>Wala tipigi sa {0} ang ducking nga gisulat niini. I-off ug i-on ang ducking aron sulayan pag-usab ang unit.</value>
@@ -2968,5 +3294,1243 @@ Kamot gihapon nga host setup ang Wave XLR Pro UCM profile. I-install ang mga LV2
   </data>
   <data name="DesktopKeysConfigureUnsupported" xml:space="preserve">
     <value>Dili maablihan pag-usab niining desktop ang shortcut editor. Usba ang mga key sa shortcut setting sa desktop.</value>
+  </data>
+  <data name="EqAddBand" xml:space="preserve"><value>Idugang ang band</value></data>
+  <data name="EqRemoveBandName" xml:space="preserve"><value>Tangtanga ang EQ band {0}</value></data>
+  <data name="EqDeviceBandLimit" xml:space="preserve"><value>Hangtod {1} ka EQ band ang masuportahan sa {0}. Nagdagan kining EQ sa software hangtod mohaum na usab sa unit ang gidaghanon sa mga band.</value></data>
+  <data name="EqGlobalGain" xml:space="preserve"><value>Gain sa EQ (dB)</value></data>
+  <data name="EqGlobalGainTip" xml:space="preserve"><value>Usba ang lebel human sa tanang band. Ang EQ profile magtipig niining gain uban sa mga band.</value></data>
+  <data name="EqDeviceGlobalGainLimit" xml:space="preserve"><value>Kon dili 0 dB ang gain sa EQ, kinahanglan ang software. Ibalik ang gain sa 0 dB aron magamit pag-usab ang EQ sa unit.</value></data>
+  <data name="EqDeviceGainLimit" xml:space="preserve"><value>Modawat ang {0} og band gain gikan -{1} hangtod +{1} dB. Nagdagan kining EQ sa software hangtod mohaum na usab sa maong range ang gain sa matag band.</value></data>
+  <data name="EqRemoveBand" xml:space="preserve"><value>Tangtanga</value></data>
+  <data name="OlderDaemonCannotConnectNote" xml:space="preserve">
+    <value>Nagdagan pa ang daemon gikan sa wala pa ang update, ug dili makakonektar niini kining window (v{0}). I-restart ang daemon aron makonektar.</value>
+  </data>
+  <data name="OlderDaemonRunning" xml:space="preserve">
+    <value>Nagdagan ang mas daang daemon</value>
+  </data>
+  <data name="OlderDaemonRunningSentence" xml:space="preserve">
+    <value>Nagdagan pa ang daemon gikan sa wala pa ang update.</value>
+  </data>
+  <data name="MixerScale" xml:space="preserve">
+    <value>Gidak-on sa mixer</value>
+  </data>
+  <data name="MixerScaleFit" xml:space="preserve">
+    <value>Ihaum sa window</value>
+  </data>
+  <data name="MixerScalePercent" xml:space="preserve">
+    <value>{0}%</value>
+  </data>
+  <data name="MixerScaleHint" xml:space="preserve">
+    <value>Padakoon ang mixer niining window. Pilion sa Ihaum sa window ang pinakadakong gidak-on nga makita ang matag control nga walay pag-scroll.</value>
+  </data>
+  <data name="MixerScaleNotSaved" xml:space="preserve">
+    <value>Magamit ang gidak-on sa mixer hangtod sirad-an kining window, apan dili kini ma-save: {0}</value>
+  </data>
+  <data name="MixerScaleCustom" xml:space="preserve">
+    <value>Custom</value>
+  </data>
+  <data name="MixerScaleCustomName" xml:space="preserve">
+    <value>Custom nga gidak-on sa mixer sa porsyento</value>
+  </data>
+  <data name="MixerScaleCustomHint" xml:space="preserve">
+    <value>Bisan unsang gidak-on gikan 100% hangtod 300%. Pag-type og gidak-on ug pislita ang Enter, o usba og 5% matag lakang gamit ang mga arrow.</value>
+  </data>
+  <data name="MixerScaleCustomUnit" xml:space="preserve">
+    <value>%</value>
+  </data>
+  <data name="StartupAudioService" xml:space="preserve">
+    <value>Nagdagan ang audio isip user service gawas sa app, busa ang app ra ang sugdan niining mga opsyon.</value>
+  </data>
+  <data name="StartupAudioInTray" xml:space="preserve">
+    <value>Mosugod ang audio sa pag-login uban ang app sa tray.</value>
+  </data>
+  <data name="FlatpakSetUpButton" xml:space="preserve">
+    <value>I-setup</value>
+  </data>
+  <data name="FlatpakRulesFailed" xml:space="preserve">
+    <value>Kinahanglan tan-awon ang setup sa WirePlumber: {0}</value>
+  </data>
+  <data name="DesktopKeysShortcutsUnavailable" xml:space="preserve">
+    <value>Walay global shortcut nga gitanyag niining desktop pinaagi sa portal. Magamit gihapon ang focus routing sa OpenDeck.</value>
+  </data>
+  <data name="MicSetup" xml:space="preserve">
+    <value>Setup sa mic</value>
+  </data>
+  <data name="MicSetupButtonTip" xml:space="preserve">
+    <value>I-setup ang mikropono lakang sa lakang: asa kini ibutang, ang level niini, usa ka take nga madungog nga raw ug naproseso, ug ang EQ ug mga plugin niini. Maabli sa XLR 1, o sa unang mikropono sa mixer.</value>
+  </data>
+  <data name="MicSetupMicrophone" xml:space="preserve">
+    <value>Mikropono</value>
+  </data>
+  <data name="MicSetupMicrophoneName" xml:space="preserve">
+    <value>Mikropono nga i-setup</value>
+  </data>
+  <data name="MicSetupMicrophoneTip" xml:space="preserve">
+    <value>Pilia ang mikropono nga i-setup. Mohunong una ang take o Paminawa ang akong tingog nga nagdagan sa gipakita.</value>
+  </data>
+  <data name="MicSetupStepLevel" xml:space="preserve">
+    <value>Level</value>
+  </data>
+  <data name="MicSetupStepListen" xml:space="preserve">
+    <value>Paminaw</value>
+  </data>
+  <data name="MicSetupIdle" xml:space="preserve">
+    <value>Live nga mikropono. Walay narekord nga take</value>
+  </data>
+  <data name="MicSetupReady" xml:space="preserve">
+    <value>Live nga mikropono. {0:0.0} ka segundo andam i-loop</value>
+  </data>
+  <data name="MicSetupLooping" xml:space="preserve">
+    <value>Gi-loop ang {0:0.0} ka segundo</value>
+  </data>
+  <data name="MicSetupLevelHint" xml:space="preserve">
+    <value>Sulti sama sa imong pagsulti on air, sa naandan nimong gilay-on gikan sa mikropono. Itakda ang gain aron ang peak sa imong tingog anaa sulod sa band ug magpabiling patay ang pasidaan sa clipping.</value>
+  </data>
+  <data name="MicSetupBeforeEffects" xml:space="preserve">
+    <value>Mikropono sa dili pa ang mga effect</value>
+  </data>
+  <data name="MicSetupPeak" xml:space="preserve">
+    <value>Peak {0:0} dBFS</value>
+  </data>
+  <data name="MicSetupPeakSilent" xml:space="preserve">
+    <value>Walay signal</value>
+  </data>
+  <data name="MicSetupTargetTip" xml:space="preserve">
+    <value>Kinahanglan ang peak sa pagsulti anaa sa band, tali sa -18 ug -6 dBFS.</value>
+  </data>
+  <data name="MicSetupAverage" xml:space="preserve">
+    <value>Average nga level</value>
+  </data>
+  <data name="MicSetupClip" xml:space="preserve">
+    <value>Hawani ang pasidaan</value>
+  </data>
+  <data name="MicSetupClipTip" xml:space="preserve">
+    <value>Hawani ang pasidaan hangtod sa sunod nga clipping.</value>
+  </data>
+  <data name="MicSetupClipLit" xml:space="preserve">
+    <value>Adunay clipping</value>
+  </data>
+  <data name="MicSetupClipDark" xml:space="preserve">
+    <value>Walay clipping</value>
+  </data>
+  <data name="MicSetupGain" xml:space="preserve">
+    <value>Gain sa input (dB)</value>
+  </data>
+  <data name="MicSetupNoGain" xml:space="preserve">
+    <value>Walay gain control ang OpenXLR alang niining mikropono. Itakda ang gain sa mikropono o sa kaugalingong interface niini.</value>
+  </data>
+  <data name="MicSetupSuggestGain" xml:space="preserve">
+    <value>Isugyot ang gain</value>
+  </data>
+  <data name="MicSetupSuggestHint" xml:space="preserve">
+    <value>Pislita ang Isugyot ang gain ug sulti sulod sa lima ka segundo sama sa imong pagsulti on air. Sukdon sa OpenXLR ang imong tingog ug isugyot ang gain nga mobutang niini sa band nga walay clipping. Walay mausab sa interface hangtod imo kining dawaton.</value>
+  </data>
+  <data name="MicSetupSuggestListening" xml:space="preserve">
+    <value>Naminaw. Padayon sa pagsulti, {0:0} s pa ang nahibilin.</value>
+  </data>
+  <data name="MicSetupSuggestMeasured" xml:space="preserve">
+    <value>Miabot sa {0:0.0} dBFS ang imong tingog sa kusog nga mga bahin, ug {1:0.0} dBFS ang pinakataas nga peak niini.</value>
+  </data>
+  <data name="MicSetupSuggestTooFew" xml:space="preserve">
+    <value>Gamay ra kaayo ang mga reading nga gipadala sa meter aron makahukom. Ipabiling bukas kining window ug sukda pag-usab.</value>
+  </data>
+  <data name="MicSetupSuggestNoVoice" xml:space="preserve">
+    <value>Halos walay nadungog. Susiha nga konektado ang mikropono ug dili naka-mute, ug naka-on ang phantom power kon kinahanglan niini, dayon sukda pag-usab.</value>
+  </data>
+  <data name="MicSetupSuggestKeep" xml:space="preserve">
+    <value>Ang gain nga {0} dB nagbutang na sa imong tingog sa band. Ipabilin kini.</value>
+  </data>
+  <data name="MicSetupSuggestKeepElsewhere" xml:space="preserve">
+    <value>Anaa na sa band ang imong tingog.</value>
+  </data>
+  <data name="MicSetupSuggestChange" xml:space="preserve">
+    <value>Gisugyot nga gain: {1} dB, karon {0} dB.</value>
+  </data>
+  <data name="MicSetupSuggestAtMaximum" xml:space="preserve">
+    <value>Bisan sa pinakataas nga gain sa interface, {0} dB, mga {1:0} dB ubos pa sa target ang imong tingog. Duol pa sa mikropono, o gamit og mikropono nga mas kusog og output.</value>
+  </data>
+  <data name="MicSetupSuggestAtMinimum" xml:space="preserve">
+    <value>Bisan sa 0 dB mga {0:0} dB lapas sa target ang imong tingog. Layo gamay sa mikropono o sulti nga mas hinay.</value>
+  </data>
+  <data name="MicSetupSuggestClipped" xml:space="preserve">
+    <value>Nag-clip ang imong tingog, busa mas kusog kini kaysa sa nasukod. Pahinayi ang gain, dayon sukda pag-usab.</value>
+  </data>
+  <data name="MicSetupSuggestElsewhere" xml:space="preserve">
+    <value>Usba ang gain og mga {0:+0;-0} dB, dayon sukda pag-usab.</value>
+  </data>
+  <data name="MicSetupSuggestLocked" xml:space="preserve">
+    <value>Naka-on ang gain lock. I-off kini aron madawat.</value>
+  </data>
+  <data name="MicSetupSuggestUnreachable" xml:space="preserve">
+    <value>Dili mausab sa OpenXLR ang gain niining interface karon.</value>
+  </data>
+  <data name="MicSetupSuggestStale" xml:space="preserve">
+    <value>Nausab ang gain o mikropono. Sukda pag-usab.</value>
+  </data>
+  <data name="MicSetupSuggestSet" xml:space="preserve">
+    <value>Gitakda ang gain sa {0} dB. Sukda pag-usab aron masusi.</value>
+  </data>
+  <data name="MicSetupAcceptGain" xml:space="preserve">
+    <value>Dawata</value>
+  </data>
+  <data name="MicSetupDiscardGain" xml:space="preserve">
+    <value>Isalikway</value>
+  </data>
+  <data name="MicSetupListenHint" xml:space="preserve">
+    <value>Pagrekord hangtod napulo ka segundo, dayon i-loop ang take ug usba ang mga effect samtang madungog nimo ang samang mga pulong. Magpabilin sa memory ang take ug dili gayod i-save.</value>
+  </data>
+  <data name="MicSetupLoopTake" xml:space="preserve">
+    <value>I-loop ang take</value>
+  </data>
+  <data name="MicSetupLiveMic" xml:space="preserve">
+    <value>Live mic</value>
+  </data>
+  <data name="MicSetupWaveform" xml:space="preserve">
+    <value>Waveform sa take</value>
+  </data>
+  <data name="MicSetupNoTake" xml:space="preserve">
+    <value>Wala pay take. Pagrekord og usa aron makita ang waveform niini.</value>
+  </data>
+  <data name="MicSetupCompare" xml:space="preserve">
+    <value>Paminawa</value>
+  </data>
+  <data name="MicSetupProcessed" xml:space="preserve">
+    <value>Naproseso</value>
+  </data>
+  <data name="MicSetupRaw" xml:space="preserve">
+    <value>Raw</value>
+  </data>
+  <data name="MicSetupCompareHint" xml:space="preserve">
+    <value>Patokaron sa Raw ang mikropono nga walay EQ, software processing ug mga plugin niini. Magpadayon sa pagdagan ang mga plugin, busa madungog dayon ang pagbalhin. Madungog ang pagbalhin sa tanang gipadad-an niining channel, apil ang virtual nga mga mikropono.</value>
+  </data>
+  <data name="MicSetupHearMyself" xml:space="preserve">
+    <value>Paminawa ang akong tingog sa monitor mix samtang bukas kining window</value>
+  </data>
+  <data name="MicSetupHearMyselfLatency" xml:space="preserve">
+    <value>Pinaagi niining computer, mga {0:0} ms nga ulahi nimo madungog ang imong tingog: ang mga buffer sa audio server ug ang latency nga gi-report sa mga plugin.</value>
+  </data>
+  <data name="MicSetupHearMyselfLatencyUnknown" xml:space="preserve">
+    <value>Pinaagi niining computer, gamay nga ulahi nimo madungog ang imong tingog: ang mga buffer sa audio server ug ang latency nga gi-report sa mga plugin.</value>
+  </data>
+  <data name="MicSetupProDirect" xml:space="preserve">
+    <value>Naka-off sa panahon sa session ang zero-latency nga agianan sa Wave XLR Pro padulong sa headphone, kay dili kini makadala og mga effect.</value>
+  </data>
+  <data name="MicSetupNotHeard" xml:space="preserve">
+    <value>Wala karon moabot kining mikropono sa imong mga monitor output. I-on ang Paminawa ang akong tingog, o i-unmute kini sa monitor mix.</value>
+  </data>
+  <data name="MicSetupClosingDiscards" xml:space="preserve">
+    <value>Ang pagsira niining window motapos sa session ug isalikway ang take. Mohunong usab ang Paminawa ang akong tingog ug Raw; magpabilin ang imong mga setting sa effect.</value>
+  </data>
+  <data name="MicSetupStepPosition" xml:space="preserve">
+    <value>Posisyon</value>
+  </data>
+  <data name="MicSetupStepShape" xml:space="preserve">
+    <value>Hulma</value>
+  </data>
+  <data name="MicSetupYourInterface" xml:space="preserve">
+    <value>imong interface</value>
+  </data>
+  <data name="MicSetupPositionCapsule" xml:space="preserve">
+    <value>Kining mikropono mao ang built-in nga capsule sa {0}.</value>
+  </data>
+  <data name="MicSetupPositionXlr" xml:space="preserve">
+    <value>Anaa kining mikropono sa input {1} sa {0}.</value>
+  </data>
+  <data name="MicSetupPositionNone" xml:space="preserve">
+    <value>Dili kontrolon sa OpenXLR ang device diin nakakabit kining mikropono, busa itakda ang gain ug power niini sa maong device.</value>
+  </data>
+  <data name="MicSetupPlacement" xml:space="preserve">
+    <value>Asa kini ibutang</value>
+  </data>
+  <data name="MicSetupTipCapsuleFront" xml:space="preserve">
+    <value>Sulti sa atubangan sa mikropono, dili sa ibabaw niini.</value>
+  </data>
+  <data name="MicSetupTipCapsuleRoom" xml:space="preserve">
+    <value>Condenser ang capsule, nga mas makadungog sa kuwarto kaysa dynamic nga mikropono. Ipaduol kini sa imong baba ug ipalayo sa mga keyboard ug bentilador.</value>
+  </data>
+  <data name="MicSetupTipXlrAddress" xml:space="preserve">
+    <value>Ang ubang mikropono mokuha og tingog gikan sa tumoy, ang uban gikan sa kilid. Ang manwal sa mikropono ang moingon kon asa; sulti ngadto sa maong bahin, dili patabok niini.</value>
+  </data>
+  <data name="MicSetupTipXlrDistance" xml:space="preserve">
+    <value>Kasagaran molihok og maayo ang dynamic nga mikropono kon duol sa baba. Mahimong ibutang og gamay nga layo ang condenser, nga mas daghan ang kuwarto sa tingog.</value>
+  </data>
+  <data name="MicSetupTipOtherDevice" xml:space="preserve">
+    <value>Sulti ngadto sa bahin sa mikropono nga gihisgotan sa manwal niini, dili patabok niini.</value>
+  </data>
+  <data name="MicSetupTipDistance" xml:space="preserve">
+    <value>Ipabilin ang samang gilay-on samtang nagsulti. Kon mas duol, mas daghan ang ubos nga tingog ug mas gamay ang kuwarto; kon mas layo, mas daghan ang kuwarto ug mas gamay ang ubos nga tingog.</value>
+  </data>
+  <data name="MicSetupTipAngle" xml:space="preserve">
+    <value>Itumong kini sa imong baba gikan sa gamay nga kilid, aron ang hangin sa mga tingog nga p ug b molabay niini imbes moigo.</value>
+  </data>
+  <data name="MicSetupTipNoise" xml:space="preserve">
+    <value>Sa cardioid nga mikropono, itumong ang likod niini ngadto sa mga bentilador, keyboard ug ubang kasaba.</value>
+  </data>
+  <data name="MicSetupPhantomPower" xml:space="preserve">
+    <value>Phantom power</value>
+  </data>
+  <data name="MicSetupPhantomHint" xml:space="preserve">
+    <value>Nagkinahanglan og phantom power (48 V) ang mga condenser nga mikropono; dili ang mga dynamic, ug kadaghanan kanila dili maapektuhan niini. Basaha ang manwal sa ribbon nga mikropono sa dili pa kini i-on. Pahinayi una ang imong headphone, kay mahimong mobagting kon i-switch kini.</value>
+  </data>
+  <data name="MicSetupPhantomName" xml:space="preserve">
+    <value>Phantom power alang niining mikropono</value>
+  </data>
+  <data name="MicSetupPhantomElsewhere" xml:space="preserve">
+    <value>Dili i-switch sa OpenXLR ang phantom power alang niining mikropono. Kon kinahanglan niini, i-on kini sa interface diin kini nakakabit.</value>
+  </data>
+  <data name="MicSetupShapeHint" xml:space="preserve">
+    <value>I-loop ang take sa lakang nga Paminaw, dayon hulmaha kini dinhi. Madungog dayon ang matag kausaban sa ubos, sa take o sa live nga mikropono.</value>
+  </data>
+  <data name="MicSetupPresets" xml:space="preserve">
+    <value>Sinugdanang mga preset</value>
+  </data>
+  <data name="MicSetupPresetClear" xml:space="preserve">
+    <value>Klaro</value>
+  </data>
+  <data name="MicSetupPresetClearTip" xml:space="preserve">
+    <value>Low cut sa 80 Hz, gamay nga pagkunhod sa kulob duol sa 300 Hz ug gamay nga pagpakusog sa presence ug air.</value>
+  </data>
+  <data name="MicSetupPresetWarm" xml:space="preserve">
+    <value>Init</value>
+  </data>
+  <data name="MicSetupPresetWarmTip" xml:space="preserve">
+    <value>Low cut sa 60 Hz, dugang kabug-at ubos sa 200 Hz ug mas hinay nga taas.</value>
+  </data>
+  <data name="MicSetupPresetBroadcast" xml:space="preserve">
+    <value>Broadcast</value>
+  </data>
+  <data name="MicSetupPresetBroadcastTip" xml:space="preserve">
+    <value>Low cut sa 100 Hz, mas gamay nga lapok duol sa 400 Hz ug pagpakusog duol sa 4 kHz aron moduol ang tingog.</value>
+  </data>
+  <data name="MicSetupPresetHint" xml:space="preserve">
+    <value>Itakda sa preset ang upat ka band sa EQ ug i-on ang EQ. Sinugdanan ra kini: usba kini sa kurba sa ubos.</value>
+  </data>
+  <data name="MicSetupPresetApplied" xml:space="preserve">
+    <value>Anaa na sa EQ ang {0}. Ibalik sa I-undo ang preset ang EQ nga imong naa sa wala pa kini.</value>
+  </data>
+  <data name="MicSetupPresetUndone" xml:space="preserve">
+    <value>Nabalik na ang EQ sama sa wala pa ang preset.</value>
+  </data>
+  <data name="MicSetupUndoPreset" xml:space="preserve">
+    <value>I-undo ang preset</value>
+  </data>
+  <data name="MicSetupUndoPresetTip" xml:space="preserve">
+    <value>Ibalik ang EQ sama sa wala pa ang kataposang preset. Mawala usab ang mga kausaban niini sukad niadto.</value>
+  </data>
+  <data name="MicSetupEq" xml:space="preserve">
+    <value>EQ</value>
+  </data>
+  <data name="MicSetupEqEditor" xml:space="preserve">
+    <value>Tanang band</value>
+  </data>
+  <data name="MicSetupEqEditorTip" xml:space="preserve">
+    <value>Ablihi ang EQ editor, nga adunay laray sa mga field matag band</value>
+  </data>
+  <data name="MicSetupNoEq" xml:space="preserve">
+    <value>Walay EQ nga gi-report sa daemon alang niining mikropono.</value>
+  </data>
+  <data name="MicSetupFilters" xml:space="preserve">
+    <value>Low cut ug ClipGuard</value>
+  </data>
+  <data name="MicSetupUnitLowCut" xml:space="preserve">
+    <value>Low cut sa interface</value>
+  </data>
+  <data name="MicSetupUnitClipGuard" xml:space="preserve">
+    <value>ClipGuard sa interface</value>
+  </data>
+  <data name="MicSetupUnitFiltersHint" xml:space="preserve">
+    <value>Molihok ang kaugalingong low cut ug ClipGuard sa interface sa dili pa ang take, busa dili mausab ang gi-loop nga take tungod kanila. Gamita ang Live mic aron madungog sila.</value>
+  </data>
+  <data name="MicSetupSoftwareLowCut" xml:space="preserve">
+    <value>Software low cut</value>
+  </data>
+  <data name="MicSetupSoftwareClipGuard" xml:space="preserve">
+    <value>Software ClipGuard</value>
+  </data>
+  <data name="MicSetupSoftwareFiltersHint" xml:space="preserve">
+    <value>Nagdagan niining computer ang software low cut ug ClipGuard human sa EQ, busa moagi kanila ang loop.</value>
+  </data>
+  <data name="MicSetupNoFilters" xml:space="preserve">
+    <value>Walay kaugalingong low cut o ClipGuard kining mikropono. Ang low cut band sa EQ ang mohimo niana.</value>
+  </data>
+  <data name="MicSetupEffects" xml:space="preserve">
+    <value>Mga plugin</value>
+  </data>
+  <data name="MicSetupAddEffect" xml:space="preserve">
+    <value>Idugang ang effect</value>
+  </data>
+  <data name="MicSetupAddEffectTip" xml:space="preserve">
+    <value>Idugang ang plugin sa tumoy sa chain niining mikropono</value>
+  </data>
+  <data name="MicSetupBypassName" xml:space="preserve">
+    <value>I-bypass ang {0}</value>
+  </data>
+  <data name="MicSetupEditor" xml:space="preserve">
+    <value>Editor</value>
+  </data>
+  <data name="MicSetupEditorName" xml:space="preserve">
+    <value>Ablihi ang editor sa {0}</value>
+  </data>
+  <data name="MicSetupRemoveName" xml:space="preserve">
+    <value>Tangtanga ang {0}</value>
+  </data>
+  <data name="MicSetupEffectsHint" xml:space="preserve">
+    <value>I-bypass ang plugin aron madungog ang chain nga wala kini. Sa chain window ibalhin, ilisan og ngalan ug tangtangon ang mga plugin.</value>
+  </data>
+  <data name="NoiseRemoval" xml:space="preserve">
+    <value>Pagtangtang sa kasaba</value>
+  </data>
+  <data name="NoiseRemovalSwitch" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="NoiseRemovalSwitchTip" xml:space="preserve">
+    <value>I-on o i-off ang pagtangtang sa kasaba. Kon off, tipigan ang engine ug kusog alang sa sunod.</value>
+  </data>
+  <data name="NoiseRemovalSwitchName" xml:space="preserve">
+    <value>Pagtangtang sa kasaba sa {0}</value>
+  </data>
+  <data name="NoiseRemovalHint" xml:space="preserve">
+    <value>Mag-una kini, sa wala pa ang EQ ug mga plugin, busa limpyo nga tingog ang madungog sa tanan nga sunod. Ang pag-on, pag-off o pag-ilis sa engine mopahinay sa mikropono mga 10 ms.</value>
+  </data>
+  <data name="NoiseRemovalEngine" xml:space="preserve">
+    <value>Engine</value>
+  </data>
+  <data name="NoiseRemovalRnNoise" xml:space="preserve">
+    <value>RNNoise</value>
+  </data>
+  <data name="NoiseRemovalRnNoiseTip" xml:space="preserve">
+    <value>Gaan sa processor ug labing maayo sa padayon nga kasaba sama sa sitsit, ugong ug bentilador. Modugang og 30 ms nga delay.</value>
+  </data>
+  <data name="NoiseRemovalDeepFilterNet" xml:space="preserve">
+    <value>DeepFilterNet</value>
+  </data>
+  <data name="NoiseRemovalDeepFilterNetTip" xml:space="preserve">
+    <value>Mas limpyo sa keyboard, nag-usab-usab nga kasaba ug gamay nga lanog sa kwarto. Mogamit og mas daghang processor ug modugang og mga 50 hangtod 85 ms nga delay, mas taas kon mas dako ang buffer sa PipeWire.</value>
+  </data>
+  <data name="NoiseRemovalStrength" xml:space="preserve">
+    <value>Kusog</value>
+  </data>
+  <data name="NoiseRemovalStrengthName" xml:space="preserve">
+    <value>Kusog sa pagtangtang sa kasaba</value>
+  </data>
+  <data name="NoiseRemovalStrengthTip" xml:space="preserve">
+    <value>Ang labing dako nga ipaubos sa kasaba. Ipaubos kini kon nipis o matubigon ang tingog nimo.</value>
+  </data>
+  <data name="NoiseRemovalStrengthValue" xml:space="preserve">
+    <value>{0} dB</value>
+  </data>
+  <data name="NoiseRemovalUnlimited" xml:space="preserve">
+    <value>Walay limitasyon</value>
+  </data>
+  <data name="NoiseRemovalStarting" xml:space="preserve">
+    <value>Nagsugod.</value>
+  </data>
+  <data name="NoiseRemovalLoading" xml:space="preserve">
+    <value>Gi-load sa DeepFilterNet ang model niini. Ang nagpatugtog kaniadto magpadayon hangtod andam na kini.</value>
+  </data>
+  <data name="NoiseRemovalRunning" xml:space="preserve">
+    <value>Nagdagan ang {0} ug modugang og {1} ms nga delay.</value>
+  </data>
+  <data name="NoiseRemovalNoDeepFilterNet" xml:space="preserve">
+    <value>Gihimo kini nga installation nga walay DeepFilterNet, busa RNNoise ra ang mapili.</value>
+  </data>
+  <data name="MicSetupNoNoise" xml:space="preserve">
+    <value>Walay gitaho nga pagtangtang sa kasaba ang daemon alang niining mikropono.</value>
+  </data>
+  <data name="NoiseButton" xml:space="preserve">
+    <value>Denoise</value>
+  </data>
+  <data name="NoiseButtonTip" xml:space="preserve">
+    <value>Pagtangtang sa kasaba alang niining mikropono: i-on, pilia ang engine ug itakda ang kusog.</value>
+  </data>
+  <data name="NoiseButtonNameOn" xml:space="preserve">
+    <value>Pagtangtang sa kasaba sa {0}, on</value>
+  </data>
+  <data name="NoiseButtonNameOff" xml:space="preserve">
+    <value>Pagtangtang sa kasaba sa {0}, off</value>
+  </data>
+  <data name="NoiseButtonNameUnavailable" xml:space="preserve">
+    <value>Pagtangtang sa kasaba sa {0}, dili magamit</value>
+  </data>
+  <data name="Soundboard" xml:space="preserve">
+    <value>Soundboard</value>
+  </data>
+  <data name="SoundboardButtonTip" xml:space="preserve">
+    <value>Mubong mga clip nga gipatukar sa SFX: mga pad, ang ilang press mode, Hunonga tanan ug pagdugang og clip.</value>
+  </data>
+  <data name="SoundboardSwitch" xml:space="preserve">
+    <value>Naka-on ang soundboard</value>
+  </data>
+  <data name="SoundboardSwitchTip" xml:space="preserve">
+    <value>Kon naka-off, mohunong ang player ug magpabilin ang mga clip sa library.</value>
+  </data>
+  <data name="SoundboardMasterHint" xml:space="preserve">
+    <value>Ang volume sa {0} mao ang master sa soundboard. Moagi ang mga clip sa {0}, busa ang mute ug mga send niini ngadto sa matag mix ang modesisyon asa sila madungog.</value>
+  </data>
+  <data name="SoundboardStopAll" xml:space="preserve">
+    <value>Hunonga tanan</value>
+  </data>
+  <data name="SoundboardStopAllTip" xml:space="preserve">
+    <value>Hinayhinay nga hilona ang matag clip nga nagtukar.</value>
+  </data>
+  <data name="SoundboardAddFiles" xml:space="preserve">
+    <value>Pagdugang og clip</value>
+  </data>
+  <data name="SoundboardAddFilesTip" xml:space="preserve">
+    <value>Kopyaha ang mga sound file ngadto sa soundboard: WAV, FLAC, Ogg, Opus o MP3, hangtod 30 segundos ug 64 MiB matag usa.</value>
+  </data>
+  <data name="SoundboardAddFolder" xml:space="preserve">
+    <value>Pagdugang og folder</value>
+  </data>
+  <data name="SoundboardAddFolderTip" xml:space="preserve">
+    <value>Idugang usa-usa ang matag sound file sa usa ka folder ngadto sa panid nga ginganlan sunod sa folder; dili apil ang mga subfolder niini.</value>
+  </data>
+  <data name="SoundboardEmpty" xml:space="preserve">
+    <value>Wala pay clip. Pagdugang og WAV, FLAC, Ogg, Opus o MP3 file nga hangtod 30 segundos.</value>
+  </data>
+  <data name="SoundboardNotReported" xml:space="preserve">
+    <value>Walay soundboard ang daemon nga nagdagan karon. I-restart kini human ma-update ang OpenXLR.</value>
+  </data>
+  <data name="SoundboardImporting" xml:space="preserve">
+    <value>Gidugang ang clip {0} sa {1}.</value>
+  </data>
+  <data name="SoundboardImported" xml:space="preserve">
+    <value>{0} sa {1} ka clip ang nadugang.</value>
+  </data>
+  <data name="SoundboardFolderEmpty" xml:space="preserve">
+    <value>Walay sound file sa {0} nga matukar sa soundboard.</value>
+  </data>
+  <data name="SoundboardPickFiles" xml:space="preserve">
+    <value>Pagdugang og mga clip sa soundboard</value>
+  </data>
+  <data name="SoundboardPickFolder" xml:space="preserve">
+    <value>Pagdugang og folder sa mga clip</value>
+  </data>
+  <data name="SoundboardFileType" xml:space="preserve">
+    <value>Mga sound file</value>
+  </data>
+  <data name="SoundClipModeOverlap" xml:space="preserve">
+    <value>Patong</value>
+  </data>
+  <data name="SoundClipModeRestart" xml:space="preserve">
+    <value>Usba</value>
+  </data>
+  <data name="SoundClipModeToggle" xml:space="preserve">
+    <value>Puli-puli</value>
+  </data>
+  <data name="SoundClipModeHold" xml:space="preserve">
+    <value>Kupot</value>
+  </data>
+  <data name="SoundClipModeOverlapHint" xml:space="preserve">
+    <value>Ang matag pindot motukar pag-usab sa clip bisan adunay nagtukar pa.</value>
+  </data>
+  <data name="SoundClipModeRestartHint" xml:space="preserve">
+    <value>Ang matag pindot mosugod pag-usab sa clip gikan sa sinugdanan.</value>
+  </data>
+  <data name="SoundClipModeToggleHint" xml:space="preserve">
+    <value>Ang usa ka pindot motukar sa clip, ug ang sunod mohunong niini.</value>
+  </data>
+  <data name="SoundClipModeHoldHint" xml:space="preserve">
+    <value>Motukar ang clip samtang gipindot ang pad ug mohunong kon buhian.</value>
+  </data>
+  <data name="SoundClipLoading" xml:space="preserve">
+    <value>Nag-load</value>
+  </data>
+  <data name="SoundClipDetail" xml:space="preserve">
+    <value>{0:0.0} s, {1}</value>
+  </data>
+  <data name="SoundClipDetailLoop" xml:space="preserve">
+    <value>{0:0.0} s, {1}, balik-balik</value>
+  </data>
+  <data name="SoundClipAuditioning" xml:space="preserve">
+    <value>Gipaminaw sa monitor mix</value>
+  </data>
+  <data name="SoundPadName" xml:space="preserve">
+    <value>Clip {0}, {1}</value>
+  </data>
+  <data name="SoundPadNamePlaying" xml:space="preserve">
+    <value>Clip {0}, {1}, nagtukar</value>
+  </data>
+  <data name="SoundPadNameAuditioning" xml:space="preserve">
+    <value>Clip {0}, {1}, gipaminaw</value>
+  </data>
+  <data name="SoundClipGainTip" xml:space="preserve">
+    <value>Gain {0}%</value>
+  </data>
+  <data name="SoundClipMenuName" xml:space="preserve">
+    <value>Mga opsyon sa {0}</value>
+  </data>
+  <data name="SoundClipMenuTip" xml:space="preserve">
+    <value>I-edit, hunonga, ibalhin o papasa kini nga clip</value>
+  </data>
+  <data name="SoundClipEdit" xml:space="preserve">
+    <value>I-edit</value>
+  </data>
+  <data name="SoundClipStop" xml:space="preserve">
+    <value>Hunonga</value>
+  </data>
+  <data name="SoundClipAudition" xml:space="preserve">
+    <value>Paminawa sa monitor mix</value>
+  </data>
+  <data name="SoundClipStopAudition" xml:space="preserve">
+    <value>Hunonga ang pagpaminaw</value>
+  </data>
+  <data name="SoundClipMoveEarlier" xml:space="preserve">
+    <value>Ibalhin sa una</value>
+  </data>
+  <data name="SoundClipMoveLater" xml:space="preserve">
+    <value>Ibalhin sa ulahi</value>
+  </data>
+  <data name="SoundClipDeleted" xml:space="preserve">
+    <value>Gipapas ang {0} sa soundboard.</value>
+  </data>
+  <data name="SoundClipDeleteTitle" xml:space="preserve">
+    <value>Papasa ang clip</value>
+  </data>
+  <data name="SoundClipDeleteMessage" xml:space="preserve">
+    <value>Papason ang {0} sa soundboard? Papason sa OpenXLR ang kaugalingon niining kopya; magpabilin sa iyang dapit ang file nga imong gigikanan.</value>
+  </data>
+  <data name="SoundClipEditTitle" xml:space="preserve">
+    <value>I-edit ang {0}</value>
+  </data>
+  <data name="SoundClipName" xml:space="preserve">
+    <value>Ngalan</value>
+  </data>
+  <data name="SoundClipNameHint" xml:space="preserve">
+    <value>Ang ngalan sa clip 1 hangtod 60 ka character.</value>
+  </data>
+  <data name="SoundClipGain" xml:space="preserve">
+    <value>Gain</value>
+  </data>
+  <data name="SoundClipGainHint" xml:space="preserve">
+    <value>Ang kaugalingong level sa clip, sa wala pa ang SFX fader. Diha-diha moabot ang kausaban sa clip nga nagtukar.</value>
+  </data>
+  <data name="SoundClipMode" xml:space="preserve">
+    <value>Pindot</value>
+  </data>
+  <data name="SoundClipLoop" xml:space="preserve">
+    <value>Sugdi pag-usab sa katapusan hangtod hunongon</value>
+  </data>
+  <data name="SoundClipColourPlaceholder" xml:space="preserve">
+    <value>#RRGGBB, o walay sulod alang sa wala</value>
+  </data>
+  <data name="SoundboardMixerOff" xml:space="preserve">
+    <value>Wala nagdagan ang software mixer, busa dili makatukar ang soundboard. Mobalik ang mga pad niini uban sa mixer.</value>
+  </data>
+  <data name="SoundboardCancelImport" xml:space="preserve">
+    <value>Kanselaha</value>
+  </data>
+  <data name="SoundboardCancelImportTip" xml:space="preserve">
+    <value>Hunonga ang pagdugang og clip human sa file nga gidugang karon.</value>
+  </data>
+  <data name="SoundboardImportStopped" xml:space="preserve">
+    <value>Wala nadugang ang {0} ka file: gihunong ang pag-import.</value>
+  </data>
+  <data name="SoundboardImportFull" xml:space="preserve">
+    <value>Wala giapil ang {0} ka file: hangtod {1} ka clip ra ang masulod sa soundboard.</value>
+  </data>
+  <data name="SoundboardFileUnreadable" xml:space="preserve">
+    <value>Dili mabasa ang {0}: walay gihatag nga path ang desktop alang niini niining computer.</value>
+  </data>
+  <data name="KeyPlayClip" xml:space="preserve">
+    <value>Patokara ang clip {0}</value>
+  </data>
+  <data name="KeyStopClips" xml:space="preserve">
+    <value>Hunonga ang tanang clip</value>
+  </data>
+  <data name="AddStopClipsKey" xml:space="preserve">
+    <value>Idugang ang key nga mohunong sa tanang clip</value>
+  </data>
+  <data name="SoundboardKeysNote" xml:space="preserve">
+    <value>Ang matag soundboard clip nga imong i-tsek makabaton og kaugalingong key, nga ginganlan sunod sa clip. Ang clip nga Kupot motokar samtang gipugngan ang key niini kon ang desktop mosulti nga gibuhian na ang key, sama sa Plasma, GNOME ug Hyprland; sa uban, motokar kini isip Patong. Sa Plasma, ang pagbuhi sa bisan unsang key o ang pagpindot sa laing shortcut motapos niini, ug ang window nga mokuha sa keyboard, sama sa virtual machine o remote desktop, makapugong nga moabot ang pagbuhi.</value>
+  </data>
+  <data name="ClipKeyUnavailable" xml:space="preserve">
+    <value>Patokara ang clip {0} (wala kini i-report sa daemon karon)</value>
+  </data>
+  <data name="DesktopKeyClipNoRelease" xml:space="preserve">
+    <value>Gitokar ang {0} isip Patong: dili mosulti kining desktop kon gibuhian na ang key, busa dili matapos sa key niini ang clip nga Kupot.</value>
+  </data>
+  <data name="DesktopKeysBindUnanswered" xml:space="preserve">
+    <value>wala motubag ang desktop sa bag-ong listahan sa mga key. Molihok gihapon ang mga key nga gi-bind kaniadto.</value>
+  </data>
+  <data name="SoundboardMainPage" xml:space="preserve">
+    <value>Panguna</value>
+  </data>
+  <data name="SoundboardPages" xml:space="preserve">
+    <value>Mga panid</value>
+  </data>
+  <data name="SoundboardPageMenu" xml:space="preserve">
+    <value>Menu sa panid</value>
+  </data>
+  <data name="SoundboardPageMenuTip" xml:space="preserve">
+    <value>Usba ang ngalan sa gipakita nga panid, o ibalhin ang mga clip niini sa panguna nga panid.</value>
+  </data>
+  <data name="SoundboardRenamePage" xml:space="preserve">
+    <value>Usba ang ngalan sa panid</value>
+  </data>
+  <data name="SoundboardRenamePageTitle" xml:space="preserve">
+    <value>Usba ang ngalan sa {0}</value>
+  </data>
+  <data name="SoundboardRenamePageHint" xml:space="preserve">
+    <value>Hangtod 40 ka karakter. Ang ngalan sa laing panid magtapo sa mga clip sa maong panid.</value>
+  </data>
+  <data name="SoundboardRemovePage" xml:space="preserve">
+    <value>Ibalhin ang mga clip niini sa {0}</value>
+  </data>
+  <data name="SoundboardExportLibrary" xml:space="preserve">
+    <value>I-export ang library</value>
+  </data>
+  <data name="SoundboardExportLibraryTip" xml:space="preserve">
+    <value>I-save ang matag clip ug ang mga setting niini sa usa ka zip file, aron tipigan o i-import sa laing kompyuter nga parehas ang mga id.</value>
+  </data>
+  <data name="SoundboardImportLibrary" xml:space="preserve">
+    <value>I-import ang library</value>
+  </data>
+  <data name="SoundboardImportLibraryTip" xml:space="preserve">
+    <value>Idugang ang mga clip gikan sa usa ka zip file sa library, o ilisan niini ang mga clip dinhi. Ang matag file gisusi sama sa pagdugang og mga clip.</value>
+  </data>
+  <data name="SoundboardRestoreStarter" xml:space="preserve">
+    <value>Ibalik ang mga sinugdanang tingog</value>
+  </data>
+  <data name="SoundboardRestoreStarterTip" xml:space="preserve">
+    <value>Idugang pag-usab ang mga sinugdanang tingog nga wala na sa soundboard, sa ilang Starter nga panid. Ang mga clip dinhi magpabilin, ug ang sinugdanang tingog nga imong giilisan og ngalan o gibalhin giihap nga anaa.</value>
+  </data>
+  <data name="SoundboardPickExport" xml:space="preserve">
+    <value>I-export ang library sa soundboard</value>
+  </data>
+  <data name="SoundboardPickImport" xml:space="preserve">
+    <value>Pag-import og library sa soundboard</value>
+  </data>
+  <data name="SoundboardArchiveType" xml:space="preserve">
+    <value>Library sa soundboard</value>
+  </data>
+  <data name="SoundboardExporting" xml:space="preserve">
+    <value>Gi-export ang library.</value>
+  </data>
+  <data name="SoundboardImportingLibrary" xml:space="preserve">
+    <value>Gi-import ang library. Ang matag clip gisusi samtang mosulod.</value>
+  </data>
+  <data name="SoundboardRestoringStarter" xml:space="preserve">
+    <value>Gidugang pag-usab ang mga nawala nga sinugdanang tingog. Ang matag clip gisusi samtang mosulod.</value>
+  </data>
+  <data name="SoundboardTransferNoAnswer" xml:space="preserve">
+    <value>Walay tubag gikan sa daemon. Susiha ang soundboard sa dili pa mosulay pag-usab.</value>
+  </data>
+  <data name="SoundboardImportAdd" xml:space="preserve">
+    <value>Idugang</value>
+  </data>
+  <data name="SoundboardImportReplace" xml:space="preserve">
+    <value>Ilisan</value>
+  </data>
+  <data name="SoundboardImportModeMessage" xml:space="preserve">
+    <value>Idugang ang mga clip gikan sa {0} sa {1} ka clip dinhi, o ilisan kini? Ang Ilisan mopapas sa mga clip dinhi ug magpabilin sa mga id gikan sa file, busa ang mga key nga nakagapos niadtong mga id motukar sa mga na-import nga clip. Walay ilisan gawas kung ma-import dinhi ang matag clip sa file.</value>
+  </data>
+  <data name="SoundboardDropHint" xml:space="preserve">
+    <value>I-drop ang mga sound file aron idugang sa {0}. Ang mga sound file sa usa ka folder moadto sa panid nga ginganlan sunod sa folder.</value>
+  </data>
+  <data name="SoundClipPage" xml:space="preserve">
+    <value>Panid</value>
+  </data>
+  <data name="SoundClipPageHint" xml:space="preserve">
+    <value>Kung walay sulod, ibutang ang clip sa {0}. Ang ngalan nga wala pay panid maghimo og bag-ong panid. Ang clip nga gibalhin sa usa ka panid moadto sa kataposan niini.</value>
+  </data>
+  <data name="SoundClipPageInvalid" xml:space="preserve">
+    <value>Ang ngalan sa panid adunay labing daghan 40 ka karakter, walay control character, ug dili usa ka gitling lang.</value>
+  </data>
+  <data name="SoundboardExportNeedsZip" xml:space="preserve">
+    <value>Pagpili og ngalan sa file nga matapos sa .zip: gi-save ang library isip zip file.</value>
+  </data>
+  <data name="VoiceChanger" xml:space="preserve">
+    <value>Tig-usab sa tingog</value>
+  </data>
+  <data name="VoiceChangerButtonTip" xml:space="preserve">
+    <value>Hatagi og laing tingog ang mikropono: robot, radyo, monster, o kaugalingon nimong pitch ug formant.</value>
+  </data>
+  <data name="VoiceChangerMicrophone" xml:space="preserve">
+    <value>Mikropono</value>
+  </data>
+  <data name="VoiceChangerMicrophoneTip" xml:space="preserve">
+    <value>Ang mikropono nga apektado sa mga tingog. Ang matag mikropono adunay kaugalingong tingog.</value>
+  </data>
+  <data name="VoiceChangerMonitorNote" xml:space="preserve">
+    <value>Ang mga interface nga adunay direct monitor, sama sa Wave XLR Pro ug sa mga MK.2 unit, mopadala sa imong kaugalingong tingog ngadto sa ilang headphone jack. Madungog nimo ang giusab nga tingog pinaagi sa usa ka monitor mix.</value>
+  </data>
+  <data name="VoiceTileSelected" xml:space="preserve">
+    <value>{0}, naka-on</value>
+  </data>
+  <data name="VoiceShiftValue" xml:space="preserve">
+    <value>{0} semitone</value>
+  </data>
+  <data name="VoiceStarting" xml:space="preserve">
+    <value>Nagsugod ang tingog.</value>
+  </data>
+  <data name="VoiceRunning" xml:space="preserve">
+    <value>Modugang ang tingog og {0} ms nga delay.</value>
+  </data>
+  <data name="VoicePitch" xml:space="preserve">
+    <value>Pitch</value>
+  </data>
+  <data name="VoicePitchTip" xml:space="preserve">
+    <value>Unsa kalayo ang custom nga tingog mobalhin sa imong pitch, sa semitone.</value>
+  </data>
+  <data name="VoiceFormant" xml:space="preserve">
+    <value>Formant</value>
+  </data>
+  <data name="VoiceFormantTip" xml:space="preserve">
+    <value>Unsa kalayo ang custom nga tingog mobalhin sa mga formant, nga nagtakda kung unsa kadako ang tingog, sa semitone.</value>
+  </data>
+  <data name="VoiceOff" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="VoiceOffHint" xml:space="preserve">
+    <value>Imong kaugalingong tingog</value>
+  </data>
+  <data name="VoiceCustom" xml:space="preserve">
+    <value>Custom</value>
+  </data>
+  <data name="VoiceCustomHint" xml:space="preserve">
+    <value>Imong pitch ug formant</value>
+  </data>
+  <data name="VoiceDeep" xml:space="preserve">
+    <value>Lawom</value>
+  </data>
+  <data name="VoiceDeepHint" xml:space="preserve">
+    <value>Mas ubos ug mas ngitngit</value>
+  </data>
+  <data name="VoiceHigh" xml:space="preserve">
+    <value>Taas</value>
+  </data>
+  <data name="VoiceHighHint" xml:space="preserve">
+    <value>Mas taas ug mas gaan</value>
+  </data>
+  <data name="VoiceRobot" xml:space="preserve">
+    <value>Robot</value>
+  </data>
+  <data name="VoiceRobotHint" xml:space="preserve">
+    <value>Metaliko ug nagbagting</value>
+  </data>
+  <data name="VoiceRadio" xml:space="preserve">
+    <value>Radyo</value>
+  </data>
+  <data name="VoiceRadioHint" xml:space="preserve">
+    <value>Pig-ot ug gamay nga gaspang</value>
+  </data>
+  <data name="VoiceAlien" xml:space="preserve">
+    <value>Alien</value>
+  </data>
+  <data name="VoiceAlienHint" xml:space="preserve">
+    <value>Taas, nagbagting ug nagbalod</value>
+  </data>
+  <data name="VoiceDracula" xml:space="preserve">
+    <value>Dracula</value>
+  </data>
+  <data name="VoiceDraculaHint" xml:space="preserve">
+    <value>Ubos, sa hawanan sa kastilyo</value>
+  </data>
+  <data name="VoiceFrankenstein" xml:space="preserve">
+    <value>Frankenstein</value>
+  </data>
+  <data name="VoiceFrankensteinHint" xml:space="preserve">
+    <value>Ubos kaayo, nga may ngulob</value>
+  </data>
+  <data name="VoiceMummy" xml:space="preserve">
+    <value>Mummy</value>
+  </data>
+  <data name="VoiceMummyHint" xml:space="preserve">
+    <value>Paos, sa taas nga lubnganan</value>
+  </data>
+  <data name="VoiceWerewolf" xml:space="preserve">
+    <value>Werewolf</value>
+  </data>
+  <data name="VoiceWerewolfHint" xml:space="preserve">
+    <value>Ubos ug gaspang</value>
+  </data>
+  <data name="VoiceWitch" xml:space="preserve">
+    <value>Ungo</value>
+  </data>
+  <data name="VoiceWitchHint" xml:space="preserve">
+    <value>Taas, nga may pagkurog</value>
+  </data>
+  <data name="Dynamics" xml:space="preserve">
+    <value>Dynamics</value>
+  </data>
+  <data name="DynamicsButtonTip" xml:space="preserve">
+    <value>Ang expander ug compressor niining mikropono, nga nagdagan niining kompyuter</value>
+  </data>
+  <data name="DynamicsButtonNameOn" xml:space="preserve">
+    <value>Dynamics sa {0}, on</value>
+  </data>
+  <data name="DynamicsButtonNameOff" xml:space="preserve">
+    <value>Dynamics sa {0}, off</value>
+  </data>
+  <data name="DynamicsButtonNameUnavailable" xml:space="preserve">
+    <value>Dynamics sa {0}, dili makadagan</value>
+  </data>
+  <data name="DynamicsHeading" xml:space="preserve">
+    <value>Dynamics niining kompyuter</value>
+  </data>
+  <data name="DynamicsHint" xml:space="preserve">
+    <value>Ang expander mopahinay sa mikropono taliwala sa mga pulong, ug ang compressor mopahapsay sa kusog ug hinay nga sulti. Ang duha nagdagan dinhi isip software, ug dili sila ang kaugalingong Compressor ug Expander switch sa unit.</value>
+  </data>
+  <data name="DynamicsSwitch" xml:space="preserve">
+    <value>On</value>
+  </data>
+  <data name="DynamicsSwitchTip" xml:space="preserve">
+    <value>I-on o i-off kini. Nagdagan kini niining kompyuter, sa pagproseso sa mikropono.</value>
+  </data>
+  <data name="DynamicsSwitchName" xml:space="preserve">
+    <value>Switch sa {0}, {1}</value>
+  </data>
+  <data name="DynamicsOpen" xml:space="preserve">
+    <value>Ablihi</value>
+  </data>
+  <data name="DynamicsOpenTip" xml:space="preserve">
+    <value>Ablihi ang bintana niini, uban ang mga lebel, ang threshold ug ang ubang setting</value>
+  </data>
+  <data name="DynamicsOpenName" xml:space="preserve">
+    <value>Ablihi ang bintana sa {0} para sa {1}</value>
+  </data>
+  <data name="CompressorWindowTitle" xml:space="preserve">
+    <value>Compressor sa {0}</value>
+  </data>
+  <data name="ExpanderWindowTitle" xml:space="preserve">
+    <value>Expander sa {0}</value>
+  </data>
+  <data name="DynamicsSubtitle" xml:space="preserve">
+    <value>{0}, nagdagan niining kompyuter</value>
+  </data>
+  <data name="DynamicsSettings" xml:space="preserve">
+    <value>Mga setting</value>
+  </data>
+  <data name="DynamicsSettingsTip" xml:space="preserve">
+    <value>Ipakita o tagoa ang ratio, attack, release ug ang ubang setting</value>
+  </data>
+  <data name="DynamicsInput" xml:space="preserve">
+    <value>Input</value>
+  </data>
+  <data name="DynamicsThreshold" xml:space="preserve">
+    <value>Threshold</value>
+  </data>
+  <data name="DynamicsReduction" xml:space="preserve">
+    <value>Gain reduction</value>
+  </data>
+  <data name="DynamicsMakeup" xml:space="preserve">
+    <value>Make-up gain</value>
+  </data>
+  <data name="DynamicsOutput" xml:space="preserve">
+    <value>Output</value>
+  </data>
+  <data name="DynamicsDecibels" xml:space="preserve">
+    <value>{0} dB</value>
+  </data>
+  <data name="DynamicsMilliseconds" xml:space="preserve">
+    <value>{0} ms</value>
+  </data>
+  <data name="DynamicsRatioValue" xml:space="preserve">
+    <value>{0}:1</value>
+  </data>
+  <data name="DynamicsSilent" xml:space="preserve">
+    <value>-∞ dB</value>
+  </data>
+  <data name="DynamicsInputName" xml:space="preserve">
+    <value>Lebel sa input {0}</value>
+  </data>
+  <data name="DynamicsReductionName" xml:space="preserve">
+    <value>Gain reduction {0}</value>
+  </data>
+  <data name="DynamicsOutputName" xml:space="preserve">
+    <value>Lebel sa output {0}</value>
+  </data>
+  <data name="DynamicsNoHost" xml:space="preserve">
+    <value>Ang compressor ug ang expander nagkinahanglan sa native plugin host sa OpenXLR, nga wala niining instalasyon.</value>
+  </data>
+  <data name="DynamicsNoLevels" xml:space="preserve">
+    <value>Naghulat sa lebel sa mikropono.</value>
+  </data>
+  <data name="CompressorThresholdTip" xml:space="preserve">
+    <value>Ang lebel nga kung molapas, pahinayon ang tingog. Guyora ang linya o ang kuptanan niini, o gamita ang mga arrow key.</value>
+  </data>
+  <data name="ExpanderThresholdTip" xml:space="preserve">
+    <value>Ang lebel nga kung ubos niini, pahinayon ang mikropono. Guyora ang linya o ang kuptanan niini, o gamita ang mga arrow key.</value>
+  </data>
+  <data name="DynamicsMakeupTip" xml:space="preserve">
+    <value>Gain nga idugang human sa compressor, aron mopakusog pag-usab sa napahapsay nga tingog</value>
+  </data>
+  <data name="DynamicsRatio" xml:space="preserve">
+    <value>Ratio</value>
+  </data>
+  <data name="CompressorRatioTip" xml:space="preserve">
+    <value>Unsa kakusog ang pag-compress: sa 3:1, ang 3 dB labaw sa threshold mogawas nga 1 dB</value>
+  </data>
+  <data name="ExpanderRatioTip" xml:space="preserve">
+    <value>Unsa kakusog ang pagpahinay: sa 3:1, ang 1 dB ubos sa threshold mogawas nga 3 dB ubos niini</value>
+  </data>
+  <data name="DynamicsAttack" xml:space="preserve">
+    <value>Attack</value>
+  </data>
+  <data name="CompressorAttackTip" xml:space="preserve">
+    <value>Unsa kadali niya pahinayon ang mas kusog nga tingog</value>
+  </data>
+  <data name="ExpanderAttackTip" xml:space="preserve">
+    <value>Unsa kadali siya moabli kung mobalik ang tingog</value>
+  </data>
+  <data name="DynamicsRelease" xml:space="preserve">
+    <value>Release</value>
+  </data>
+  <data name="CompressorReleaseTip" xml:space="preserve">
+    <value>Unsa kadali siya mobuhi kung mohinay na ang tingog</value>
+  </data>
+  <data name="ExpanderReleaseTip" xml:space="preserve">
+    <value>Unsa kadali siya mosira human sa hold</value>
+  </data>
+  <data name="DynamicsKnee" xml:space="preserve">
+    <value>Knee</value>
+  </data>
+  <data name="DynamicsKneeTip" xml:space="preserve">
+    <value>Unsa kahinay siya magsugod palibot sa threshold; ang 0 dB magsugod dayon</value>
+  </data>
+  <data name="DynamicsRange" xml:space="preserve">
+    <value>Range</value>
+  </data>
+  <data name="DynamicsRangeTip" xml:space="preserve">
+    <value>Ang labing daghan nga iyang pahinayon ang mikropono</value>
+  </data>
+  <data name="DynamicsHold" xml:space="preserve">
+    <value>Hold</value>
+  </data>
+  <data name="DynamicsHoldTip" xml:space="preserve">
+    <value>Unsa kadugay siya maghulat human mohunong ang tingog sa dili pa mosira</value>
+  </data>
+  <data name="DynamicsNoReading" xml:space="preserve">
+    <value>-</value>
+  </data>
+  <data name="DynamicsRawInput" xml:space="preserve">
+    <value>Wala nagdagan ang pagproseso sa mikropono niining kompyuter, mao nga ang Input nagpakita sa hilaw nga mikropono, una sa pagtangtang sa kasaba ug sa tanan. Ang Gain reduction ug Output makita kung modagan na kini.</value>
+  </data>
+  <data name="ExpanderInputPoint" xml:space="preserve">
+    <value>Ang Input mao ang mikropono human sa pagtangtang sa kasaba, diin kini madungog sa expander.</value>
+  </data>
+  <data name="CompressorInputPoint" xml:space="preserve">
+    <value>Ang Input mao ang mikropono human sa pagtangtang sa kasaba, sa expander ug sa EQ, diin kini madungog sa compressor.</value>
+  </data>
+  <data name="HardwareMixingLabel" xml:space="preserve">
+    <value>Mga mix sa mga output sa Pro</value>
+  </data>
+  <data name="HardwareMixingUnit" xml:space="preserve">
+    <value>Kini nga unit</value>
+  </data>
+  <data name="HardwareMixingComputer" xml:space="preserve">
+    <value>Kini nga computer</value>
+  </data>
+  <data name="HardwareMixingUnitTip" xml:space="preserve">
+    <value>Gitukod sa Wave XLR Pro ang mga mix nga gipatukar sa mga headphone jack ug Line Out niini, ug moabot kanila ang kaugalingong mga input niini nga walay delay. Eksperimental.</value>
+  </data>
+  <data name="HardwareMixingComputerTip" xml:space="preserve">
+    <value>Gitukod niini nga computer ang matag mix, ug gipatukar sa mga jack ang gipadala niini.</value>
+  </data>
+  <data name="HardwareMixingHint" xml:space="preserve">
+    <value>Eksperimental. Sa Kini nga unit, ang matag channel moadto sa Wave XLR Pro makausa ug i-mix kini sa unit alang sa mga jack niini. Magpabilin niini nga computer ang Stream, Chat ug ang ubang mga output.</value>
+  </data>
+  <data name="HardwareMixingWaiting" xml:space="preserve">
+    <value>Tukoron sa Wave XLR Pro ang mga mix kung andam na kini.</value>
+  </data>
+  <data name="HardwareMixingBadge" xml:space="preserve">
+    <value>Sa unit</value>
+  </data>
+  <data name="HardwareMixingBadgeTip" xml:space="preserve">
+    <value>Gitukod sa Wave XLR Pro ang mga mix nga gipatukar sa mga jack niini. Ibalik kini sa Kini nga computer, sa Audio sa Mga opsyon.</value>
+  </data>
+  <data name="HardwareMixingConfirmTitle" xml:space="preserve">
+    <value>Mag-mix sa Wave XLR Pro</value>
+  </data>
+  <data name="HardwareMixingConfirmIntro" xml:space="preserve">
+    <value>Tukoron sa Wave XLR Pro ang mga mix nga gipatukar sa mga headphone jack ug Line Out niini. Ang matag channel moadto niini sa kaugalingong USB pair, ug moabot sa maong mga mix ang mga input sa unit nga walay delay. Magpabilin niini nga computer ang Stream, Chat ug bisan unsang mix nga gipatukar sa laing output. Eksperimental kini.</value>
+  </data>
+  <data name="HardwareMixingConfirmLosses" xml:space="preserve">
+    <value>Unsa ang mausab niini nga layout</value>
+  </data>
+  <data name="HardwareMixingConfirmNoLosses" xml:space="preserve">
+    <value>Walay mohunong niini nga layout.</value>
+  </data>
+  <data name="HardwareMixingJackDrop" xml:space="preserve">
+    <value>Hinayan una ang {0} og {1} dB, aron walay mokusog.</value>
+  </data>
+  <data name="HardwareMixingConfirmLeave" xml:space="preserve">
+    <value>Ibalik sa Kini nga computer, sa Mga opsyon, ang unit sa kanhi ug ang mga jack sa ilang level.</value>
+  </data>
+  <data name="HardwareMixingConfirmSwitch" xml:space="preserve">
+    <value>Mag-mix sa unit</value>
+  </data>
+  <data name="HardwareMixingConfirmWaits" xml:space="preserve">
+    <value>Magsugod kini kung masulbad kini: {0}</value>
+  </data>
+  <data name="HardwareMixingChecking" xml:space="preserve">
+    <value>Gisusi kini nga layout sa daemon.</value>
+  </data>
+  <data name="HardwareMixingCheckFailed" xml:space="preserve">
+    <value>Wala motubag ang daemon sa pagsusi, busa walay nalista. Sirad-i kini ug sulayi pag-usab.</value>
+  </data>
+  <data name="HardwareMixingJackHp1" xml:space="preserve">
+    <value>Headphones 1</value>
+  </data>
+  <data name="HardwareMixingJackHp2" xml:space="preserve">
+    <value>Headphones 2</value>
+  </data>
+  <data name="HardwareMixingJackLineOut" xml:space="preserve">
+    <value>Line Out</value>
+  </data>
+  <data name="HardwareMixingUnitCard" xml:space="preserve">
+    <value>Wave XLR Pro</value>
+  </data>
+  <data name="FlowUnitMixes" xml:space="preserve">
+    <value>Nagtukod sa {0}</value>
+  </data>
+  <data name="MinimizeWindow" xml:space="preserve">
+    <value>I-minimize</value>
+  </data>
+  <data name="MaximizeWindow" xml:space="preserve">
+    <value>I-maximize</value>
+  </data>
+  <data name="RestoreWindow" xml:space="preserve">
+    <value>Ibalik</value>
+  </data>
+  <data name="LockInputGain" xml:space="preserve">
+    <value>I-lock ang input gain</value>
+  </data>
+  <data name="MicSetupGainLocked" xml:space="preserve">
+    <value>Naka-lock ang input gain.</value>
+  </data>
+  <data name="AddMicMuteKey" xml:space="preserve">
+    <value>Idugang ang key nga mo-mute ug mo-unmute sa mga microphone</value>
+  </data>
+  <data name="AddPushToTalkKey" xml:space="preserve">
+    <value>Idugang ang push-to-talk key: abli ra ang mga microphone samtang gipugngan kini</value>
+  </data>
+  <data name="PushToTalkNote" xml:space="preserve">
+    <value>Ang pag-set up sa push to talk mo-mute sa mga microphone nga gi-tsek sa ubos, ug ingon usab sa matag pagsugod sa UI; ablihan sila sa key samtang gipugngan kini ug i-mute kon buhian. Sa Plasma, ang pagbuhi sa bisan unsang key o ang pagpindot sa laing shortcut mo-mute kanila nga mas sayo. Ma-mute usab sila kon matapos ang pagpugong tungod sa shortcut session, sa koneksyon sa daemon o sa UI.</value>
+  </data>
+  <data name="PushToTalkUnavailableNote" xml:space="preserve">
+    <value>Kinahanglan sa push to talk ang desktop nga mosulti kon gibuhian na ang key, sama sa KDE Plasma, GNOME ug Hyprland. Wala pa kini isulti niining desktop: pindota ug buhii ang laing OpenXLR key, dayon ablihi pag-usab kining window.</value>
+  </data>
+  <data name="MicKeysNote" xml:space="preserve">
+    <value>Sakop sa duha ka microphone key ang mga microphone nga gi-tsek dinhi, o ang XLR 1 kon walay gi-tsek. Ang usa ka pindot sa mute key mo-mute sa tanan samtang adunay usa nga abli, ug moabli sa tanan kon ang matag usa naka-mute.</value>
+  </data>
+  <data name="MicKeyUnavailable" xml:space="preserve">
+    <value>{0} (wala kini i-report sa daemon karon)</value>
+  </data>
+  <data name="KeyToggleMicMute" xml:space="preserve">
+    <value>I-toggle ang mute sa microphone</value>
+  </data>
+  <data name="KeyPushToTalk" xml:space="preserve">
+    <value>Push to talk</value>
+  </data>
+  <data name="MicKeyNoMicrophones" xml:space="preserve">
+    <value>Walay ma-mute karon sa mga napiling microphone: wala sila i-report sa daemon, o wala makonekta ang ilang interface.</value>
+  </data>
+  <data name="MicKeyMuted" xml:space="preserve">
+    <value>Naka-mute ang mga microphone: {0}.</value>
+  </data>
+  <data name="MicKeyUnmuted" xml:space="preserve">
+    <value>Abli ang mga microphone: {0}.</value>
+  </data>
+  <data name="MicKeyNotReported" xml:space="preserve">
+    <value>Wala i-report karon: {0}.</value>
+  </data>
+  <data name="MicKeyRefused" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="PushToTalkOpen" xml:space="preserve">
+    <value>Push to talk: abli ang {0} samtang gipugngan ang key.</value>
+  </data>
+  <data name="PushToTalkClosed" xml:space="preserve">
+    <value>Push to talk: naka-mute ang {0}.</value>
+  </data>
+  <data name="PushToTalkNoRelease" xml:space="preserve">
+    <value>Gibiyaan sa push to talk nga naka-mute ang mga microphone: wala pa isulti niining desktop nga gibuhian ang key. Buhii ang key ug pindota pag-usab.</value>
+  </data>
+  <data name="PushToTalkCloseFailed" xml:space="preserve">
+    <value>Wala ma-mute pag-usab sa push to talk ang usa ka microphone. {0}</value>
+  </data>
+  <data name="PushToTalkDaemonLost" xml:space="preserve">
+    <value>Naputol ang koneksyon sa daemon samtang push to talk. I-mute pag-usab sa OpenXLR ang mga microphone dayon nga mobalik ang daemon.</value>
+  </data>
+  <data name="MicSetupExpanderHint" xml:space="preserve">
+    <value>Pahinayon ang mikropono samtang wala ka nagsulti, aron mawala ang tingog sa kwarto taliwala sa imong mga pulong. Moabot kini human sa pagtangtang sa kasaba ug sa wala pa ang EQ.</value>
+  </data>
+  <data name="MicSetupRoomHint" xml:space="preserve">
+    <value>Ibutang una ang gain sa ibabaw ug ang pagtangtang sa kasaba sa lakang nga Hulma. Dayon pislita ang Sukda ang kasaba sa kwarto ug paghilom sulod sa lima ka segundo, nga ang kwarto sama sa on air: mga bentilador, computer ug bintana sama sa naandan. Basahon sa OpenXLR ang lebel nga madungog sa expander ug isugyot ang threshold nga gamay ra ang taas niini. Walay mausab hangtod imo kining ibutang, ug kon usbon nimo unya ang gain o ang pagtangtang sa kasaba, kinahanglan sukdon pag-usab.</value>
+  </data>
+  <data name="MicSetupMeasureRoom" xml:space="preserve">
+    <value>Sukda ang kasaba sa kwarto</value>
+  </data>
+  <data name="MicSetupApplyRoom" xml:space="preserve">
+    <value>Ibutang ang threshold</value>
+  </data>
+  <data name="MicSetupNoExpander" xml:space="preserve">
+    <value>Walay gitaho nga expander ang daemon alang niining mikropono.</value>
+  </data>
+  <data name="MicSetupRoomListening" xml:space="preserve">
+    <value>Naminaw sa kwarto. Paghilom, {0:0} s pa ang nahibilin.</value>
+  </data>
+  <data name="MicSetupRoomMeasured" xml:space="preserve">
+    <value>Miabot sa {0:0} dBFS ang kasaba sa kwarto sa labing kusog niini, diin naminaw ang expander.</value>
+  </data>
+  <data name="MicSetupRoomMeasuredRaw" xml:space="preserve">
+    <value>Miabot sa {0:0} dBFS ang kasaba sa kwarto sa labing kusog niini, sa wala pa ang pagtangtang sa kasaba, busa mas hinay kini nga madungog sa expander.</value>
+  </data>
+  <data name="MicSetupRoomMeasuredFloor" xml:space="preserve">
+    <value>Nagpabilin ang kwarto ubos sa {0:0} dBFS, ang pinakaubos sa meter.</value>
+  </data>
+  <data name="MicSetupRoomNotHeard" xml:space="preserve">
+    <value>Walay nadungog. Susiha nga konektado ang mikropono, dili naka-mute ug kini ang gi-record niining channel, dayon sukda pag-usab.</value>
+  </data>
+  <data name="MicSetupRoomFloor" xml:space="preserve">
+    <value>Walay miabot sa meter, nga magsugod sa -60 dBFS. Basin hilom kaayo ang kwarto, o wala madungog ang mikropono. Sukda una ang imong tingog gamit ang Isugyot ang gain sa lakang nga Level, dayon sukda pag-usab ang kwarto.</value>
+  </data>
+  <data name="MicSetupRoomTalking" xml:space="preserve">
+    <value>Sobra ang paglihok sa lebel alang sa hilom nga kwarto: adunay nagsulti o adunay kusog nga tingog. Ang threshold gikan niini mahimong moputol sa imong tingog, busa paghilom ug sukda pag-usab.</value>
+  </data>
+  <data name="MicSetupRoomSet" xml:space="preserve">
+    <value>Gisugyot nga threshold: {0} dB, gamay ra ang taas sa kasaba sa kwarto.</value>
+  </data>
+  <data name="MicSetupRoomQuiet" xml:space="preserve">
+    <value>Hilom kaayo ang kwarto, busa gamay ra ang tangtangon sa expander. Gisugyot nga threshold: {0} dB.</value>
+  </data>
+  <data name="MicSetupRoomLoud" xml:space="preserve">
+    <value>Halos sama ka kusog sa imong tingog ang kwarto. Ang {0} dB mao ang labing taas nga threshold nga mopalusot pa sa imong mas hinay nga mga pulong, busa bahin ra sa kasaba ang matangtang sa expander. Duol sa mikropono ug ipaubos ang gain sa ingon, o sulayi ang pagtangtang sa kasaba, dayon sukda pag-usab.</value>
+  </data>
+  <data name="MicSetupRoomVoiceTooQuiet" xml:space="preserve">
+    <value>Niini nga gain, hinay kaayo ang imong tingog aron mailhan kini sa expander gikan sa kwarto. Ipataas ang gain sa lakang nga Level, dayon sukda pag-usab.</value>
+  </data>
+  <data name="MicSetupRoomNoVoice" xml:space="preserve">
+    <value>Walay tingog nga nasukod sa lakang nga Level, busa gipabilin ra ang threshold ubos sa lebel nga gitumong sa Isugyot ang gain. Gamita ang Isugyot ang gain aron susihon kini batok sa imong kaugalingong tingog.</value>
+  </data>
+  <data name="MicSetupRoomApplied" xml:space="preserve">
+    <value>Naka-on ang expander, threshold {0} dB. Kon usbon nimo ang gain o ang pagtangtang sa kasaba, sukda pag-usab ang kwarto.</value>
+  </data>
+  <data name="MicSetupRoomStale" xml:space="preserve">
+    <value>Nausab ang gain, ang pagtangtang sa kasaba o ang mikropono sukad gisukod ang kwarto. Sukda pag-usab.</value>
+  </data>
+  <data name="MicSetupRoomSession" xml:space="preserve">
+    <value>Adunay nagdagan nga session sa Setup sa mic. Hunonga una kini sa lakang nga Paminaw: dili ang kwarto ang usa ka take o ang imong tingog sa mga monitor.</value>
+  </data>
+  <data name="MicSetupRoomGated" xml:space="preserve">
+    <value>Naka-on ang expander sa {0}, ug human niini mobasa ang meter niining mikropono. I-off ang expander, sukda, dayon ibutang ang threshold.</value>
+  </data>
+  <data name="MicSetupRoomInterrupted" xml:space="preserve">
+    <value>Nagsugod ang usa ka session sa Setup sa mic, busa mihunong ang pagsukod. Sukda pag-usab kon mahuman na kini.</value>
+  </data>
+  <data name="MicSetupShapeExpanderHint" xml:space="preserve">
+    <value>Ang Sukda ang kasaba sa kwarto sa lakang nga Level mobutang sa threshold nga gamay ra ang taas sa imong kwarto.</value>
+  </data>
+  <data name="AddGlitchKey" xml:space="preserve">
+    <value>Idugang ang key nga momarka og glitch alang sa archive sa diagnostics</value>
+  </data>
+  <data name="KeyMarkGlitch" xml:space="preserve">
+    <value>Markahi ang glitch alang sa archive sa diagnostics</value>
+  </data>
+  <data name="GlitchKeyNote" xml:space="preserve">
+    <value>Ang glitch key momarka sa higayon sama sa Ctrl+G, bisan samtang natago ang UI sa tray. Unya tigoma ang diagnostics: ang timeline.txt sa archive nagpakita kung unsay nausab sa 30 ka segundo sa wala pa ang matag marka.</value>
   </data>
 </root>

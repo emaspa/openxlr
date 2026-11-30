@@ -17,10 +17,25 @@
     <None Include="../../native/openxlr-lv2-host" Link="openxlr-lv2-host"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
           Condition="$([MSBuild]::IsOSPlatform('Linux')) And ('$(EnableNativeLv2Host)' == 'true' Or Exists('$(MSBuildThisFileDirectory)../../native/openxlr-lv2-host'))" />
+    <!-- The Windows plugin host's program, beside the helper that starts it
+         under Wine. WINHOST=1 in the environment is what the packages set,
+         and it reaches make as well; with it the native build makes the
+         program and fails without mingw. -->
+    <None Include="../../native/openxlr-winhost.exe" Link="openxlr-winhost.exe"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+          Condition="$([MSBuild]::IsOSPlatform('Linux')) And (('$(EnableNativeLv2Host)' == 'true' And '$(WINHOST)' == '1') Or Exists('$(MSBuildThisFileDirectory)../../native/openxlr-winhost.exe'))" />
   </ItemGroup>
 
   <Target Name="BuildNativeLv2Host" BeforeTargets="BeforeBuild"
           Condition="'$(EnableNativeLv2Host)' == 'true' And $([MSBuild]::IsOSPlatform('Linux'))">
-    <Exec Command="make -C &quot;$(MSBuildProjectDirectory)/../../native&quot;" />
+    <!-- Use the CPUs available to this build. An existing Make invocation
+         or a caller's MAKEFLAGS can set its own job limit. -->
+    <PropertyGroup>
+      <_NativeMakeJobs Condition="'$(MAKEFLAGS)' == ''">-j$([System.Environment]::ProcessorCount)</_NativeMakeJobs>
+    </PropertyGroup>
+    <!-- The native build's own output is not MSBuild's: a "warning:" line
+         from a compiler or from cargo building a dependency must not count as
+         a warning of this build. A failing make still fails it. -->
+    <Exec Command="make $(_NativeMakeJobs) -C &quot;$(MSBuildProjectDirectory)/../../native&quot;" IgnoreStandardErrorWarningFormat="true" />
   </Target>
 </Project>

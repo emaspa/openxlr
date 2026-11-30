@@ -28,7 +28,15 @@ public sealed record SkinGradient(
     IReadOnlyList<SkinStop> Stops) : SkinValue;
 
 /// <summary>An image file inside the skin's own folder.</summary>
-public sealed record SkinImage(string RelativePath, Stretch Stretch, double Opacity) : SkinValue;
+public sealed record SkinImage(string RelativePath, Stretch Stretch, double Opacity) : SkinValue
+{
+    /// <summary>
+    /// The flat colour that stands for the image where it cannot be drawn: in
+    /// the terminal mixer, the Deck and bar palettes, and in the UI when the
+    /// image is refused. Null when the skin gives none.
+    /// </summary>
+    public Color? Fallback { get; init; }
+}
 
 /// <summary>A bounded number.</summary>
 public sealed record SkinNumber(double Value) : SkinValue;
@@ -44,7 +52,7 @@ public sealed record SkinFontWeight(FontWeight Value) : SkinValue;
 /// <summary>Where a skin came from, which decides what it is allowed to carry.</summary>
 public enum SkinOrigin
 {
-    /// <summary>Compiled into the application; no files, no images.</summary>
+    /// <summary>Compiled into the application; its images, if any, are compiled in beside it.</summary>
     BuiltIn,
     /// <summary>A folder under the user's data directory.</summary>
     User,
@@ -92,6 +100,25 @@ public sealed record SkinPackage(
     /// replaces that icon's drawing while the skin is worn.
     /// </summary>
     public IReadOnlyDictionary<string, string> Icons { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Where the skin's images are read from: its folder, or the resources
+    /// compiled in beside a built-in document. Null for a skin with no files,
+    /// which the reader allowed no image.
+    /// </summary>
+    public SkinAssets? Assets { get; init; }
+
+    /// <summary>
+    /// The main window's outline, one of <see cref="SkinWindowShapes.All"/>.
+    /// The rectangle unless the skin's <c>window</c> section names another.
+    /// </summary>
+    public string WindowShape { get; init; } = SkinWindowShapes.Default;
+
+    /// <summary>
+    /// The size the UI takes when the skin is put on, from the skin's
+    /// <c>window</c> section; null for a skin that leaves the size alone.
+    /// </summary>
+    public SkinWindowSize? WindowSize { get; init; }
 
     /// <summary>The built-in appearance: no overlay at all, so every token keeps its default.</summary>
     public static SkinPackage Default { get; } = new(

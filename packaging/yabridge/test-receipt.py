@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Companion inventory, staging contract and local publication regressions."""
+"""Companion build directories, inventory, staging contract and local publication regressions."""
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -54,6 +55,10 @@ class ReceiptTests(unittest.TestCase):
         for name in bridge.FILES:
             (self.output / "native" / name).write_bytes(b"test binary")
         (self.output / "cargo/release/yabridgectl").write_bytes(b"controller")
+        # build.py refuses a source or output directory that others can write,
+        # which a umask of 002 would otherwise give these.
+        self.source.chmod(0o755)
+        self.output.chmod(0o755)
         self.stage_root = self.root / "stage"
         self.destination = self.root / "installed"
         self.destination.mkdir()
@@ -108,6 +113,29 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(bridge.PIN["commit"], receipt["commit"])
         self.assertTrue(any(entry["path"] == "/usr/bin/openxlr-yabridgectl" for entry in receipt["files"]))
         self.assertEqual(bridge.PIN, json.loads((HERE / "source.json").read_text()))
+
+    def test_every_local_patch_is_listed_and_ships_with_the_notices(self):
+        self.assertEqual(["private-plugin-home.patch", "disk-identity.patch"], bridge.PATCHES)
+        # prepare applies the patches to the pinned checkout and the bridge
+        # workflow builds from it; here, check each one parses and touches only
+        # the files it is meant to.
+        touched = {}
+        for name in bridge.PATCHES:
+            stat = subprocess.run(["git", "apply", "--numstat", str(HERE / name)], check=True,
+                                  capture_output=True, text=True, cwd=self.root).stdout
+            touched[name] = {line.split("\t")[2] for line in stat.splitlines()}
+        self.assertEqual({"tools/yabridgectl/src/config.rs"}, touched["private-plugin-home.patch"])
+        self.assertEqual({"src/wine-host/disk-identity.cpp", "src/wine-host/disk-identity.h",
+                          "src/wine-host/host.cpp", "src/wine-host/meson.build"}, touched["disk-identity.patch"])
+        payload = self.stage(manager="arch", prefix="/usr")
+        receipt = json.loads((payload / "share/openxlr/installations/openxlr-yabridge.json").read_text())
+        paths = {entry["path"] for entry in receipt["files"]}
+        for name in bridge.PATCHES:
+            self.assertEqual((HERE / name).read_bytes(), (payload / "share/licenses/openxlr-yabridge" / name).read_bytes())
+            self.assertIn("/usr/share/licenses/openxlr-yabridge/" + name, paths)
+        nix = (HERE.parent / "nix/yabridge.nix").read_text()
+        for name in bridge.PATCHES:
+            self.assertEqual(2, nix.count("../yabridge/" + name), name)
 
     def test_debian_source_recipe_stages_with_the_debian_manager(self):
         recipe = subprocess.run(["make", "--no-print-directory", "--just-print", "-f", str(HERE / "debian/rules"),
@@ -225,7 +253,10 @@ class ReceiptTests(unittest.TestCase):
         self.install()
         receipt = json.loads((root / "share/openxlr/installations/openxlr-yabridge.json").read_text())
         self.assertEqual("manual", receipt["manager"])
-        self.assertEqual(previous, {entry["path"] for entry in receipt["files"] if entry["kind"] != "receipt"})
+        paths = {entry["path"] for entry in receipt["files"] if entry["kind"] != "receipt"}
+        self.assertLessEqual(previous, paths)
+        # The old stage shipped only the first local patch; the upgrade adds the second.
+        self.assertEqual({"/usr/local/share/licenses/openxlr-yabridge/disk-identity.patch"}, paths - previous)
         self.assertEqual(b"test binary", (root / "lib/openxlr/yabridge/libyabridge-vst3.so").read_bytes())
         self.assertEqual(b"controller", (root / "lib/openxlr/yabridge/yabridgectl").read_bytes())
         version = json.loads((root / "lib/openxlr/yabridge/openxlr-yabridge.json").read_text())["version"]
@@ -275,6 +306,212 @@ class ReceiptTests(unittest.TestCase):
             self.assertNotIn("__strip /usr/bin/true", recipe)
             self.assertIn("%global __os_install_post %{__os_install_post}", recipe)
             self.assertIn("--manager rpm", recipe)
+
+
+class BuildDirectoryTests(unittest.TestCase):
+    """Source and output directories another user could control are refused."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="openxlr-build-dirs-")
+        self.root = Path(self.temporary.name)
+        self.root.chmod(0o700)
+        self.uid = os.getuid()
+
+    def tearDown(self):
+        for path in self.root.rglob("*"):
+            if path.is_dir() and not path.is_symlink():
+                path.chmod(0o700)
+        self.temporary.cleanup()
+
+    def refused(self, path, **kwargs):
+        with self.assertRaises(RuntimeError) as refusal:
+            bridge.build_directory(path, create=kwargs.pop("create", False), **kwargs)
+        return str(refusal.exception)
+
+    def test_group_or_other_writable_directory_is_refused(self):
+        for mode in (0o770, 0o707, 0o777, 0o1777):
+            output = self.root / f"out-{mode:o}"
+            output.mkdir()
+            output.chmod(mode)
+            message = self.refused(output)
+            self.assertIn(str(output), message)
+            self.assertIn("chmod go-w", message)
+
+    def test_symbolic_link_is_refused_even_to_an_owned_directory(self):
+        real = self.root / "real"
+        real.mkdir(mode=0o700)
+        link = self.root / "link"
+        link.symlink_to(real, target_is_directory=True)
+        self.assertIn(str(link), self.refused(link))
+        self.assertIn(str(link), self.refused(link, create=True))
+
+    def test_missing_directory_is_created_private(self):
+        old_umask = os.umask(0o002)
+        try:
+            output = bridge.build_directory(self.root / "cache/openxlr-yabridge/build", create=True)
+        finally:
+            os.umask(old_umask)
+        self.assertEqual(self.root / "cache/openxlr-yabridge/build", output)
+        for path in (output, output.parent, output.parent.parent):
+            self.assertEqual(0o700, path.stat().st_mode & 0o7777, path)
+        self.assertEqual(output, bridge.build_directory(output, create=True))
+
+    def test_missing_directory_is_left_alone_without_create(self):
+        missing = self.root / "missing"
+        self.assertEqual(missing, bridge.build_directory(missing, create=False))
+        self.assertFalse(missing.exists())
+
+    def test_owned_private_directory_is_accepted(self):
+        for mode in (0o700, 0o755):
+            output = self.root / f"out-{mode:o}"
+            output.mkdir()
+            output.chmod(mode)
+            self.assertEqual(output, bridge.build_directory(output, create=False))
+            self.assertEqual(mode, output.stat().st_mode & 0o7777)
+
+    def owned_by(self, path, uid):
+        """Make path look owned by uid, since a test cannot chown without root."""
+        real_lstat = os.lstat
+        def lstat(name, *args, **kwargs):
+            result = real_lstat(name, *args, **kwargs)
+            if Path(name) == path:
+                fields = list(result)
+                fields[4] = uid
+                return os.stat_result(fields)
+            return result
+        return patch.object(bridge.os, "lstat", side_effect=lstat)
+
+    def test_directory_owned_by_someone_else_is_refused(self):
+        output = self.root / "out"
+        output.mkdir(mode=0o700)
+        with self.owned_by(output, self.uid + 1):
+            message = self.refused(output)
+            self.assertIn(str(output), self.refused(output, create=True))
+        self.assertIn(str(output), message)
+        self.assertIn(f"uid {self.uid + 1}", message)
+        self.assertIn("Another user may have created it first", message)
+
+    def test_parent_owned_by_someone_else_is_refused(self):
+        output = self.root / "out"
+        output.mkdir(mode=0o700)
+        with self.owned_by(self.root, self.uid + 1):
+            message = self.refused(output)
+        self.assertIn(str(self.root), message)
+        self.assertIn(f"uid {self.uid + 1}", message)
+        self.assertIn("could replace", message)
+
+    def test_package_build_checks_the_tree_and_not_its_parents(self):
+        # sbuild builds as buildd in /build/<package>, and /build belongs to sbuild.
+        output = self.root / "out"
+        output.mkdir(mode=0o700)
+        with self.owned_by(self.root, self.uid + 1):
+            self.assertEqual(output, bridge.build_directory(output, create=False, parents=False))
+            self.assertEqual(output / "new", bridge.build_directory(output / "new", create=True, parents=False))
+            # The package's own directories are still checked.
+            with self.owned_by(output, self.uid + 1):
+                with self.assertRaises(RuntimeError):
+                    bridge.build_directory(output, create=False, parents=False)
+            output.chmod(0o777)
+            with self.assertRaises(RuntimeError):
+                bridge.build_directory(output, create=False, parents=False)
+            output.chmod(0o700)
+
+    def test_sudo_accepts_the_invoking_user_and_root_only(self):
+        self.assertEqual({1000}, bridge.build_owners(1000, None))
+        self.assertEqual({1000}, bridge.build_owners(1000, "0"))
+        self.assertEqual({0}, bridge.build_owners(0, None))
+        self.assertEqual({0}, bridge.build_owners(0, ""))
+        self.assertEqual({0}, bridge.build_owners(0, "not a uid"))
+        self.assertEqual({0, 1000}, bridge.build_owners(0, "1000"))
+        output = self.root / "out"
+        output.mkdir(mode=0o700)
+        # Root through sudo from this user accepts this user's directory.
+        self.assertEqual(output, bridge.build_directory(output, create=False, euid=0, sudo_uid=str(self.uid)))
+        if self.uid != 0:
+            # Root without sudo, or sudo from another user, does not.
+            self.assertIn(f"uid {self.uid}", self.refused(output, euid=0, sudo_uid=""))
+            self.assertIn(f"uid {self.uid}", self.refused(output, euid=0, sudo_uid=str(self.uid + 1)))
+
+    def test_parent_any_user_can_write_needs_the_sticky_bit(self):
+        shared = self.root / "shared"
+        shared.mkdir()
+        shared.chmod(0o777)
+        message = self.refused(shared / "build", create=True)
+        self.assertIn(str(shared), message)
+        self.assertIn("sticky", message)
+        self.assertEqual([], list(shared.iterdir()))
+        # A private directory the user made inside a sticky one, as under /tmp.
+        shared.chmod(0o1777)
+        output = bridge.build_directory(shared / "build", create=True)
+        self.assertEqual(0o700, output.stat().st_mode & 0o7777)
+
+    def test_command_line_refuses_before_any_step_runs(self):
+        source = self.root / "source"
+        source.mkdir(mode=0o700)
+        output = self.root / "build"
+        output.mkdir()
+        output.chmod(0o777)
+        for command in ("build", "package", "stage", "source-archive"):
+            arguments = [sys.executable, str(HERE / "build.py"), command, "--source", str(source), "--output", str(output),
+                         "--destdir", str(self.root / "stage"), "--manager", "manual", "--prefix", "/usr/local", "--format", "deb"]
+            result = subprocess.run(arguments, capture_output=True, text=True)
+            self.assertEqual(1, result.returncode, command)
+            self.assertIn("Refusing build directory", result.stderr)
+            self.assertIn(str(output), result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual([], list(output.iterdir()))
+        self.assertFalse((self.root / "stage").exists())
+        source.chmod(0o775)
+        result = subprocess.run([sys.executable, str(HERE / "build.py"), "prepare", "--source", str(source),
+                                 "--output", str(self.root / "fresh")], capture_output=True, text=True)
+        self.assertEqual(1, result.returncode)
+        self.assertIn(str(source), result.stderr)
+        self.assertEqual([], list(source.iterdir()))
+
+    def test_prepare_clones_into_the_empty_directory_it_created(self):
+        source = bridge.build_directory(self.root / "source", create=True)
+        calls = []
+        def run(arguments, **kwargs):
+            calls.append([str(argument) for argument in arguments])
+            raise subprocess.CalledProcessError(1, arguments)
+        with patch.object(bridge, "run", side_effect=run), self.assertRaises(subprocess.CalledProcessError):
+            bridge.prepare(source)
+        self.assertEqual(["git", "init", str(source)], calls[0])
+
+
+class HardeningTests(unittest.TestCase):
+    """The plugin libraries are hardened; the Wine host keeps the packager's flags."""
+
+    def test_plugin_libraries_get_hardening_after_the_packagers_flags(self):
+        env = {"CFLAGS": "-O2 -g", "CXXFLAGS": "-O2 -g", "LDFLAGS": "-Wl,-z,notext",
+               "CXXFLAGS_FOR_BUILD": "-O2 -flto=auto", "LDFLAGS_FOR_BUILD": "-flto=auto"}
+        with patch.object(bridge, "fortify_flags", return_value=["-D_FORTIFY_SOURCE=3"]):
+            bridge.harden_plugin_libraries(env)
+        compile_flags = ["-fstack-protector-strong", "-fstack-clash-protection", "-fcf-protection", "-D_FORTIFY_SOURCE=3"]
+        self.assertEqual(["-O2", "-flto=auto", *compile_flags], env["CXXFLAGS_FOR_BUILD"].split())
+        self.assertEqual(compile_flags, env["CFLAGS_FOR_BUILD"].split())
+        self.assertEqual(["-flto=auto", "-Wl,-z,relro", "-Wl,-z,now", "-Wl,-z,noexecstack"],
+                         env["LDFLAGS_FOR_BUILD"].split())
+        # Winelib output refuses the hardened link flags; the host is left alone.
+        self.assertEqual(("-O2 -g", "-O2 -g", "-Wl,-z,notext"), (env["CFLAGS"], env["CXXFLAGS"], env["LDFLAGS"]))
+
+    def test_fortify_is_defined_once(self):
+        def compiler(defined, level3):
+            def run(arguments, **kwargs):
+                if "-dM" in arguments:
+                    return subprocess.CompletedProcess(arguments, 0, "#define _FORTIFY_SOURCE 3\n" if defined else "", "")
+                return subprocess.CompletedProcess(arguments, 0 if level3 else 1, "", "")
+            return patch.object(bridge.subprocess, "run", side_effect=run)
+        with compiler(defined=True, level3=True):
+            self.assertEqual([], bridge.fortify_flags(["c++"], ["-Wp,-D_FORTIFY_SOURCE=3"]))
+        with compiler(defined=False, level3=True):
+            self.assertEqual(["-D_FORTIFY_SOURCE=3"], bridge.fortify_flags(["c++"], []))
+        with compiler(defined=False, level3=False):
+            self.assertEqual(["-D_FORTIFY_SOURCE=2"], bridge.fortify_flags(["c++"], []))
+
+    @unittest.skipUnless(shutil.which("c++"), "needs a C++ compiler")
+    def test_a_packagers_fortify_level_is_kept(self):
+        self.assertEqual([], bridge.fortify_flags(["c++"], ["-D_FORTIFY_SOURCE=2"]))
 
 
 if __name__ == "__main__":

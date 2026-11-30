@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Controls;
 using Avalonia.Media.Immutable;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using OpenXLR.UI;
 using OpenXLR.UI.Skinning;
 
@@ -99,8 +101,8 @@ public sealed class SkinPackageTests : IDisposable
         // Every appearance the application carries is compiled in, so a
         // package has them all without installing a single file.
         Assert.Equal(
-            ["broadcast", "catppuccin", "catppuccin-latte", "everforest", "gruvbox", "kanagawa", "matte-black",
-                "nord", "nyan-pink", "opendeck", "osaka-jade", "ristretto", "rose-pine", "tokyo-night", "wave"],
+            ["broadcast", "broadcast-amber", "broadcast-blue", "catppuccin", "catppuccin-latte", "compact-desk", "everforest", "gruvbox", "hifi", "hifi-amber", "hifi-classic", "kanagawa", "matte-black",
+                "nord", "nyan-pink", "opendeck", "osaka-jade", "ristretto", "rose-pine", "tokyo-night", "vfd-amber", "vfd-blue", "vfd-classic", "wave"],
             built.Select(e => e.Id).Order(StringComparer.Ordinal));
         foreach (SkinEntry entry in built)
         {
@@ -156,8 +158,8 @@ public sealed class SkinPackageTests : IDisposable
     }
 
     /// <summary>
-    /// Broadcast is the reference layout skin an author copies, and Wave
-    /// wears the same arrangement in its own palette: the whole layout is
+    /// Broadcast is the reference layout skin an author copies, and Broadcast
+    /// Amber, Broadcast Blue and Wave wear the same arrangement in their own palettes: the whole layout is
     /// taken, with INPUTS hidden, the mix matrix, MONITOR's toolbar,
     /// HEADPHONES beside it, the applications in columns, every header
     /// action in the row and nothing folded. The meter colours are flat, so
@@ -165,6 +167,8 @@ public sealed class SkinPackageTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData("broadcast", "Broadcast")]
+    [InlineData("broadcast-amber", "Broadcast Amber")]
+    [InlineData("broadcast-blue", "Broadcast Blue")]
     [InlineData("wave", "Wave")]
     public void TheMatrixSkinsCarryTheWholeLayout(string id, string name)
     {
@@ -208,11 +212,11 @@ public sealed class SkinPackageTests : IDisposable
         Assert.Equal(SkinMatrixMeter.UnderFader, matrix.Meter);
         Assert.Equal(SkinLayoutTemplates.OutputToolbar, layout.Monitor);
         Assert.Equal(SkinLayoutTemplates.ApplicationColumns, layout.Applications);
-        Assert.Equal(6, layout.ApplicationsPerColumn);
+        Assert.Equal(4, layout.ApplicationsPerColumn);
         Assert.Equal(SkinMixerPlacement.Docked, layout.PopOut);
         Assert.Equal(SkinRegionVisibility.Visible, layout.OptionsFor(SkinLayoutRegions.Headphones).Visibility);
         Assert.Equal(SkinRegionVisibility.Visible, layout.OptionsFor(SkinLayoutRegions.Applications).Visibility);
-        Assert.Equal(["profiles", "flow", "arrange", "restart-daemon", "version", "about"], layout.Header.Row);
+        Assert.Equal(["profiles", "history", "flow", "arrange", "restart-daemon", "version", "about"], layout.Header.Row);
         Assert.Empty(layout.Header.Overflow);
 
         Assert.Equal("console", skin.Package.Controls["fader"]);
@@ -222,6 +226,42 @@ public sealed class SkinPackageTests : IDisposable
             .Select(z => ((SkinSolid)skin.Package.Tokens[z]).Color).Distinct().Count());
         Assert.True(((SkinNumber)skin.Package.Tokens["Ox.Meter.WarningLevel"]).Value
             < ((SkinNumber)skin.Package.Tokens["Ox.Meter.HotLevel"]).Value);
+    }
+
+    /// <summary>
+    /// Broadcast Amber and Broadcast Blue are Broadcast with its accents in
+    /// orange or in blue: the same layout, controls and size, and every value
+    /// that is not a colour the same.
+    /// </summary>
+    [Theory]
+    [InlineData("broadcast-amber", new[] { "Ox.Eq.Band1" })]
+    [InlineData("broadcast-blue", new[] { "Ox.Flow.Output", "Ox.Eq.Band1" })]
+    public void TheBroadcastColoursAreBroadcast(string id, string[] kept)
+    {
+        static JsonObject Read(string id)
+        {
+            using Stream stream = typeof(SkinCatalog).Assembly.GetManifestResourceStream($"OpenXLR.UI.Assets.Skins.{id}.skin.json")!;
+            return (JsonObject)JsonNode.Parse(stream)!;
+        }
+        JsonObject broadcast = Read("broadcast");
+        JsonObject amber = Read(id);
+        foreach (string part in new[] { "schema", "author", "window", "controls", "layout" })
+            Assert.True(JsonNode.DeepEquals(broadcast[part], amber[part]), part);
+
+        JsonObject before = broadcast["tokens"]!.AsObject();
+        JsonObject after = amber["tokens"]!.AsObject();
+        Assert.Equal(before.Select(t => t.Key), after.Select(t => t.Key));
+        string[] changed = [.. before.Where(t => !JsonNode.DeepEquals(t.Value, after[t.Key])).Select(t => t.Key)];
+        foreach (string key in changed)
+            Assert.Matches("^#([0-9a-f]{2})?[0-9a-f]{6}$", after[key]!.GetValue<string>());
+        Assert.Contains("Ox.Accent", changed);
+        Assert.Contains("Ox.Meter.Fill", changed);
+        Assert.Contains("Ox.Led.On", changed);
+        // No green or blue accent of Broadcast's is left behind but the
+        // ones that keep the EQ bands and Flow's node kinds apart.
+        string[] accents = ["#4ade80", "#3b82f6", "#60a5fa", "#93c5fd", "#1e3a5f"];
+        Assert.Equal(kept, after.Where(t => t.Value is JsonValue v && v.TryGetValue(out string? text)
+            && accents.Contains(text)).Select(t => t.Key));
     }
 
     /// <summary>
@@ -293,6 +333,25 @@ public sealed class SkinPackageTests : IDisposable
                      System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), @"""(Ox\.[A-Za-z0-9.]+)"""))
                 if (!SkinTokens.Exists(match.Groups[1].Value))
                     missing.Add($"{Path.GetFileName(file)}: {match.Groups[1].Value}");
+        Assert.Empty(missing);
+    }
+
+    [Fact]
+    public void ViewsOnlyNameTextMetricsThatExist()
+    {
+        if (SourceDirectory() is not { } source) return;
+        var keys = SkinService.TextSizeBases.Select(size => $"UiText.FontSize{size}").ToHashSet();
+        keys.Add(SkinService.CrossfadeReadoutWidth);
+        keys.UnionWith(SkinService.LabelWidthBases.Select(width => $"UiText.Width{width}"));
+        var missing = new List<string>();
+        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
+            .Where(file => Path.GetExtension(file) is ".axaml" or ".cs")
+            .Where(file => !file.Contains("/obj/", StringComparison.Ordinal) && !file.Contains("/bin/", StringComparison.Ordinal)))
+        {
+            foreach (System.Text.RegularExpressions.Match match in
+                System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), @"UiText\.[A-Za-z0-9]+\b(?!\{)"))
+                if (!keys.Contains(match.Value)) missing.Add($"{Path.GetFileName(file)}: {match.Value}");
+        }
         Assert.Empty(missing);
     }
 
@@ -442,6 +501,38 @@ public sealed class SkinPackageTests : IDisposable
         Assert.Single(Read(Doc(Tok("Ox.Label.FontWeight", "99999"))).Errors);
     }
 
+    /// <summary>
+    /// A weight in quotes is a name. Text that only spells a number, or joins
+    /// two names, names no weight, and a weight of 0 or below cannot be drawn
+    /// at all; each is reported and the token keeps its default.
+    /// </summary>
+    [Theory]
+    [InlineData("\"999999\"")]
+    [InlineData("\"0\"")]
+    [InlineData("\"-5\"")]
+    [InlineData("\"700\"")]
+    [InlineData("\" Bold\"")]
+    [InlineData("\"Bold, Thin\"")]
+    public void AQuotedFontWeightIsOnlyAName(string json)
+    {
+        SkinReadResult result = Read(Doc(Tok("Ox.Label.FontWeight", json)));
+        Assert.Contains("is not a font weight", Assert.Single(result.Errors));
+        Assert.False(result.Package!.Tokens.ContainsKey("Ox.Label.FontWeight"));
+    }
+
+    [Fact]
+    public void EveryFontWeightNameIsAcceptedInAnyCase()
+    {
+        foreach (string name in Enum.GetNames<FontWeight>())
+            foreach (string written in new[] { name, name.ToLowerInvariant(), name.ToUpperInvariant() })
+            {
+                SkinReadResult result = Read(Doc(Tok("Ox.Label.FontWeight", $"\"{written}\"")));
+                Assert.True(result.Ok, $"{written}: {string.Join("; ", result.Errors)}");
+                Assert.Equal(Enum.Parse<FontWeight>(name),
+                    ((SkinFontWeight)result.Package!.Tokens["Ox.Label.FontWeight"]).Value);
+            }
+    }
+
     [Fact]
     public void AnIdThatDisagreesWithTheFolderIsReportedAndTheFolderWins()
     {
@@ -485,11 +576,110 @@ public sealed class SkinPackageTests : IDisposable
     }
 
     [Fact]
-    public void ABuiltInSkinCannotUseAnImageBecauseItCarriesNoFiles()
+    public void ADocumentWithNoFilesCannotUseAnImage()
     {
         Assert.Contains("carries no files", Assert.Single(Read(Doc("""
             "Ox.Card.Background": {"type":"image","source":"x.png"}
             """)).Errors));
+    }
+
+    /// <summary>The fixture skins compiled into this assembly the way the application compiles in its own.</summary>
+    private static SkinEntry[] Fixtures => [.. SkinCatalog.BuiltIn(typeof(SkinPackageTests).Assembly)];
+
+    /// <summary>
+    /// A built-in skin carries its images as resources beside its document,
+    /// read through the same asset source an installed skin's folder is.
+    /// </summary>
+    [Fact]
+    public void AnImageCanNameTheColourThatStandsForIt()
+    {
+        SkinEntry hifi = Assert.Single(SkinCatalog.BuiltIn(), e => e.Id == "hifi");
+        Assert.Empty(hifi.Errors);
+        SkinImage[] images = [.. hifi.Package.Tokens.Values.OfType<SkinImage>()];
+        Assert.NotEmpty(images);
+        // Every image in the shipped skins gives the terminal, the Deck and the
+        // bar a colour, so none of them falls back to Material's surfaces.
+        Assert.All(images, image => Assert.NotNull(image.Fallback));
+        Assert.Equal(Color.Parse("#0a1115"), ((SkinImage)hifi.Package.Tokens["Ox.Window.Background"]).Fallback);
+    }
+
+    [Fact]
+    public void ABuiltInSkinReadsItsImagesFromTheResourcesBesideIt()
+    {
+        SkinEntry art = Assert.Single(Fixtures, e => e.Id == "embedded-art");
+        Assert.Empty(art.Errors);
+        Assert.Equal(SkinOrigin.BuiltIn, art.Package.Origin);
+        Assert.Null(art.Package.Directory);
+        Assert.IsType<SkinEmbeddedAssets>(art.Package.Assets);
+        Assert.Equal(new SkinImage("art/plate.png", Stretch.Fill, 1), art.Package.Tokens["Ox.Tile.Background"]);
+
+        using (Stream stream = Assert.IsAssignableFrom<Stream>(art.Package.Assets!.Open("art/plate.png")))
+            Assert.Equal(new PixelSize(16, 12), SkinImageHeader.Read(stream));
+        Assert.Null(art.Package.Assets.Open("art/missing.png"));
+        Assert.Null(art.Package.Assets.Open("plate.png"));
+
+        // The application's own skins have a source too, so an image added
+        // beside one of them later needs no code.
+        Assert.All(SkinCatalog.BuiltIn(), e => Assert.IsType<SkinEmbeddedAssets>(e.Package.Assets));
+    }
+
+    /// <summary>
+    /// A built-in skin's file names are held to the installed skin's rules,
+    /// with the same messages, and one skin cannot reach another's files.
+    /// </summary>
+    [Fact]
+    public void ABuiltInSkinsFilesAreItsOwn()
+    {
+        SkinEntry limits = Assert.Single(Fixtures, e => e.Id == "embedded-limits");
+        Assert.Equal(3, limits.Errors.Count);
+        Assert.Contains(limits.Errors, e => e.StartsWith("Ox.Control.Background:", StringComparison.Ordinal)
+            && e.Contains("no empty, \".\" or \"..\" segments", StringComparison.Ordinal));
+        Assert.Contains(limits.Errors, e => e.StartsWith("Ox.Control.BackgroundPointerOver:", StringComparison.Ordinal)
+            && e.Contains("relative to the skin's folder", StringComparison.Ordinal));
+        Assert.Contains(limits.Errors, e => e.StartsWith("Ox.Control.BackgroundPressed:", StringComparison.Ordinal)
+            && e.Contains("forward slashes", StringComparison.Ordinal));
+        Assert.False(limits.Package.Tokens.ContainsKey("Ox.Control.Background"));
+
+        // The name is checked before any resource is looked up, and a
+        // resource of another skin is not under this skin's name.
+        SkinAssets assets = limits.Package.Assets!;
+        Assert.Null(assets.Open("art/plate.png"));
+        Assert.NotNull(SkinEmbeddedAssets.For(typeof(SkinPackageTests).Assembly, "embedded-art").Open("art/plate.png"));
+        foreach (string bad in new[] { "../embedded-art/art/plate.png", "/art/big.png", "art/./big.png", "https://example.invalid/a.png" })
+            Assert.Throws<SkinValueException>(() => assets.Check(bad));
+        Assert.Equal("art/big.png", assets.Check("art/big.png"));
+    }
+
+    /// <summary>
+    /// The fixtures are compiled in under the names the application gives its
+    /// own skins, so the tests above read a built-in skin as it really is.
+    /// </summary>
+    [Fact]
+    public void TheFixtureSkinsAreEmbeddedUnderTheApplicationsNames()
+    {
+        static string[] Names(string project) =>
+        [
+            .. System.Xml.Linq.XDocument.Load(Path.Combine(RepositoryRoot, "src", project, project + ".csproj"))
+                .Descendants("EmbeddedResource")
+                .Select(e => (string?)e.Attribute("LogicalName") ?? "")
+                .Where(n => n.StartsWith("OpenXLR.UI.Assets.Skin", StringComparison.Ordinal)),
+        ];
+        string[] application = Names("OpenXLR.UI");
+        Assert.Equal(2, application.Length);
+        Assert.Equal(application, Names("OpenXLR.Tests"));
+        Assert.All(Fixtures, e => Assert.StartsWith("embedded-", e.Id, StringComparison.Ordinal));
+    }
+
+    private static string RepositoryRoot
+    {
+        get
+        {
+            DirectoryInfo? directory = new(AppContext.BaseDirectory);
+            while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "docs", "skins.md")))
+                directory = directory.Parent;
+            Assert.NotNull(directory);
+            return directory.FullName;
+        }
     }
 
     [Fact]
@@ -508,6 +698,174 @@ public sealed class SkinPackageTests : IDisposable
         Assert.NotNull(SkinReader.ResolveAsset(folder, "own.png"));
         Assert.Null(SkinReader.ResolveAsset(folder, "gone.png"));
     }
+
+    /// <summary>
+    /// A link to a folder is followed as the system follows it, so a file
+    /// named through a linked folder that leads out of the skin is refused
+    /// as a linked file is, and is never opened. Links that stay inside the
+    /// skin work, and so does a skin folder that is itself a link.
+    /// </summary>
+    [Fact]
+    public void AFolderLinkOutOfTheSkinsFolderIsNotFollowed()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string outside = Path.Combine(_root, "outside");
+        Directory.CreateDirectory(Path.Combine(outside, "deeper"));
+        byte[] png = [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        File.WriteAllBytes(Path.Combine(outside, "secret.png"), png);
+        File.WriteAllBytes(Path.Combine(outside, "deeper", "secret.png"), png);
+
+        string work = Path.Combine(_root, "work");
+        Directory.CreateDirectory(Path.Combine(work, "art"));
+        File.WriteAllBytes(Path.Combine(work, "art", "plate.png"), png);
+        Directory.CreateSymbolicLink(Path.Combine(work, "out"), outside);
+        Directory.CreateSymbolicLink(Path.Combine(work, "up"), "art/../..");
+        Directory.CreateSymbolicLink(Path.Combine(work, "art", "nested"), "../out/deeper");
+        File.CreateSymbolicLink(Path.Combine(work, "through.png"), "out/secret.png");
+        Directory.CreateSymbolicLink(Path.Combine(work, "pictures"), "art");
+        File.CreateSymbolicLink(Path.Combine(work, "alias.png"), "pictures/plate.png");
+        // The skin folder itself is a link into a working copy.
+        string folder = Path.Combine(_root, "installed");
+        Directory.CreateSymbolicLink(folder, work);
+        var assets = new SkinFolderAssets(folder);
+
+        foreach (string escape in new[] { "out/secret.png", "out/deeper/secret.png", "up/outside/secret.png", "art/nested/secret.png", "through.png" })
+        {
+            Assert.Null(SkinReader.ResolveAsset(folder, escape));
+            Assert.Null(assets.Open(escape));
+        }
+        foreach (string inside in new[] { "art/plate.png", "pictures/plate.png", "alias.png" })
+        {
+            Assert.NotNull(SkinReader.ResolveAsset(folder, inside));
+            using Stream stream = Assert.IsAssignableFrom<Stream>(assets.Open(inside));
+            Assert.Equal(png.Length, stream.Length);
+        }
+        // A folder is not an image.
+        Assert.Null(assets.Open("art"));
+    }
+
+    // --- the window's outline ---
+
+    private static SkinReadResult Window(string section) =>
+        Read("""{"schema":1,"tokens":{},"window":""" + section + "}");
+
+    /// <summary>
+    /// The window section picks one of OpenXLR's outlines. Anything else is
+    /// reported and the window keeps the rectangle, and the rest of the skin
+    /// still reads.
+    /// </summary>
+    [Fact]
+    public void TheWindowSectionChoosesAnOutlineAndRefusesTheRest()
+    {
+        SkinReadResult none = Read(Doc(""));
+        Assert.True(none.Ok);
+        Assert.Equal(SkinWindowShapes.Rectangle, none.Package!.WindowShape);
+
+        SkinReadResult rounded = Window("""{"shape":"rounded"}""");
+        Assert.True(rounded.Ok, string.Join("; ", rounded.Errors));
+        Assert.Equal(SkinWindowShapes.Rounded, rounded.Package!.WindowShape);
+        Assert.True(Window("""{"shape":"rectangle"}""").Ok);
+
+        foreach (string bad in new[] { """{"shape":"oval"}""", """{"shape":3}""", """{"shape":"Rounded"}""" })
+        {
+            SkinReadResult result = Window(bad);
+            Assert.Equal(SkinWindowShapes.Rectangle, result.Package!.WindowShape);
+            Assert.Equal("window.shape: expected one of \"rectangle\" or \"rounded\"; the window keeps the rectangle.",
+                Assert.Single(result.Errors));
+        }
+
+        SkinReadResult notObject = Window("\"rounded\"");
+        Assert.Equal(SkinWindowShapes.Rectangle, notObject.Package!.WindowShape);
+        Assert.Contains("\"window\" must be an object", Assert.Single(notObject.Errors));
+
+        // A field this version does not read is a typo or a later feature:
+        // reported, and the shape beside it still applies.
+        SkinReadResult extra = Window("""{"shape":"rounded","mask":"outline.png"}""");
+        Assert.Equal(SkinWindowShapes.Rounded, extra.Package!.WindowShape);
+        Assert.Equal("window: \"mask\" is not a window setting this OpenXLR reads; it is ignored.", Assert.Single(extra.Errors));
+
+        // Opt in only: every appearance the application ships keeps the rectangle.
+        Assert.All(SkinCatalog.BuiltIn(), e => Assert.Equal(SkinWindowShapes.Rectangle, e.Package.WindowShape));
+        Assert.Equal(SkinWindowShapes.Rectangle, SkinPackage.Default.WindowShape);
+    }
+
+    /// <summary>
+    /// A skin can name the size the UI opens at: a width and a height, whole
+    /// numbers in bounds and nothing else. Anything else is reported, the UI
+    /// keeps its size, and the shape beside it still applies.
+    /// </summary>
+    [Fact]
+    public void TheWindowSectionCanNameASizeAndRefusesABadOne()
+    {
+        Assert.Null(Read(Doc("")).Package!.WindowSize);
+
+        SkinReadResult sized = Window("""{"shape":"rounded","size":{"width":1668,"height":1174}}""");
+        Assert.True(sized.Ok, string.Join("; ", sized.Errors));
+        Assert.Equal(new SkinWindowSize(1668, 1174), sized.Package!.WindowSize);
+        Assert.Equal(SkinWindowShapes.Rounded, sized.Package.WindowShape);
+        Assert.Equal(new SkinWindowSize(640, 480), Window("""{"size":{"height":480,"width":640}}""").Package!.WindowSize);
+        Assert.Equal(new SkinWindowSize(7680, 4320), Window("""{"size":{"width":7680,"height":4320}}""").Package!.WindowSize);
+
+        foreach (string bad in new[]
+        {
+            """{"width":639,"height":900}""", """{"width":1040,"height":479}""", """{"width":7681,"height":900}""",
+            """{"width":1040,"height":4321}""", """{"width":1040.5,"height":900}""", """{"width":"1040","height":900}""",
+            """{"width":1040}""", """{"height":900}""", """{"width":1040,"height":900,"depth":1}""",
+            """{"width":1040,"width":1200,"height":900}""", "[1040,900]", "\"1040x900\"", "{}",
+        })
+        {
+            SkinReadResult result = Window("""{"shape":"rounded","size":""" + bad + "}");
+            Assert.Null(result.Package!.WindowSize);
+            Assert.Equal(SkinWindowShapes.Rounded, result.Package.WindowShape);
+            Assert.Equal("window.size: expected {\"width\": 640 to 7680, \"height\": 480 to 4320}; the UI keeps its size.",
+                Assert.Single(result.Errors));
+        }
+
+        // The Hi-Fi skins are drawn for one size, and Broadcast and the VFD
+        // skins built on its layout open at its own; every other shipped
+        // appearance leaves the UI's size alone.
+        foreach (SkinEntry entry in SkinCatalog.BuiltIn())
+            Assert.Equal(entry.Package.Id switch
+            {
+                "hifi" or "hifi-amber" or "hifi-classic" => new SkinWindowSize(1668, 1174),
+                "broadcast" or "broadcast-amber" or "broadcast-blue" or "vfd-amber" or "vfd-blue" or "vfd-classic" => new SkinWindowSize(1224, 1141),
+                _ => (SkinWindowSize?)null,
+            }, entry.Package.WindowSize);
+        Assert.Null(SkinPackage.Default.WindowSize);
+    }
+
+    /// <summary>
+    /// The size the UI takes is the skin's, made smaller where the screen's
+    /// free area, less the desktop's frame, is smaller, and never under the
+    /// smallest size a skin can name.
+    /// </summary>
+    [Fact]
+    public void ASkinSizeIsFittedToTheScreen()
+    {
+        var size = new SkinWindowSize(1668, 1174);
+        Assert.Equal(new Size(1668, 1174), size.FitIn(null, default));
+        Assert.Equal(new Size(1668, 1174), size.FitIn(new Rect(0, 0, 3440, 1400), new Size(2, 34)));
+        Assert.Equal(new Size(1668, 1046), size.FitIn(new Rect(0, 0, 1920, 1080), new Size(0, 34)));
+        Assert.Equal(new Size(1278, 686), size.FitIn(new Rect(100, 0, 1280, 720), new Size(2, 34)));
+        Assert.Equal(new Size(640, 480), size.FitIn(new Rect(0, 0, 600, 400), new Size(2, 34)));
+    }
+
+    /// <summary>
+    /// The outline the window wears: the skin's shape only where the platform
+    /// draws a transparent window, and square corners while it fills the screen.
+    /// </summary>
+    [Theory]
+    [InlineData("rounded", true, WindowState.Normal, "Rounded")]
+    [InlineData("rounded", true, WindowState.Minimized, "Rounded")]
+    [InlineData("rounded", true, WindowState.Maximized, "Square")]
+    [InlineData("rounded", true, WindowState.FullScreen, "Square")]
+    [InlineData("rounded", false, WindowState.Normal, "System")]
+    [InlineData("rounded", false, WindowState.Maximized, "System")]
+    [InlineData("rectangle", true, WindowState.Normal, "System")]
+    [InlineData("rectangle", false, WindowState.Normal, "System")]
+    public void TheOutlineFollowsTheShapeThePlatformAndTheWindowState(
+        string shape, bool transparent, WindowState state, string expected) =>
+        Assert.Equal(Enum.Parse<WindowOutline>(expected), WindowFrame.Decide(shape, transparent, state));
 
     [Fact]
     public void TooManyImagesAreRefused()
@@ -595,7 +953,10 @@ public sealed class SkinPackageTests : IDisposable
     public void TheOpenDeckSkinChoosesAnAppearanceForEveryControl()
     {
         SkinPackage openDeck = SkinCatalog.BuiltIn().Single(e => e.Id == "opendeck").Package;
-        foreach (SkinControlSlot slot in SkinControls.Slots)
+        // Deck keeps the tick box and its source chips as keys: a check box as
+        // a key and a chip as a badge are for skins that draw every switch as
+        // a key and every indicator as a display, and Deck's look predates them.
+        foreach (SkinControlSlot slot in SkinControls.Slots.Where(s => s.Name is not ("check" or "chip")))
         {
             string variant = Assert.Contains(slot.Name, openDeck.Controls);
             Assert.NotEqual(slot.Default, variant);
@@ -688,6 +1049,97 @@ public sealed class SkinPackageTests : IDisposable
         // leaving the window half painted.
         Assert.Empty(broken.Package.Tokens);
     }
+
+    /// <summary>
+    /// A skin.json that is a pipe, or a link to a device that never ends, is
+    /// reported broken at once. The catalogue runs at every launch whatever skin
+    /// is chosen, so it must neither wait on the open nor read without end.
+    /// </summary>
+    [Theory]
+    [InlineData("pipe")]
+    [InlineData("device")]
+    public async Task ASkinDocumentThatIsNotARegularFileIsBrokenWithoutBeingRead(string kind)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string folder = Skin("home", "special", "{}");
+        string file = Path.Combine(folder, "skin.json");
+        SpecialFile.Make(file, kind);
+
+        (SkinEntry? entry, long allocated) = await SpecialFile.Promptly(file, kind, () =>
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            SkinEntry? read = SkinCatalog.Read(folder, "special", SkinOrigin.User);
+            return (read, GC.GetAllocatedBytesForCurrentThread() - before);
+        });
+
+        Assert.NotNull(entry);
+        Assert.False(entry.Usable);
+        Assert.Contains("not a regular file", Assert.Single(entry.Errors));
+        Assert.True(allocated < 1024 * 1024, $"{allocated} bytes allocated");
+    }
+
+    [Fact]
+    public async Task DiscoveryListsTheGoodSkinsBesideOnesThatAreNotRegularFiles()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        Skin("home", "mine", Doc(Tok("Ox.Text.Primary", "\"#111111\"")));
+        string pipe = Path.Combine(Skin("home", "piped", "{}"), "skin.json");
+        string device = Path.Combine(Skin("home", "endless", "{}"), "skin.json");
+        SpecialFile.Make(pipe, "pipe");
+        SpecialFile.Make(device, "device");
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", Path.Combine(_root, "home"));
+        Environment.SetEnvironmentVariable("XDG_DATA_DIRS", Path.Combine(_root, "none"));
+
+        IReadOnlyList<SkinEntry> found = await SpecialFile.Promptly(pipe, "pipe", SkinCatalog.Discover);
+
+        Assert.True(Assert.Single(found, e => e.Id == "mine").Usable);
+        Assert.False(Assert.Single(found, e => e.Id == "piped").Usable);
+        Assert.False(Assert.Single(found, e => e.Id == "endless").Usable);
+    }
+
+    [Fact]
+    public void AnOversizedSkinDocumentKeepsItsSizeMessage()
+    {
+        string folder = Skin("home", "large", new string(' ', SkinFormat.MaxDocumentBytes + 1));
+        SkinEntry entry = SkinCatalog.Read(folder, "large", SkinOrigin.User)!;
+        Assert.False(entry.Usable);
+        Assert.Equal($"skin.json is larger than the {SkinFormat.MaxDocumentBytes / 1024} KB limit.", Assert.Single(entry.Errors));
+    }
+
+    /// <summary>
+    /// A skin.json may be a link to a regular file, inside the folder or out of
+    /// it, as when a skin under development lives in its own repository. The
+    /// same limits apply to what it names.
+    /// </summary>
+    [Fact]
+    public void ASkinDocumentLinkedToARegularFileIsRead()
+    {
+        string source = Path.Combine(_root, "work", "skin.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        File.WriteAllText(source, Doc(Tok("Ox.Text.Primary", "\"#123456\"")));
+        string folder = Path.Combine(_root, "home", "openxlr", "skins", "linked");
+        Directory.CreateDirectory(folder);
+        File.CreateSymbolicLink(Path.Combine(folder, "skin.json"), source);
+
+        SkinEntry entry = SkinCatalog.Read(folder, "linked", SkinOrigin.User)!;
+        Assert.True(entry.Usable);
+        Assert.Equal(Color.Parse("#123456"), ((SkinSolid)entry.Package.Tokens["Ox.Text.Primary"]).Color);
+    }
+
+    [Fact]
+    public async Task AnImageThatIsAPipeIsNotOpened()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string folder = Skin("home", "piped-art", "{}");
+        Directory.CreateDirectory(Path.Combine(folder, "art"));
+        string image = Path.Combine(folder, "art", "plate.png");
+        SpecialFile.Make(image, "pipe");
+        var assets = new SkinFolderAssets(folder);
+
+        Stream? stream = await SpecialFile.Promptly(image, "pipe", () => assets.Open("art/plate.png"));
+        Assert.Null(stream);
+    }
+
 
     /// <summary>
     /// An installed skin carries its layout through the catalogue to the
@@ -1167,6 +1619,8 @@ public sealed class SkinPackageTests : IDisposable
         {
             SkinSolid solid => [solid.Color],
             SkinGradient gradient => [.. gradient.Stops.Select(s => s.Color)],
+            // An image is read at the colour the skin gives for it, its average.
+            SkinImage { Fallback: { } colour } => [colour],
             _ => throw new InvalidOperationException($"{token} is not a colour in {entry.Id}"),
         };
     }

@@ -4,8 +4,14 @@ openxlr for Ubuntu
 After installing:
 
  1. Replug your interface once so the udev rule applies.
- 2. Start the daemon:  systemctl --user enable --now openxlr-daemon
- 3. Start the mixer:   openxlr   (or from your application menu)
+ 2. Log out and back in, or run  systemctl --user restart wireplumber,
+    so the packaged WirePlumber rules load.
+ 3. Start the daemon:  systemctl --user enable --now openxlr-daemon
+ 4. Start the mixer:   openxlr   (or from your application menu)
+
+On GNOME on Wayland, routing the focused application needs the packaged
+OpenXLR Focus extension:  gnome-extensions enable openxlr-focus@emaspa.github.com
+and a new login.
 
 Packages built for WirePlumber 0.4, including Ubuntu 24.04, include an owned
 node state rule under /usr/share/wireplumber/main.lua.d. It keeps old desktop
@@ -35,10 +41,14 @@ to work.
 Inserts on XLR inputs and mixes support LV2, CLAP and VST3. The package
 includes the native helper for CLAP/VST3 and plugin editors. Install
 compatible plugins separately; lsp-plugins-lv2 supplies LV2 effects.
-Windows VST3/CLAP additionally need Wine and yabridge. The optional
-openxlr-yabridge companion has a separate build/artifact workflow and
-private wrappers; it is not automatically installed with openxlr.
+Windows VST3/CLAP additionally need Wine.
+OpenXLR's own Windows plugin host, /usr/lib/openxlr/daemon/openxlr-winhost.exe,
+is part of this package and runs them by default. It runs a plugin under
+Wine, which is only suggested, so install wine when nothing else brings it.
+The optional openxlr-yabridge companion has a separate build/artifact
+workflow and private wrappers; it is not automatically installed with
+openxlr.
 
-Manual and bridge setup:
+Manual, Windows plugins:
 https://github.com/emaspa/openxlr/blob/main/docs/manual.md#windows-plugins
 For matching release documentation, select the installed version's tag.

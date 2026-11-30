@@ -3,10 +3,16 @@
 // and the host services a CLAP plugin expects: timers, file descriptors,
 // thread checks and a log. Also the scanner that describes a bundle for the
 // daemon's catalogue, in a process of its own so a bad plugin costs nothing.
+//
+// The Windows plugin host (winhost/) builds this file for Windows and runs
+// and describes a Windows plugin with it. Two places differ there: the
+// loader's header below, and the kind of window an editor is.
 #include "host.h"
 
 #include <clap/clap.h>
+#ifndef _WIN32  // the Windows plugin host brings its own (winhost/shim.h)
 #include <dlfcn.h>
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,7 +29,25 @@ enum {
   MAX_PORT_CHANNELS = 8
 };
 
+// The window an editor is shown in, which is also the window a plugin is
+// asked about when the question is whether it has an editor: an X11 window,
+// or in the Windows plugin host's build a window of Windows' own.
+#ifdef _WIN32
+static const char *const editor_api = CLAP_WINDOW_API_WIN32;
+static void editor_parent(clap_window_t *window, unsigned long handle) {
+  window->win32 = (void *)(uintptr_t)handle;
+}
+#else
+static const char *const editor_api = CLAP_WINDOW_API_X11;
+static void editor_parent(clap_window_t *window, unsigned long handle) {
+  window->x11 = handle;
+}
+#endif
+
 typedef struct Clap Clap;
+
+// Where an in-place restart stands; see clap_restart.
+enum { RESTART_NONE, RESTART_HOLD, RESTART_HELD };
 
 typedef struct {
   clap_id id;
@@ -58,9 +82,32 @@ struct Clap {
   const clap_plugin_posix_fd_support_t *fd_support;
   Param *records;
   uint32_t record_count;
-  bool activated, gui_created, gui_closed;
+  bool activated, gui_created;  // main thread only
+  // What the plugin asked of its editor, from any thread. X is only ever
+  // called from the main thread, so a request is recorded here and carried
+  // out there: at once when it came from the main thread, otherwise when
+  // gui_wake brings the main loop round. The latest size wins; show and hide
+  // are one pending choice, the latest again. A size is width << 32 | height,
+  // and 0 means none is waiting.
+  _Atomic uint64_t gui_resize;
+  _Atomic int gui_visibility;
+  _Atomic bool gui_closed, gui_destroyed;
+  struct spa_source *gui_wake;
   _Atomic bool processing;  // start_processing has run, on the audio thread
+  // CLAP forbids a parameter flush beside process. The main thread flushes
+  // only while nothing is processing, but the audio thread may start just
+  // after the main thread has looked, so a test of `processing` cannot settle
+  // it. Each side raises its own flag and then reads the other's, and at most
+  // one goes on: the main thread holds `flushing` up through a flush, the
+  // audio thread holds `entering` up from before start_processing until it
+  // has stopped processing again.
+  _Atomic bool flushing, entering;
   _Atomic bool callback_requested, flush_requested;
+  // A restart the plugin asked for, from any thread, and how far the host
+  // has got with it: the main thread moves NONE to HOLD and HELD to NONE,
+  // the audio thread HOLD to HELD.
+  _Atomic bool restart_requested;
+  _Atomic int restart;
   // The plugin's latency, read once after activation and again only after
   // the plugin says it changed.
   uint32_t latency_samples;
@@ -83,6 +130,13 @@ struct Clap {
   // in_list and answers through out_list; neither allocates.
   clap_event_param_value_t in_events[MAX_EVENTS];
   uint32_t in_count;
+  // The plugin's own bypass parameter, flagged CLAP_PARAM_IS_BYPASS. The
+  // chain's Bypass already takes a plugin out of the chain, so this one is
+  // not offered as a control; the first process call after a load sets it
+  // to "processing", and from then on only the plugin's own editor moves it.
+  bool has_bypass, bypass_reset;
+  clap_id bypass_id;
+  void *bypass_cookie;
   clap_input_events_t in_list;
   clap_output_events_t out_list;
 };
@@ -128,29 +182,68 @@ static void params_request_flush(const clap_host_t *host) {
 static const clap_host_params_t params_extension = {
     params_rescan, params_clear, params_request_flush};
 
+// The host never reads a CLAP editor's resize hints: the frame follows the
+// size the plugin gives its own window. So there is nothing to refresh, and
+// nothing here touches X or the editor's state.
 static void gui_resize_hints_changed(const clap_host_t *host) {}
 
+enum { GUI_VISIBILITY_NONE, GUI_VISIBILITY_SHOW, GUI_VISIBILITY_HIDE };
+
+// Carry out what the plugin asked of its editor. Main thread only: this is
+// where the X calls happen. With no editor open the host's calls do nothing.
+static void clap_gui_requests(Clap *c) {
+  uint64_t size = atomic_exchange(&c->gui_resize, 0);
+  if (size)
+    host_resize_editor(c->h, (unsigned)(size >> 32), (unsigned)(size & 0xffffffffu));
+  int visibility = atomic_exchange(&c->gui_visibility, GUI_VISIBILITY_NONE);
+  if (visibility != GUI_VISIBILITY_NONE)
+    host_show_editor(c->h, visibility == GUI_VISIBILITY_SHOW);
+}
+
+static void gui_requests_due(void *data, uint64_t count) { clap_gui_requests(data); }
+
+// A request is always recorded first, so one made on the main thread also
+// overrides an older one still waiting from another thread.
+static void gui_request_arrived(Clap *c) {
+  if (host_on_main_thread(c->h))
+    clap_gui_requests(c);
+  else if (c->gui_wake)
+    pw_loop_signal_event(host_loop(c->h), c->gui_wake);
+}
+
+// CLAP lets these come from any thread. Off the main thread the answer is
+// that the request was taken, as CLAP allows, and it is carried out shortly
+// after; a size the host cannot give is simply not given.
 static bool gui_request_resize(const clap_host_t *host, uint32_t width,
                                uint32_t height) {
-  host_resize_editor(of(host)->h, width, height);
+  Clap *c = of(host);
+  atomic_store(&c->gui_resize, (uint64_t)width << 32 | height);
+  gui_request_arrived(c);
   return true;
 }
 
 static bool gui_request_show(const clap_host_t *host) {
-  host_show_editor(of(host)->h, true);
+  Clap *c = of(host);
+  atomic_store(&c->gui_visibility, GUI_VISIBILITY_SHOW);
+  gui_request_arrived(c);
   return true;
 }
 
 static bool gui_request_hide(const clap_host_t *host) {
-  host_show_editor(of(host)->h, false);
+  Clap *c = of(host);
+  atomic_store(&c->gui_visibility, GUI_VISIBILITY_HIDE);
+  gui_request_arrived(c);
   return true;
 }
 
+// Also from any thread. The editor is closed on the next idle pass, on the
+// main thread; a plugin that destroyed its editor is still sent destroy,
+// which CLAP asks for as the acknowledgement, but not hide.
 static void gui_closed(const clap_host_t *host, bool was_destroyed) {
   Clap *c = of(host);
-  c->gui_closed = true;
   if (was_destroyed)
-    c->gui_created = false;
+    atomic_store(&c->gui_destroyed, true);
+  atomic_store(&c->gui_closed, true);
 }
 
 static const clap_host_gui_t gui_extension = {
@@ -283,6 +376,21 @@ static bool fd_unregister(const clap_host_t *host, int fd) {
 static const clap_host_posix_fd_support_t fd_extension = {
     fd_register, fd_modify, fd_unregister};
 
+// Remove every timer and descriptor the plugin registered, without telling
+// it; a later unregister of one of them is refused, as for any unknown id.
+static void stop_watches(Clap *c) {
+  for (int i = 0; i < MAX_TIMERS; ++i)
+    if (c->timers[i].source) {
+      pw_loop_destroy_source(host_loop(c->h), c->timers[i].source);
+      c->timers[i].source = NULL;
+    }
+  for (int i = 0; i < MAX_FDS; ++i)
+    if (c->fds[i].source) {
+      pw_loop_destroy_source(host_loop(c->h), c->fds[i].source);
+      c->fds[i].source = NULL;
+    }
+}
+
 static void state_mark_dirty(const clap_host_t *host) {}
 
 static const clap_host_state_t state_extension = {state_mark_dirty};
@@ -328,8 +436,13 @@ static const void *host_get_extension(const clap_host_t *host,
   return NULL;
 }
 
+// CLAP's answer to a change only a fresh activation can make, a new
+// latency most often: the host deactivates the plugin and activates it
+// again. That is done in place on the main thread (clap_restart), not by
+// replacing the process, so the plugin keeps its parameters and its editor.
+// This may be called from any thread, the audio thread included.
 static void host_request_restart(const clap_host_t *host) {
-  host_fail(of(host)->h, "the plugin asked to be restarted");
+  atomic_store(&of(host)->restart_requested, true);
 }
 
 static void host_request_process(const clap_host_t *host) {}
@@ -406,6 +519,10 @@ typedef struct {
   uint32_t count;          // ports the plugin declares in this direction
   uint32_t main;           // index of the main one
   uint32_t main_channels;  // its channel count, which is what the catalogue shows
+  // Every port's channel count, read once and bounded. The loader lays out
+  // its buffers from these and never asks the plugin a second time, so an
+  // answer that changes between two reads cannot reach the arrays.
+  uint32_t channels[MAX_PORTS];
 } PortLayout;
 
 // Read one direction's layout and say whether this host can carry it. The
@@ -443,6 +560,7 @@ static bool clap_layout(const clap_plugin_t *plugin,
                side, i, info.channel_count, MAX_PORT_CHANNELS);
       return false;
     }
+    out->channels[i] = info.channel_count;
     if (!flagged && ((info.flags & CLAP_AUDIO_PORT_IS_MAIN) || i == 0)) {
       flagged = (info.flags & CLAP_AUDIO_PORT_IS_MAIN) != 0;
       out->main = i;
@@ -477,13 +595,10 @@ static bool clap_map_ports(Clap *c, Host *h,
   float *(*channels)[MAX_PORT_CHANNELS] = input ? c->in_channels : c->out_channels;
   float *spare = input ? c->quiet : c->discard;
   for (uint32_t i = 0; i < layout.count; ++i) {
-    clap_audio_port_info_t info;
-    if (!ports->get(c->plugin, i, input, &info))
-      return false;   // clap_layout already read every port; a change now is a refusal
-    for (uint32_t k = 0; k < info.channel_count; ++k)
+    for (uint32_t k = 0; k < layout.channels[i]; ++k)
       channels[i][k] = spare;
     buses[i].data32 = channels[i];
-    buses[i].channel_count = info.channel_count;
+    buses[i].channel_count = layout.channels[i];
   }
   if (input) {
     c->in_bus_count = layout.count;
@@ -515,6 +630,9 @@ static bool clap_load(Host *h, char **arguments) {
   };
   c->in_list = (clap_input_events_t){c, in_size, in_get};
   c->out_list = (clap_output_events_t){c, out_push};
+  // Before the plugin exists, since it may ask for its editor from a thread
+  // of its own as soon as it does. Without it, the tick carries requests out.
+  c->gui_wake = pw_loop_add_event(host_loop(h), gui_requests_due, c);
   if (!open_bundle(c, arguments[0]))
     return false;
   const clap_plugin_factory_t *factory = factory_of(c);
@@ -553,8 +671,15 @@ static bool clap_load(Host *h, char **arguments) {
       return false;
     for (uint32_t i = 0; i < count; ++i) {
       clap_param_info_t info;
-      if (!c->params->get_info(c->plugin, i, &info) ||
-          (info.flags & CLAP_PARAM_IS_HIDDEN))
+      if (!c->params->get_info(c->plugin, i, &info))
+        continue;
+      if ((info.flags & CLAP_PARAM_IS_BYPASS) && !c->has_bypass) {
+        c->has_bypass = c->bypass_reset = true;
+        c->bypass_id = info.id;
+        c->bypass_cookie = info.cookie;
+        continue;
+      }
+      if (info.flags & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_BYPASS))
         continue;
       Param *p = &c->records[c->record_count];
       p->id = info.id;
@@ -571,14 +696,14 @@ static bool clap_load(Host *h, char **arguments) {
       c->record_count++;
     }
   }
-  h->has_editor = c->gui && c->gui->is_api_supported(c->plugin,
-                                                    CLAP_WINDOW_API_X11, false);
+  h->has_editor = c->gui && c->gui->is_api_supported(c->plugin, editor_api, false);
   return true;
 }
 
 static bool clap_activate(Host *h) {
   Clap *c = h->impl;
-  if (!c->plugin->activate(c->plugin, h->rate, 1, MAX_FRAMES)) {
+  uint32_t most = host_max_block(h);
+  if (!c->plugin->activate(c->plugin, h->rate, h->own_block ? most : 1, most)) {
     fputs("the plugin refused to activate\n", stderr);
     return false;
   }
@@ -597,6 +722,7 @@ static void clap_deactivate(Host *h) {
   // cycle, which every plugin tested tolerates.
   if (atomic_exchange(&c->processing, false))
     c->plugin->stop_processing(c->plugin);
+  atomic_store(&c->entering, false);
   c->plugin->deactivate(c->plugin);
   c->activated = false;
 }
@@ -607,12 +733,9 @@ static void clap_unload(Host *h) {
   // its timers and FDs there. The stopped loop cannot dispatch callbacks.
   if (c->plugin)
     c->plugin->destroy(c->plugin);
-  for (int i = 0; i < MAX_TIMERS; ++i)
-    if (c->timers[i].source)
-      pw_loop_destroy_source(host_loop(h), c->timers[i].source);
-  for (int i = 0; i < MAX_FDS; ++i)
-    if (c->fds[i].source)
-      pw_loop_destroy_source(host_loop(h), c->fds[i].source);
+  stop_watches(c);
+  if (c->gui_wake)
+    pw_loop_destroy_source(host_loop(h), c->gui_wake);
   if (c->entry)
     c->entry->deinit();
   if (c->library)
@@ -629,6 +752,21 @@ static void clap_unload(Host *h) {
 static void clap_process_audio(Host *h, uint32_t frames, float *const *in,
                                float *const *out) {
   Clap *c = h->impl;
+  // A restart is under way: let go of the plugin and play silence until the
+  // main thread has activated it again. stop_processing belongs here, on
+  // the audio thread, before the plugin may be deactivated.
+  int restart = atomic_load(&c->restart);
+  if (restart != RESTART_NONE) {
+    if (restart == RESTART_HOLD) {
+      if (atomic_exchange(&c->processing, false))
+        c->plugin->stop_processing(c->plugin);
+      atomic_store(&c->entering, false);
+      atomic_store(&c->restart, RESTART_HELD);
+    }
+    for (unsigned i = 0; i < h->channels; ++i)
+      memset(out[i], 0, frames * sizeof(float));
+    return;
+  }
   // Only the main ports change from cycle to cycle; the spare ones were
   // pointed at their buffers when the layout was mapped at load.
   for (unsigned i = 0; i < h->channels; ++i) {
@@ -636,7 +774,18 @@ static void clap_process_audio(Host *h, uint32_t frames, float *const *in,
     c->out_channels[c->main_out][i] = out[i];
   }
   if (!atomic_load(&c->processing)) {
+    // A flush under way on the main thread keeps the plugin: this block is
+    // silence, and the next one tries again.
+    atomic_store(&c->entering, true);
+    if (atomic_load(&c->flushing)) {
+      atomic_store(&c->entering, false);
+      for (unsigned i = 0; i < h->channels; ++i)
+        memset(out[i], 0, frames * sizeof(float));
+      return;
+    }
     if (!c->plugin->start_processing(c->plugin)) {
+      atomic_store(&c->entering, false);
+      host_processing_result(h, false, frames);
       for (unsigned i = 0; i < h->channels; ++i)
         memset(out[i], 0, frames * sizeof(float));
       return;
@@ -665,6 +814,21 @@ static void clap_process_audio(Host *h, uint32_t frames, float *const *in,
     };
     p->last_sent = desired;
   }
+  if (c->bypass_reset && c->in_count < MAX_EVENTS) {
+    clap_event_param_value_t *e = &c->in_events[c->in_count++];
+    *e = (clap_event_param_value_t){
+        .header = {sizeof(*e), 0, CLAP_CORE_EVENT_SPACE_ID,
+                   CLAP_EVENT_PARAM_VALUE, 0},
+        .param_id = c->bypass_id,
+        .cookie = c->bypass_cookie,
+        .note_id = -1,
+        .port_index = -1,
+        .channel = -1,
+        .key = -1,
+        .value = 0.0,
+    };
+    c->bypass_reset = false;
+  }
   clap_process_t process = {
       .steady_time = c->steady,
       .frames_count = frames,
@@ -678,6 +842,7 @@ static void clap_process_audio(Host *h, uint32_t frames, float *const *in,
   };
   clap_process_status status = c->plugin->process(c->plugin, &process);
   c->steady += frames;
+  host_processing_result(h, status != CLAP_PROCESS_ERROR, frames);
   if (status == CLAP_PROCESS_ERROR)
     for (unsigned i = 0; i < h->channels; ++i)
       memset(out[i], 0, frames * sizeof(float));
@@ -690,16 +855,57 @@ static void on_main_thread(void *p) {
   c->plugin->on_main_thread(c->plugin);
 }
 
+// The restart the plugin asked for, one step per tick. First the audio
+// thread is asked to let go; on its next block it stops processing and plays
+// silence from then on. Once it has, the plugin is deactivated and activated
+// again with the same rate and block sizes, and its latency is read anew,
+// which the tick reports like any other change. The audio thread starts
+// processing again on the block after that. Nothing here touches the editor,
+// which CLAP keeps apart from activation. A node with no cycles running
+// holds the request until audio comes back, since nothing can say the audio
+// thread is not about to call the plugin. A request made while the plugin
+// is being deactivated or activated is answered by that same restart.
+static void clap_restart(Host *h, Clap *c) {
+  int state = atomic_load(&c->restart);
+  if (state == RESTART_NONE) {
+    if (atomic_exchange(&c->restart_requested, false) && c->activated)
+      atomic_store(&c->restart, RESTART_HOLD);
+    return;
+  }
+  if (state != RESTART_HELD)
+    return;
+  c->plugin->deactivate(c->plugin);
+  c->activated = false;
+  if (!clap_activate(h)) {
+    // Still held, so the audio thread never calls the inactive plugin.
+    host_fail(h, "the plugin did not activate again after asking for a restart");
+    return;
+  }
+  atomic_store(&c->restart_requested, false);
+  atomic_store(&c->restart, RESTART_NONE);
+  fputs("trace: the plugin asked for a restart and was activated again\n", stderr);
+}
+
 static void clap_main_thread(Host *h) {
   Clap *c = h->impl;
+  clap_restart(h, c);
+  clap_gui_requests(c);  // in case the wake was missed
   if (atomic_exchange(&c->callback_requested, false))
     host_run_guarded(h, on_main_thread, c);
   // A plugin that is not being processed flushes parameter changes here
-  // instead; once the node runs, every process call carries them.
+  // instead; once the node runs, every process call carries them. If the
+  // audio thread is entering the plugin (see `flushing`), the flush gives way
+  // and stays requested for the next tick.
   if (atomic_exchange(&c->flush_requested, false) && c->params &&
       !atomic_load(&c->processing)) {
-    c->in_count = 0;
-    c->params->flush(c->plugin, &c->in_list, &c->out_list);
+    atomic_store(&c->flushing, true);
+    if (atomic_load(&c->entering))
+      atomic_store(&c->flush_requested, true);
+    else {
+      c->in_count = 0;
+      c->params->flush(c->plugin, &c->in_list, &c->out_list);
+    }
+    atomic_store(&c->flushing, false);
   }
   // CLAP get_value is main-thread only. Read-only meters still refresh
   // with the host's status tick, without calling plugin queries from audio.
@@ -717,29 +923,56 @@ static bool clap_editor_open(Host *h) {
   Clap *c = h->impl;
   if (!h->has_editor)
     return false;
-  if (!c->gui->create(c->plugin, CLAP_WINDOW_API_X11, false))
+  if (!c->gui->create(c->plugin, editor_api, false))
     return false;
   c->gui_created = true;
-  c->gui_closed = false;
-  c->gui->set_scale(c->plugin, 1.0);
+  atomic_store(&c->gui_closed, false);
+  atomic_store(&c->gui_destroyed, false);
+  c->gui->set_scale(c->plugin, host_editor_scale(h));
   uint32_t width = 0, height = 0;
   if (c->gui->get_size(c->plugin, &width, &height) && width && height)
     host_resize_editor(h, width, height);
-  clap_window_t window = {.api = CLAP_WINDOW_API_X11, .x11 = h->window};
+  clap_window_t window = {.api = editor_api};
+  editor_parent(&window, h->window);
   if (!c->gui->set_parent(c->plugin, &window)) {
     c->gui->destroy(c->plugin);
     c->gui_created = false;
     return false;
   }
+#ifdef _WIN32
+  host_set_editor_resizable(h, c->gui->can_resize(c->plugin));
+#endif
   c->gui->show(c->plugin);
   return true;
 }
+
+#ifdef _WIN32
+// A Windows editor sits in a window of the host's and hears of a new size
+// only through these calls. On Linux the frame resizes the plugin's own X11
+// window, and that is what a plugin follows there.
+static void clap_editor_constrain(Host *h, unsigned *width, unsigned *height) {
+  Clap *c = h->impl;
+  uint32_t fitted_width = *width, fitted_height = *height;
+  if (c->gui_created &&
+      c->gui->adjust_size(c->plugin, &fitted_width, &fitted_height)) {
+    *width = fitted_width;
+    *height = fitted_height;
+  }
+}
+
+static void clap_editor_resized(Host *h, unsigned width, unsigned height) {
+  Clap *c = h->impl;
+  if (c->gui_created)
+    c->gui->set_size(c->plugin, width, height);
+}
+#endif
 
 static void clap_editor_close(Host *h) {
   Clap *c = h->impl;
   if (!c->gui_created)
     return;
-  c->gui->hide(c->plugin);
+  if (!atomic_exchange(&c->gui_destroyed, false))
+    c->gui->hide(c->plugin);
   c->gui->destroy(c->plugin);
   c->gui_created = false;
 }
@@ -747,10 +980,17 @@ static void clap_editor_close(Host *h) {
 static void clap_editor_lost(Host *h) {
   // The plugin's window is inside a display that is gone; destroying it
   // would go through that display. It stays until this process exits.
-  ((Clap *)h->impl)->gui_created = false;
+  // CLAP does not say which timers and descriptors serve the editor, and
+  // those that do would keep firing against the dead display, a hung-up
+  // descriptor on every loop pass, so all of them stop.
+  Clap *c = h->impl;
+  c->gui_created = false;
+  stop_watches(c);
 }
 
-static bool clap_editor_idle(Host *h) { return ((Clap *)h->impl)->gui_closed; }
+static bool clap_editor_idle(Host *h) {
+  return atomic_load(&((Clap *)h->impl)->gui_closed);
+}
 
 static uint32_t clap_latency(Host *h) {
   Clap *c = h->impl;
@@ -773,7 +1013,12 @@ const Backend clap_backend = {
     .editor_idle = clap_editor_idle,
     .editor_lost = clap_editor_lost,
     .editor_focus = NULL,   // CLAP has no call for it
+#ifdef _WIN32
+    .editor_resized = clap_editor_resized,
+    .editor_constrain = clap_editor_constrain,
+#else
     .editor_resized = NULL,
+#endif
     .main_thread = clap_main_thread,
     .unload = clap_unload,
     .latency = clap_latency,
@@ -781,20 +1026,6 @@ const Backend clap_backend = {
 };
 
 // --- the scanner ------------------------------------------------------------
-
-static void json_string(const char *s) {
-  putchar('"');
-  for (; s && *s; ++s) {
-    unsigned char ch = (unsigned char)*s;
-    if (ch == '"' || ch == '\\')
-      printf("\\%c", ch);
-    else if (ch < 0x20)
-      printf("\\u%04x", ch);
-    else
-      putchar(ch);
-  }
-  putchar('"');
-}
 
 static bool scan_main_thread(const clap_host_t *host) { return true; }
 static bool scan_audio_thread(const clap_host_t *host) { return false; }
@@ -815,8 +1046,8 @@ static void scan_nothing(const clap_host_t *host) {}
 // Describe every plugin in one bundle as JSON, for the daemon's catalogue.
 // Each plugin is created and destroyed once so its ports and parameters can
 // be read; a plugin that crashes takes this process, and only this bundle,
-// with it.
-int clap_scan(const char *file) {
+// with it. The description goes to `out` and names the bundle by `name`.
+int clap_scan(const char *file, const char *name, FILE *out) {
   // Like the VST3 scanner, phases are always visible in a failed log.
   // Port, editor support and parameter queries share one bounded marker.
   fputs("trace: scan CLAP: module load\n", stderr);
@@ -842,9 +1073,9 @@ int clap_scan(const char *file) {
       .request_process = scan_nothing,
       .request_callback = scan_nothing,
   };
-  printf("{\"file\":");
-  json_string(file);
-  printf(",\"plugins\":[");
+  fprintf(out, "{\"file\":");
+  json_text(out, name);
+  fprintf(out, ",\"plugins\":[");
   uint32_t count = factory->get_plugin_count(factory);
   bool first = true;
   for (uint32_t i = 0; i < count; ++i) {
@@ -861,18 +1092,18 @@ int clap_scan(const char *file) {
       plugin->destroy(plugin);
       continue;
     }
-    printf("%s{\"id\":", first ? "" : ",");
+    fprintf(out, "%s{\"id\":", first ? "" : ",");
     first = false;
-    json_string(d->id);
-    printf(",\"name\":");
-    json_string(d->name ? d->name : d->id);
-    printf(",\"vendor\":");
-    json_string(d->vendor ? d->vendor : "");
-    printf(",\"features\":[");
+    json_text(out, d->id);
+    fprintf(out, ",\"name\":");
+    json_text(out, d->name ? d->name : d->id);
+    fprintf(out, ",\"vendor\":");
+    json_text(out, d->vendor ? d->vendor : "");
+    fprintf(out, ",\"features\":[");
     for (const char *const *f = d->features; f && *f; ++f) {
       if (f != d->features)
-        putchar(',');
-      json_string(*f);
+        fputc(',', out);
+      json_text(out, *f);
     }
     fprintf(stderr, "trace: scan CLAP plugin %u: ports, GUI support and parameters\n", i);
     const clap_plugin_audio_ports_t *ports =
@@ -890,44 +1121,49 @@ int clap_scan(const char *file) {
     char in_why[256] = "", out_why[256] = "";
     bool ins = clap_layout(plugin, ports, true, 0, &in_layout, in_why, sizeof(in_why));
     bool outs = clap_layout(plugin, ports, false, 0, &out_layout, out_why, sizeof(out_why));
-    printf("],\"audioIns\":%u,\"audioOuts\":%u", in_layout.main_channels,
-           out_layout.main_channels);
+    fprintf(out, "],\"audioIns\":%u,\"audioOuts\":%u", in_layout.main_channels,
+            out_layout.main_channels);
     if (!ins || !outs) {
-      printf(",\"layoutRefused\":");
-      json_string(!ins ? in_why : out_why);   // the input's reason first, as the loader reports it
+      fprintf(out, ",\"layoutRefused\":");
+      json_text(out, !ins ? in_why : out_why);   // the input's reason first, as the loader reports it
     }
     const clap_plugin_gui_t *gui = plugin->get_extension(plugin, CLAP_EXT_GUI);
-    printf(",\"gui\":%s",
-           gui && gui->is_api_supported(plugin, CLAP_WINDOW_API_X11, false)
-               ? "true"
-               : "false");
-    printf(",\"params\":[");
+    fprintf(out, ",\"gui\":%s",
+            gui && gui->is_api_supported(plugin, editor_api, false) ? "true"
+                                                                    : "false");
+    fprintf(out, ",\"params\":[");
     const clap_plugin_params_t *params =
         plugin->get_extension(plugin, CLAP_EXT_PARAMS);
     uint32_t parameters = params ? params->count(plugin) : 0;
     bool first_param = true;
     for (uint32_t p = 0; p < parameters; ++p) {
       clap_param_info_t info;
+      // The plugin's own bypass is left out: the chain has a Bypass of its own.
+      // So is a parameter with a NaN or infinite bound or default, which has
+      // no JSON number and no usable range, as the LV2 scanner does.
       if (!params->get_info(plugin, p, &info) ||
-          (info.flags & CLAP_PARAM_IS_HIDDEN))
+          (info.flags & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_BYPASS)) ||
+          !isfinite(info.min_value) || !isfinite(info.max_value) ||
+          !isfinite(info.default_value))
         continue;
-      printf("%s{\"id\":%u,\"name\":", first_param ? "" : ",", info.id);
+      fprintf(out, "%s{\"id\":%u,\"name\":", first_param ? "" : ",", info.id);
       first_param = false;
-      json_string(info.name);
-      printf(",\"module\":");
-      json_string(info.module);
-      printf(",\"min\":%.9g,\"max\":%.9g,\"default\":%.9g,\"readonly\":%s,"
-             "\"stepped\":%s,\"enum\":%s}",
-             info.min_value, info.max_value, info.default_value,
-             (info.flags & CLAP_PARAM_IS_READONLY) ? "true" : "false",
-             (info.flags & CLAP_PARAM_IS_STEPPED) ? "true" : "false",
-             (info.flags & CLAP_PARAM_IS_ENUM) ? "true" : "false");
+      json_text(out, info.name);
+      fprintf(out, ",\"module\":");
+      json_text(out, info.module);
+      fprintf(out,
+              ",\"min\":%.9g,\"max\":%.9g,\"default\":%.9g,\"readonly\":%s,"
+              "\"stepped\":%s,\"enum\":%s}",
+              info.min_value, info.max_value, info.default_value,
+              (info.flags & CLAP_PARAM_IS_READONLY) ? "true" : "false",
+              (info.flags & CLAP_PARAM_IS_STEPPED) ? "true" : "false",
+              (info.flags & CLAP_PARAM_IS_ENUM) ? "true" : "false");
     }
-    printf("]}");
+    fprintf(out, "]}");
     fprintf(stderr, "trace: scan CLAP plugin %u: destroy\n", i);
     plugin->destroy(plugin);
   }
-  puts("]}");
+  fputs("]}\n", out);
   fputs("trace: scan CLAP: module release\n", stderr);
   c.entry->deinit();
   dlclose(c.library);

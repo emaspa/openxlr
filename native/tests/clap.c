@@ -25,6 +25,10 @@ typedef struct {
 } Side;
 
 static Side in_side, out_side;
+// A plugin that answers differently the second time: once this many port
+// readings have been answered, every later one claims far more channels
+// than a bus can hold. Zero answers truthfully throughout.
+static unsigned port_readings, honest_readings;
 static bool touched_every_bus;
 static uint32_t seen_in_count, seen_out_count;
 
@@ -40,6 +44,8 @@ static bool ap_get(const clap_plugin_t *p, uint32_t index, bool input,
   memset(info, 0, sizeof(*info));
   info->id = index;
   info->channel_count = s->channels[index];
+  if (honest_readings && ++port_readings > honest_readings)
+    info->channel_count = 1000;
   info->flags = (s->flag_main && index == s->main) ? CLAP_AUDIO_PORT_IS_MAIN : 0;
   info->port_type = CLAP_PORT_STEREO;
   info->in_place_pair = CLAP_INVALID_ID;
@@ -50,8 +56,11 @@ static const clap_plugin_audio_ports_t ap_ext = {ap_count, ap_get};
 
 static bool fake_init(const clap_plugin_t *p) { return true; }
 static void fake_destroy(const clap_plugin_t *p) {}
+static uint32_t activated_min, activated_max;
 static bool fake_activate(const clap_plugin_t *p, double r, uint32_t a,
                           uint32_t b) {
+  activated_min = a;
+  activated_max = b;
   return true;
 }
 static void fake_deactivate(const clap_plugin_t *p) {}
@@ -105,6 +114,23 @@ static clap_plugin_t fake = {.plugin_data = NULL,
                              .process = fake_process,
                              .get_extension = fake_ext,
                              .on_main_thread = fake_on_main};
+
+// The parameter events one process call carried for parameter 5.
+static unsigned bypass_events;
+static double bypass_value;
+static clap_process_status bypass_process(const clap_plugin_t *p,
+                                          const clap_process_t *pr) {
+  bypass_events = 0;
+  for (uint32_t i = 0; i < pr->in_events->size(pr->in_events); ++i) {
+    const clap_event_header_t *e = pr->in_events->get(pr->in_events, i);
+    if (e->type != CLAP_EVENT_PARAM_VALUE ||
+        ((const clap_event_param_value_t *)e)->param_id != 5)
+      continue;
+    ++bypass_events;
+    bypass_value = ((const clap_event_param_value_t *)e)->value;
+  }
+  return fake_process(p, pr);
+}
 
 // --- the harness ------------------------------------------------------------
 
@@ -243,6 +269,306 @@ static void latency_reports(void) {
   puts("PASS: CLAP latency is read at activation and reported once per change");
 }
 
+// A plugin that asks for a restart from its process call, the way one does
+// when its latency changes, and once more from inside its own activation.
+// The counts and states are atomics because the last part of the test calls
+// the plugin from two threads, as the host does.
+static const clap_host_t *restart_host;
+static _Atomic unsigned restart_activations, restart_deactivations,
+    restart_starts, restart_stops, restart_processed;
+static _Atomic bool restart_ask_in_process, restart_ask_in_activate,
+    restart_active, restart_processing;
+static bool restart_activate(const clap_plugin_t *p, double r, uint32_t a, uint32_t b) {
+  assert(!restart_active);
+  restart_active = true;
+  ++restart_activations;
+  if (restart_ask_in_activate) restart_host->request_restart(restart_host);
+  return true;
+}
+static void restart_deactivate(const clap_plugin_t *p) {
+  assert(restart_active && !restart_processing);  // stopped before deactivated
+  restart_active = false;
+  ++restart_deactivations;
+}
+static bool restart_start(const clap_plugin_t *p) {
+  assert(restart_active && !restart_processing);
+  restart_processing = true;
+  ++restart_starts;
+  return true;
+}
+static void restart_stop(const clap_plugin_t *p) {
+  assert(restart_processing);
+  restart_processing = false;
+  ++restart_stops;
+}
+static clap_process_status restart_process(const clap_plugin_t *p, const clap_process_t *pr) {
+  assert(restart_active && restart_processing);
+  ++restart_processed;
+  if (restart_ask_in_process) {
+    restart_ask_in_process = false;
+    restart_host->request_restart(restart_host);
+  }
+  return fake_process(p, pr);
+}
+
+// One block of 0.25 in; true when the plugin's answer came out, false when
+// the block was silence.
+static bool restart_block(Host *h) {
+  float left[64], right[64], in_left[64], in_right[64];
+  float *in[] = {in_left, in_right}, *out[] = {left, right};
+  for (unsigned n = 0; n < 64; ++n) in_left[n] = in_right[n] = .25f, left[n] = right[n] = -1;
+  clap_process_audio(h, 64, in, out);
+  bool silent = true, answered = true;
+  for (unsigned n = 0; n < 64; ++n) {
+    silent &= left[n] == 0 && right[n] == 0;
+    answered &= left[n] == .25f * 64 * 2 + (float)n && right[n] == left[n];
+  }
+  assert(silent != answered);
+  return answered;
+}
+
+typedef struct {
+  Host *h;
+  unsigned until;  // run until the plugin has been activated this often
+  _Atomic bool done;
+  unsigned answered;
+} RestartRun;
+
+static void *restart_audio(void *data) {
+  RestartRun *run = data;
+  for (unsigned block = 0; atomic_load(&restart_activations) < run->until; ++block) {
+    if (block % 50 == 0) atomic_store(&restart_ask_in_process, true);
+    run->answered += restart_block(run->h);
+  }
+  atomic_store(&run->done, true);
+  return NULL;
+}
+
+// The plugin asks for a restart while it runs. The host does it in place:
+// the audio thread stops processing and plays silence, the main thread
+// deactivates and activates it, the new latency is reported, and processing
+// starts again. The process never fails and the restart budget is not spent.
+static void restart_in_place(void) {
+  Host h = {.rate = 48000, .channels = 2, .backend = &clap_backend,
+            .main_thread = pthread_self()};
+  Clap *c = fresh(&h);
+  clap_plugin_t plugin = fake;
+  plugin.activate = restart_activate;
+  plugin.deactivate = restart_deactivate;
+  plugin.start_processing = restart_start;
+  plugin.stop_processing = restart_stop;
+  plugin.process = restart_process;
+  c->plugin = &plugin;
+  c->host = (clap_host_t){.host_data = c, .get_extension = host_get_extension,
+                          .request_restart = host_request_restart};
+  restart_host = &c->host;
+  c->latency = &latency_ext;
+  in_side = out_side = (Side){.count = 1, .channels = {2}, .main = 0, .flag_main = true};
+  assert(clap_map_ports(c, &h, &ap_ext, true));
+  assert(clap_map_ports(c, &h, &ap_ext, false));
+  fake_latency_samples = 256;
+  assert(clap_activate(&h));
+  assert(restart_block(&h) && restart_starts == 1);
+  atomic_store(&h.audio_left, 1);
+  assert(report_latency(&h) && h.reported_latency == 256);
+
+  restart_ask_in_process = true;
+  assert(restart_block(&h));  // the block that asked is still answered
+  fake_latency_samples = 512;
+  clap_main_thread(&h);  // asks the audio thread to let go
+  assert(restart_deactivations == 0 && restart_stops == 0);
+  assert(!restart_block(&h) && restart_stops == 1 && !restart_processing);
+  assert(!restart_block(&h) && restart_processed == 2);  // held: not called
+  clap_main_thread(&h);  // deactivates and activates
+  assert(restart_deactivations == 1 && restart_activations == 2 && restart_active);
+  assert(report_latency(&h) && h.reported_latency == 512);
+  assert(restart_block(&h) && restart_starts == 2 && restart_processed == 3);
+  for (int tick = 0; tick < 10; ++tick) {
+    clap_main_thread(&h);
+    assert(restart_block(&h));
+  }
+  assert(restart_activations == 2 && !report_latency(&h));
+  assert(!atomic_load(&h.audio_error) && !atomic_load(&h.failure_explained));
+
+  // A request made inside the activation that answers one is answered by it,
+  // not by a restart after it, which would go round for ever.
+  restart_ask_in_process = restart_ask_in_activate = true;
+  assert(restart_block(&h));
+  clap_main_thread(&h);
+  assert(!restart_block(&h));
+  clap_main_thread(&h);
+  assert(restart_activations == 3 && restart_deactivations == 2);
+  for (int tick = 0; tick < 10; ++tick) {
+    clap_main_thread(&h);
+    assert(restart_block(&h));
+  }
+  assert(restart_activations == 3 && !atomic_load(&h.audio_error));
+  restart_ask_in_activate = false;
+
+  // The same with the audio on a thread of its own, as in the host: the
+  // plugin asks every 50 blocks, and the main thread ticks meanwhile, for
+  // 500 restarts. The
+  // plugin's own checks fail if it is ever called while inactive or
+  // deactivated while processing.
+  unsigned before = restart_activations;
+  RestartRun run = {.h = &h, .until = before + 500};
+  pthread_t audio;
+  assert(pthread_create(&audio, NULL, restart_audio, &run) == 0);
+  while (!atomic_load(&run.done)) {
+    clap_main_thread(&h);
+    struct timespec pause = {0, 100000};
+    nanosleep(&pause, NULL);
+  }
+  assert(pthread_join(audio, NULL) == 0);
+  // Finish a restart the last blocks asked for, with audio on this thread.
+  for (int tick = 0; tick < 3; ++tick) {
+    clap_main_thread(&h);
+    restart_block(&h);
+  }
+  assert(atomic_load(&c->restart) == RESTART_NONE && !atomic_load(&c->restart_requested));
+  assert(restart_block(&h));
+  assert(restart_activations > before && run.answered > 0);
+  assert(!atomic_load(&h.audio_error));
+
+  // A request the audio thread has not let go for yet is still held at
+  // shutdown, and the plugin is stopped and deactivated in order.
+  restart_ask_in_process = true;
+  assert(restart_block(&h));
+  clap_main_thread(&h);
+  clap_deactivate(&h);
+  assert(!restart_active && !restart_processing);
+  assert(restart_deactivations == restart_activations);
+  release(c);
+  puts("PASS: a CLAP plugin that asks for a restart is reactivated in place and keeps processing");
+}
+
+// A plugin that asks for parameter flushes, whose callbacks stand in for the
+// other thread arriving at the worst moment. Its flush runs an audio block,
+// as an audio thread that starts processing during a flush would; its
+// start_processing and process run the main thread's tick with a flush
+// requested, as a main thread that looked at `processing` a moment earlier
+// would. CLAP forbids flush beside process, so neither may get through.
+static Host *flush_host;
+static unsigned flush_calls, flush_starts, flush_processed, flush_events;
+static double flush_value;
+static bool flush_audio_in_flush, flush_tick_in_start, flush_tick_in_process,
+    flush_refuse_start, flush_answered_in_flush;
+
+static void flush_tick(void) {
+  Clap *c = flush_host->impl;
+  params_request_flush(&c->host);
+  clap_main_thread(flush_host);
+}
+
+static void flush_params(const clap_plugin_t *p, const clap_input_events_t *in,
+                         const clap_output_events_t *out) {
+  ++flush_calls;
+  if (flush_audio_in_flush) {
+    flush_audio_in_flush = false;
+    flush_answered_in_flush = restart_block(flush_host);
+  }
+}
+
+static bool flush_start(const clap_plugin_t *p) {
+  ++flush_starts;
+  if (flush_tick_in_start) {
+    flush_tick_in_start = false;
+    flush_tick();
+  }
+  return !flush_refuse_start;
+}
+
+static clap_process_status flush_process(const clap_plugin_t *p, const clap_process_t *pr) {
+  ++flush_processed;
+  flush_events = 0;
+  for (uint32_t i = 0; i < pr->in_events->size(pr->in_events); ++i) {
+    const clap_event_param_value_t *e = (const void *)pr->in_events->get(pr->in_events, i);
+    if (e->header.type == CLAP_EVENT_PARAM_VALUE && e->param_id == 11) {
+      ++flush_events;
+      flush_value = e->value;
+    }
+  }
+  if (flush_tick_in_process) {
+    flush_tick_in_process = false;
+    flush_tick();
+  }
+  return fake_process(p, pr);
+}
+
+static const clap_plugin_params_t flush_ext = {.flush = flush_params};
+
+static void flush_beside_process(void) {
+  Host h = {.rate = 48000, .channels = 2, .backend = &clap_backend,
+            .main_thread = pthread_self()};
+  Clap *c = fresh(&h);
+  clap_plugin_t plugin = fake;
+  plugin.start_processing = flush_start;
+  plugin.process = flush_process;
+  c->plugin = &plugin;
+  c->host = (clap_host_t){.host_data = c, .get_extension = host_get_extension};
+  c->params = &flush_ext;
+  c->in_list = (clap_input_events_t){c, in_size, in_get};
+  c->out_list = (clap_output_events_t){c, out_push};
+  in_side = out_side = (Side){.count = 1, .channels = {2}, .main = 0, .flag_main = true};
+  assert(clap_map_ports(c, &h, &ap_ext, true));
+  assert(clap_map_ports(c, &h, &ap_ext, false));
+  Param record = {.id = 11, .last_sent = 0.5f};
+  record.ctl = host_add_control(&h, "gain", 0, 1, 0.5f, false, &record);
+  assert(record.ctl);
+  c->records = &record;
+  c->record_count = 1;
+  flush_host = &h;
+
+  // The audio thread arrives while the main thread is inside flush: that
+  // block is silence and the plugin is not started. The next block starts
+  // it and carries the parameter that moved meanwhile.
+  atomic_store(&record.ctl->desired, 0.9f);
+  flush_audio_in_flush = true;
+  flush_tick();
+  assert(flush_calls == 1 && !flush_answered_in_flush);
+  assert(flush_starts == 0 && flush_processed == 0);
+  assert(restart_block(&h) && flush_starts == 1 && flush_processed == 1);
+  assert(flush_events == 1 && flush_value == 0.9f);
+
+  // Main thread ticks inside process find the node running and leave the
+  // flush to the process calls, as before.
+  flush_tick_in_process = true;
+  assert(restart_block(&h) && flush_calls == 1 && flush_processed == 2);
+
+  // A restart stops processing, and with it the audio thread's claim on the
+  // plugin: a flush on the main thread goes ahead again.
+  c->activated = true;
+  host_request_restart(&c->host);
+  clap_main_thread(&h);
+  assert(!restart_block(&h));
+  flush_tick();
+  assert(atomic_load(&c->restart) == RESTART_NONE && flush_calls == 2);
+
+  // The main thread ticks inside start_processing: no flush there. The
+  // start is refused this time, and the request kept for the next tick,
+  // which flushes while nothing is processing.
+  atomic_store(&record.ctl->desired, 0.2f);
+  flush_tick_in_start = flush_refuse_start = true;
+  assert(!restart_block(&h) && flush_starts == 2 && flush_calls == 2);
+  clap_main_thread(&h);
+  assert(flush_calls == 3);
+  // The same with a start that succeeds: the next tick finds the node
+  // running, drops the request, and the block carries the parameter.
+  flush_refuse_start = false;
+  flush_tick_in_start = true;
+  assert(restart_block(&h) && flush_starts == 3 && flush_calls == 3);
+  assert(flush_events == 1 && flush_value == 0.2f);
+  clap_main_thread(&h);
+  assert(flush_calls == 3 && !atomic_load(&c->flush_requested));
+
+  // Deactivation stops processing too, and a flush goes ahead after it.
+  clap_deactivate(&h);
+  flush_tick();
+  assert(flush_calls == 4);
+  release(c);
+  puts("PASS: a CLAP parameter flush and the audio thread's processing never overlap");
+}
+
 typedef struct {
   const clap_host_t *host;
   clap_id timer;
@@ -310,6 +636,41 @@ static void teardown_sources(bool unregister_timer, bool unregister_fd,
   }
 }
 
+static bool refuse_start(const clap_plugin_t *plugin) { return false; }
+
+static clap_process_status refuse_process(const clap_plugin_t *plugin,
+                                           const clap_process_t *process) {
+  return CLAP_PROCESS_ERROR;
+}
+
+static void processing_failure(void) {
+  for (unsigned start = 0; start < 2; ++start) {
+    Host h = {.rate = 48000, .channels = 2};
+    Clap *c = fresh(&h);
+    clap_plugin_t failing = fake;
+    if (start) failing.start_processing = refuse_start;
+    else failing.process = refuse_process;
+    c->plugin = &failing;
+    in_side = out_side = (Side){.count = 1, .channels = {2}, .main = 0,
+                                .flag_main = true};
+    assert(clap_map_ports(c, &h, &ap_ext, true));
+    assert(clap_map_ports(c, &h, &ap_ext, false));
+    float left[32], right[32];
+    float *buffers[] = {left, right};
+    // Each refused block is silenced; only half a second of them in a row
+    // asks for a new host.
+    const unsigned run = h.rate / 2 / 32;
+    for (unsigned block = 1; block <= run; ++block) {
+      for (unsigned n = 0; n < 32; ++n) left[n] = right[n] = .25f;
+      clap_process_audio(&h, 32, buffers, buffers);
+      for (unsigned n = 0; n < 32; ++n) assert(left[n] == 0 && right[n] == 0);
+      assert(atomic_load(&h.audio_error) == (block == run));
+    }
+    release(c);
+  }
+  puts("PASS: CLAP start and processing errors silence audio, and a run of them requests host recovery");
+}
+
 static void sources_live_through_plugin_destruction(void) {
   pw_init(NULL, NULL);
   for (unsigned i = 0; i < 4; ++i)
@@ -319,10 +680,57 @@ static void sources_live_through_plugin_destruction(void) {
   puts("PASS: plugin destruction can unregister timers and FDs, and the host collects leftovers");
 }
 
+// On its own block the plugin is activated for that block and no other size;
+// otherwise for anything from one frame to the host's largest cycle.
+static void own_block_activation(void) {
+  for (int own = 0; own < 2; ++own) {
+    Host h = {.rate = 48000, .channels = 2, .backend = &clap_backend,
+              .own_block = own};
+    Clap *c = fresh(&h);
+    c->host.host_data = c;
+    assert(clap_activate(&h));
+    assert(activated_min == (own ? OWN_BLOCK_FRAMES : 1u));
+    assert(activated_max == (own ? OWN_BLOCK_FRAMES : (uint32_t)MAX_FRAMES));
+    clap_deactivate(&h);
+    release(c);
+  }
+  puts("PASS: a CLAP plugin on its own block is activated for exactly 1024 frames");
+}
+
+// The plugin's own bypass parameter is not a control; the first block sets
+// it to processing and the host leaves it alone after that.
+static void bypass_parameter(void) {
+  Host h = {.rate = 48000, .channels = 2};
+  Clap *c = fresh(&h);
+  clap_plugin_t plugin = fake;
+  plugin.process = bypass_process;
+  c->plugin = &plugin;
+  in_side = (Side){.count = 1, .channels = {2}, .main = 0, .flag_main = true};
+  out_side = in_side;
+  assert(clap_map_ports(c, &h, &ap_ext, true));
+  assert(clap_map_ports(c, &h, &ap_ext, false));
+  c->in_list = (clap_input_events_t){c, in_size, in_get};
+  c->out_list = (clap_output_events_t){c, out_push};
+  c->has_bypass = c->bypass_reset = true;
+  c->bypass_id = 5;
+  bypass_value = -1;
+  run(&h, c, 16);
+  assert(bypass_events == 1 && bypass_value == 0);
+  run(&h, c, 16);
+  assert(bypass_events == 0);
+  release(c);
+  puts("PASS: a CLAP bypass parameter is set to processing once, on the first block");
+}
+
 int main(void) {
+  bypass_parameter();
+  own_block_activation();
+  processing_failure();
   sources_live_through_plugin_destruction();
   readonly_parameters_use_main_thread();
   latency_reports();
+  restart_in_place();
+  flush_beside_process();
   Host h = {.rate = 48000, .channels = 2};
 
   // 1. main stereo in + stereo sidechain in, one stereo out.
@@ -375,6 +783,25 @@ int main(void) {
   assert(!clap_map_ports(c, &h, NULL, true));
   release(c);
   puts("PASS: the refusals hold");
+
+  // 4b. Each port is read once. The channel count the bounds check passed is
+  // the one the buses are laid out from, whatever a second reading says.
+  in_side = (Side){.count = 2, .channels = {2, MAX_PORT_CHANNELS}, .main = 0, .flag_main = true};
+  out_side = (Side){.count = 2, .channels = {2, MAX_PORT_CHANNELS}, .main = 0, .flag_main = true};
+  c = fresh(&h);
+  port_readings = 0;
+  honest_readings = 2;
+  assert(clap_map_ports(c, &h, &ap_ext, true));
+  assert(port_readings == 2);
+  port_readings = 0;
+  assert(clap_map_ports(c, &h, &ap_ext, false));
+  assert(port_readings == 2);
+  honest_readings = 0;
+  assert(c->in_buses[1].channel_count == MAX_PORT_CHANNELS);
+  assert(c->out_buses[1].channel_count == MAX_PORT_CHANNELS);
+  run(&h, c, MAX_FRAMES);
+  release(c);
+  puts("PASS: a plugin whose port answers change after the check cannot widen a bus");
 
   // 5. two cycles in a row: the main pointers move, the spare ones stay.
   in_side = (Side){.count = 2, .channels = {2, 2}, .main = 0, .flag_main = true};

@@ -30,6 +30,7 @@ public sealed class DeviceEqMixerTests
         public readonly Dictionary<(string, int), DeviceEq> Held = [];
         public readonly List<(string Unit, int Input, DeviceEq Eq)> Posts = [];
         public readonly HashSet<string> Gone = [];
+        public readonly List<(string Unit, int Input)> Forgotten = [];
         public bool AutoSweep;
 
         public void Post(string unit, int input, DeviceEq eq, string owner)
@@ -65,6 +66,16 @@ public sealed class DeviceEqMixerTests
                     _status[key] = new(DeviceEqPhase.Verified, eq);
                 }
                 _pending.Clear();
+            }
+        }
+
+        public void ForgetEq(string unit, int input)
+        {
+            lock (this)
+            {
+                Forgotten.Add((unit, input));
+                _pending.Remove((unit, input));
+                _status.Remove((unit, input));
             }
         }
 
@@ -110,6 +121,122 @@ public sealed class DeviceEqMixerTests
     private static MicEqState Eq(Mixer mixer, string channel = "xlr1") => mixer.Snapshot().Channels.Single(c => c.Id == channel).Eq!;
 
     [Fact]
+    public void BandCountKeepsHardwareWhenItFitsAndReturnsAfterSoftwareFallback()
+    {
+        var port = new Port();
+        using Mixer mixer = Dock1(port);
+        MicEq original = mixer.EqFor("xlr1");
+        MicEq small = original with { Bands = original.Bands.Take(2).ToArray() };
+        mixer.SetEq("xlr1", small); port.Sweep();
+        Assert.True(mixer.EqRunsOnDevice("xlr1"));
+        DeviceEq held = port.Held[(Dock, 1)];
+        Assert.Equal(4, held.Bands!.Count);
+        Assert.All(held.Bands.Skip(2), b => Assert.False(b.Enabled));
+        Assert.Equal(2, mixer.EqFor("xlr1").Bands.Count);
+        MicEq large = original;
+        while (large.Bands.Count < 16) large = large.WithAddedBand();
+        mixer.SetEq("xlr1", large);
+        Assert.False(mixer.EqRunsOnDevice("xlr1"));
+        NeverDoubled(mixer, port);
+        port.Sweep(); mixer.SyncDeviceEq();
+        Assert.True(mixer.EqWantsSoftwareStage("xlr1"));
+        Assert.Equal("device", mixer.EqProcessingFor("xlr1"));
+        Assert.False(mixer.CanRunEqOnDevice("xlr1", large));
+        Assert.True(mixer.CanRunEqOnDevice("xlr1", small));
+        var command = JsonSerializer.Deserialize<Command>(JsonSerializer.Serialize(new { cmd = "setEq", channel = "xlr1", eq = small },
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Null(CommandValidation.Check(command, mixer, _ => null, nativeHostInstalled: false));
+        mixer.SetEq("xlr1", small); port.Sweep();
+        Assert.True(mixer.EqRunsOnDevice("xlr1"));
+        NeverDoubled(mixer, port);
+    }
+
+    [Theory]
+    [InlineData(-6)]
+    [InlineData(0.25)]
+    public void OverallEqGainMovesTheWholeCurveToSoftwareUntilUnity(double gainDb)
+    {
+        var port = new Port();
+        using Mixer mixer = Dock1(port);
+        port.Sweep();
+        MicEq original = mixer.EqFor("xlr1");
+        MicEq trimmed = original with { GainDb = gainDb };
+        Assert.False(mixer.CanRunEqOnDevice("xlr1", trimmed));
+        mixer.SetEq("xlr1", trimmed);
+        NeverDoubled(mixer, port);
+        port.Sweep(); mixer.SyncDeviceEq();
+        Assert.True(mixer.EqWantsSoftwareStage("xlr1"));
+        Assert.False(port.UnitOn(Dock, 1));
+        Assert.Equal(gainDb, Eq(mixer).GainDb);
+        Assert.Equal("device", Eq(mixer).Processing);
+        mixer.SetEqEnabled("xlr1", false);
+        Assert.Equal(gainDb, Eq(mixer).GainDb);
+        Assert.False(mixer.EqWantsSoftwareStage("xlr1"));
+        mixer.SetEq("xlr1", original);
+        port.Sweep();
+        Assert.True(mixer.EqRunsOnDevice("xlr1"));
+        Assert.Equal(0, Eq(mixer).GainDb);
+        NeverDoubled(mixer, port);
+    }
+
+    [Fact]
+    public void ABandGainBeyondTheUnitsRangeRunsInSoftwareAndComesBackWhenItFits()
+    {
+        var port = new Port();
+        using Mixer mixer = Dock1(port);
+        port.Sweep();
+        Assert.True(mixer.EqRunsOnDevice("xlr1"));
+        MicEq eq = mixer.EqFor("xlr1");
+        // The dock is written 12 dB at most: a band at +15 leaves it, and
+        // so does a cut type whose kept gain is beyond, as the unit stores it.
+        MicEq loud = eq.WithBand(2, eq.Bands[1] with { Gain = 15 });
+        Assert.False(mixer.CanRunEqOnDevice("xlr1", loud));
+        Assert.False(mixer.CanRunEqOnDevice("xlr1", eq.WithBand(1, eq.Bands[0] with { Gain = -12.25 })));
+        Assert.True(mixer.CanRunEqOnDevice("xlr1", eq.WithBand(2, eq.Bands[1] with { Gain = -12 })));
+        mixer.SetEqBand("xlr1", 2, new EqBandChange(Gain: 15));
+        Assert.False(mixer.EqRunsOnDevice("xlr1"));
+        NeverDoubled(mixer, port);
+        port.Sweep(); mixer.SyncDeviceEq();
+        Assert.True(mixer.EqWantsSoftwareStage("xlr1"));
+        Assert.DoesNotContain(port.Posts, p => p.Eq.Bands?.Any(b => Math.Abs(b.Gain) > 48) == true);
+        Assert.False(port.UnitOn(Dock, 1));
+        Assert.Equal(15, mixer.EqFor("xlr1").Bands[1].Gain);
+        Assert.Equal("device", mixer.EqProcessingFor("xlr1"));
+        Assert.Equal(12, Eq(mixer).Device!.MaxGain);
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var command = JsonSerializer.Deserialize<Command>(JsonSerializer.Serialize(new { cmd = "setEq", channel = "xlr1", eq = loud }, web), web)!;
+        Assert.Equal(Mixer.EqNeedsHost, CommandValidation.Check(command, mixer, _ => null, nativeHostInstalled: false));
+        mixer.SetEqBand("xlr1", 2, new EqBandChange(Gain: 12));
+        port.Sweep();
+        Assert.True(mixer.EqRunsOnDevice("xlr1"));
+        Assert.Equal(48, port.Held[(Dock, 1)].Bands![1].Gain);
+        NeverDoubled(mixer, port);
+    }
+
+    [Fact]
+    public void AUnitMeasuredToTwentyDecibelsTakesTheWholeRange()
+    {
+        var port = new Port();
+        using var mixer = new Mixer { Time = new ManualTime() };
+        mixer.SetDrivenUnit(Mk2);
+        mixer.SetDeviceEqPort(port);
+        mixer.SetUnitEqSupport(new Dictionary<string, UnitEqSupport>
+        {
+            [Mk2] = new("Wave XLR MK.2", "1.0.15", true) { MaxGain = WaveFxEq.MeasuredMaxGainDb },
+        });
+        mixer.SetEqEnabled("xlr1", true);
+        mixer.SetEqBand("xlr1", 2, new EqBandChange(Gain: 20));
+        mixer.SetEqBand("xlr1", 3, new EqBandChange(Gain: -20));
+        port.Sweep();
+        Assert.True(mixer.EqRunsOnDevice("xlr1"));
+        DeviceEq held = port.Held[(Mk2, 1)];
+        Assert.Equal(80, held.Bands![1].Gain);
+        Assert.Equal(-80, held.Bands[2].Gain);
+        Assert.Equal(20, Eq(mixer).Device!.MaxGain);
+        Assert.True(DeviceEqMapping.FromDevice(held)!.Holds(mixer.EqFor("xlr1")));
+    }
+
+    [Fact]
     public void AUnitThatRunsTheEqTakesItAndStartsNoStage()
     {
         var port = new Port();
@@ -127,7 +254,7 @@ public sealed class DeviceEqMixerTests
         Assert.True(state.Available, "a unit-run EQ needs no native helper");
         Assert.Null(state.Error);
         Assert.Equal("device", state.Processing);
-        Assert.Equal(new MicEqDevice(Dock, 1, "Wave XLR Dock MK.2", "1.0.15", true), state.Device);
+        Assert.Equal(new MicEqDevice(Dock, 1, "Wave XLR Dock MK.2", "1.0.15", true) { MaxGain = 12 }, state.Device);
         // Switched off, the unit still has it: the backend stays the device.
         mixer.SetEqEnabled("xlr1", false);
         Assert.Equal("device", Eq(mixer).Backend);
@@ -197,6 +324,23 @@ public sealed class DeviceEqMixerTests
     public void AUnitThatDoesNotConfirmIsLeftAfterTheWait()
     {
         var time = new ManualTime();
+        var port = new Port();
+        using Mixer mixer = Dock1(port, time: time);
+        mixer.SetEqProcessing("xlr1", "software");
+        time.Advance(Mixer.EqReleaseWait - TimeSpan.FromMilliseconds(1));
+        mixer.SyncDeviceEq();
+        Assert.False(mixer.EqWantsSoftwareStage("xlr1"));
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        mixer.SyncDeviceEq();
+        Assert.True(mixer.EqWantsSoftwareStage("xlr1"));
+    }
+
+    [Fact]
+    public void EqReleaseStillExpiresAcrossTheLongUptimeTimestampBoundary()
+    {
+        var time = new ManualTime(timestampFrequency: 1_000_000_000);
+        // The one-second release straddles the timestamp-to-ms overflow.
+        time.Advance(TimeSpan.FromTicks(long.MaxValue / 1000 / 100 - TimeSpan.TicksPerSecond / 2));
         var port = new Port();
         using Mixer mixer = Dock1(port, time: time);
         mixer.SetEqProcessing("xlr1", "software");
@@ -470,7 +614,7 @@ public sealed class DeviceEqMixerTests
         Assert.True(port.UnitOn(Pro, 2));
         Assert.Equal(48, port.Held[(Pro, 2)].Bands![1].Gain);
         Assert.NotEqual(48, port.Held[(Pro, 1)].Bands![1].Gain);
-        Assert.Equal(new MicEqDevice(Pro, 2, "Wave XLR Pro", "1.0.14", true) { MinimumFirmware = "1.0.14" }, Eq(mixer, "xlr2").Device);
+        Assert.Equal(new MicEqDevice(Pro, 2, "Wave XLR Pro", "1.0.14", true) { MinimumFirmware = "1.0.14", MaxGain = 12 }, Eq(mixer, "xlr2").Device);
         Assert.Equal(1, Eq(mixer).Device!.Input);
 
         // XLR 2 in software: its input alone switches off, XLR 1 keeps the unit.
@@ -493,6 +637,50 @@ public sealed class DeviceEqMixerTests
         Assert.Contains(port.Posts.Skip(posts), p => p == (Pro, 1, DeviceEq.Off));
         Assert.DoesNotContain(port.Posts.Skip(posts), p => p.Input == 2);
         Assert.True(port.UnitOn(Pro, 2));
+    }
+
+    /// <summary>
+    /// Raw capture on the Pro's XLR 1: the computer hears XLR 1 before the
+    /// unit's processing, so its EQ leaves the unit, switched off first, and
+    /// runs in software, and the state says why. XLR 2 keeps the unit. With
+    /// raw capture off the unit takes XLR 1's EQ back.
+    /// </summary>
+    [Fact]
+    public void RawCaptureMovesThatInputsEqToSoftware()
+    {
+        var port = new Port();
+        using Mixer mixer = Pro2(port);
+        mixer.SetEqEnabled("xlr1", true);
+        mixer.SetEqEnabled("xlr2", true);
+        port.Sweep();
+        Assert.True(port.UnitOn(Pro, 1));
+        Assert.True(port.UnitOn(Pro, 2));
+
+        int posts = port.Posts.Count;
+        Assert.True(mixer.SetUnitEqSupport(new Dictionary<string, UnitEqSupport> { [Pro] = ProReady() with { RawCaptureInputs = 1, MaxGain = WaveFxEq.MeasuredMaxGainDb } }));
+        Assert.Equal((Pro, 1, DeviceEq.Off), port.Posts.Skip(posts).Single());
+        Assert.False(mixer.EqWantsSoftwareStage("xlr1"), "software waits for the unit to confirm");
+        NeverDoubled(mixer, port, "xlr1", Pro, 1);
+        port.Sweep();
+        mixer.SyncDeviceEq();
+        Assert.True(mixer.EqWantsSoftwareStage("xlr1"));
+        Assert.False(mixer.EqRunsOnDevice("xlr1"));
+        Assert.True(mixer.EqRunsOnDevice("xlr2"));
+        Assert.True(port.UnitOn(Pro, 2));
+        MicEqDevice device = Eq(mixer).Device!;
+        Assert.False(device.Ready);
+        Assert.Equal("rawCapture", device.Reason);
+        Assert.Contains("raw capture", device.Note, StringComparison.Ordinal);
+        // The unit's widest gain is a fact of the model, raw capture or not.
+        Assert.Equal(WaveFxEq.MeasuredMaxGainDb, device.MaxGain);
+        Assert.Equal("device", Eq(mixer).Processing);
+
+        Assert.True(mixer.SetUnitEqSupport(new Dictionary<string, UnitEqSupport> { [Pro] = ProReady() }));
+        port.Sweep();
+        Assert.True(mixer.EqRunsOnDevice("xlr1"));
+        Assert.True(port.UnitOn(Pro, 1));
+        NeverDoubled(mixer, port, "xlr1", Pro, 1);
+        Assert.True(Eq(mixer).Device!.Ready);
     }
 
     /// <summary>
@@ -565,6 +753,55 @@ public sealed class DeviceEqMixerTests
         Assert.Equal(posts, port.Posts.Count);
     }
 
+    /// <summary>
+    /// The primary moves from a Wave XLR MK.2 to a Wave XLR Pro and the MK.2
+    /// stays driven as an additional interface: its EQ is written off, and
+    /// once it confirms that, the mixer forgets the input, so nothing is
+    /// written back over an EQ set there later. Software chosen on the
+    /// primary keeps its input held off instead.
+    /// </summary>
+    [Fact]
+    public void AUnitNoMicrophoneHoldsAfterTheHandOverIsForgotten()
+    {
+        var port = new Port();
+        using var mixer = new Mixer { Time = new ManualTime() };
+        var both = new Dictionary<string, UnitEqSupport> { [Mk2] = Ready("Wave XLR MK.2"), [Pro] = ProReady() };
+        mixer.SetDrivenUnit(Mk2);
+        mixer.SetDeviceEqPort(port);
+        mixer.SetUnitEqSupport(both);
+        mixer.SetEqEnabled("xlr1", true);
+        port.Sweep();
+        mixer.SetEqProcessing("xlr1", "software");
+        mixer.SyncDeviceEq();
+        port.Sweep();
+        mixer.SyncDeviceEq();
+        Assert.True(mixer.EqWantsSoftwareStage("xlr1"));
+        Assert.False(port.UnitOn(Mk2, 1));
+        Assert.Empty(port.Forgotten);
+        mixer.SetEqProcessing("xlr1", "device");
+        port.Sweep();
+        mixer.SyncDeviceEq();
+        Assert.True(mixer.EqRunsOnDevice("xlr1"));
+        Assert.True(port.UnitOn(Mk2, 1));
+
+        mixer.SetDrivenUnit(Pro);
+        mixer.SyncDeviceEq();
+        Assert.Contains((Mk2, 1, DeviceEq.Off), port.Posts);
+        Assert.Empty(port.Forgotten);   // not before the unit confirms
+        port.Sweep();
+        mixer.SyncDeviceEq();
+        Assert.Equal([(Mk2, 1)], port.Forgotten);
+        Assert.False(port.UnitOn(Mk2, 1));
+        Assert.True(mixer.EqRunsOnDevice("xlr1"));
+        Assert.Equal("Wave XLR Pro", Eq(mixer).Device!.Name);
+        // Nothing more is posted to it.
+        int posts = port.Posts.Count(p => p.Unit == Mk2);
+        port.Sweep();
+        mixer.SyncDeviceEq();
+        Assert.Equal(posts, port.Posts.Count(p => p.Unit == Mk2));
+        Assert.Single(port.Forgotten);
+    }
+
     private sealed class Layout(bool onDevice) : ILayoutInfo
     {
         public bool HasChannel(string id) => id is "xlr1" or "xlr2" or "aux";
@@ -582,7 +819,7 @@ public sealed class DeviceEqMixerTests
     [InlineData("""{"cmd":"setEqProcessing","channel":"xlr1","value":"unit"}""", "setEqProcessing: value must be 'device' or 'software'")]
     [InlineData("""{"cmd":"setEqProcessing","channel":"xlr1","value":true}""", "setEqProcessing: value must be 'device' or 'software'")]
     [InlineData("""{"cmd":"setEqProcessing","channel":"xlr1"}""", "setEqProcessing: value must be 'device' or 'software'")]
-    [InlineData("""{"cmd":"setEqProcessing","channel":"aux","value":"software"}""", "setEqProcessing: 'aux' is not a microphone input")]
+    [InlineData("""{"cmd":"setEqProcessing","channel":"aux","value":"software"}""", "setEqProcessing: 'aux' is not a microphone or capture input")]
     [InlineData("""{"cmd":"setEqProcessing","value":"software"}""", "setEqProcessing: need 'channel'")]
     public void TheCommandTakesAMicrophoneAndOneOfTheTwoWords(string json, string? error)
         => Assert.Equal(error, CommandValidation.Check(JsonSerializer.Deserialize<Command>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!,

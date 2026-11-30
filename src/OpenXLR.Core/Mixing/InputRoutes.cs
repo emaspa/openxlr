@@ -2,7 +2,7 @@ namespace OpenXLR.Core.Mixing;
 
 /// <summary>
 /// What decides how an insert chain is built: its plugins in order, with each
-/// one's bypass and host, and on XLR 1 the software low cut and ClipGuard.
+/// one's bypass, host, own block and Windows host, and on XLR 1 the software low cut and ClipGuard.
 /// Control values and labels are not part of it. Two chains with the same
 /// structure are made of the same nodes, so a running chain takes new control
 /// values live instead of being built again.
@@ -14,11 +14,18 @@ internal sealed record ChainStructure(int LowCutHz, bool ClipGuard, IReadOnlyLis
     /// whether the catalogue knows the plugin, since a plugin installed after
     /// the chain was built is only loaded by building the chain again.
     /// </summary>
-    internal readonly record struct Slot(string Id, string Kind, string Plugin, bool Bypass, bool Native, bool Installed);
+    internal readonly record struct Slot(string Id, string Kind, string Plugin, bool Bypass, bool Native, bool Installed,
+        bool OwnBlock = false, bool WindowsHost = false);
 
     internal static ChainStructure Of(IEnumerable<InsertDefinition> inserts, int lowCutHz = 0, bool clipGuard = false)
-        => new(lowCutHz, clipGuard, [.. inserts.Select(i =>
-            new Slot(i.Id, i.Kind, i.Plugin, i.Bypass, i.RunsNatively, PluginCatalog.Find(i) is not null))]);
+        => new(lowCutHz, clipGuard, [.. inserts.Select(SlotOf)]);
+
+    /// <summary>One insert's slot. Its Windows host is the one it is tried on, pinned or by the default.</summary>
+    private static Slot SlotOf(InsertDefinition i)
+    {
+        PluginInfo? found = PluginCatalog.Find(i);
+        return new(i.Id, i.Kind, i.Plugin, i.Bypass, i.RunsNatively, found is not null, i.OwnBlock, WindowsPluginHost.Wanted(i, found));
+    }
 
     public bool Equals(ChainStructure? other)
         => other is not null && LowCutHz == other.LowCutHz && ClipGuard == other.ClipGuard && Slots.SequenceEqual(other.Slots);
@@ -44,11 +51,11 @@ internal sealed record InputRoute(ChannelDefinition Channel, string? Input, bool
     public string? Source { get; init; }
 
     /// <summary>
-    /// Whether the route wants an EQ stage at its head, between the source
-    /// and the chain: a microphone whose EQ is on and runs in software, so a
-    /// stage is never spliced behind a unit that already equalises. It is not
-    /// part of the chain's structure: the stage is spliced in and out by
-    /// relinking, so it never builds a chain again.
+    /// Whether the route wants the microphone stage at its head, between the
+    /// source and the chain: a microphone whose noise removal is on, or whose
+    /// EQ is on and runs in software, so an EQ is never run behind a unit that
+    /// already equalises. It is not part of the chain's structure: the stage
+    /// is spliced in and out by relinking, so it never builds a chain again.
     /// </summary>
     public bool Eq { get; init; }
 
@@ -86,7 +93,7 @@ public sealed partial class Mixer
         return new InputRoute(ch, input, bound, looped, lc ? _lowCutHz : 0, cg, inserts, anyInsert)
         {
             Source = looped ? _soundCheck!.SourceName : input,
-            Eq = CarriesEq(ch) && SoftwareEqLocked(ch.Id).Enabled,
+            Eq = CarriesEq(ch) && StageWantedLocked(ch.Id),
         };
     }
 
@@ -119,17 +126,20 @@ public sealed partial class Mixer
     /// <paramref name="recalled"/> null only the low cut and ClipGuard are
     /// compared. <paramref name="absentMixesEmpty"/> keeps a profile's old
     /// rule for mixes: a mix it does not name has no inserts. An input it does
-    /// not name keeps its chain. <paramref name="rebuildAll"/> builds every
-    /// chain, for a change of host such as latency compensation.
+    /// not name keeps its chain. <paramref name="keepWiring"/> keeps the own
+    /// block and the Windows host of every insert that stays, as a profile
+    /// recall does; the saved settings carry this machine's own.
+    /// <paramref name="rebuildAll"/> builds every chain, for a change of host
+    /// such as latency compensation.
     /// </summary>
     private void ApplyChainsLocked(IReadOnlyDictionary<string, List<InsertDefinition>>? recalled,
-        bool absentMixesEmpty, bool rebuildAll)
+        bool absentMixesEmpty, bool keepWiring, bool rebuildAll)
     {
         var before = new Dictionary<string, List<InsertDefinition>>(_inserts, StringComparer.Ordinal);
         if (recalled is not null)
         {
             Dictionary<string, List<InsertDefinition>> next = RecallChains(_inserts, recalled,
-                key => absentMixesEmpty && key.StartsWith("mix:", StringComparison.Ordinal));
+                key => absentMixesEmpty && key.StartsWith("mix:", StringComparison.Ordinal), keepWiring);
             _inserts.Clear();
             foreach ((string key, List<InsertDefinition> list) in next) _inserts[key] = list;
         }
@@ -201,18 +211,44 @@ public sealed partial class Mixer
     /// The chains after a recall. A key the recalled data names is replaced
     /// by a copy of its list. A key it does not name is kept as it is, unless
     /// <paramref name="absentMeansEmpty"/> says that key's absence clears it.
+    /// With <paramref name="keepWiring"/> an insert of a replaced chain that
+    /// stays in it keeps its machine wiring (see <see cref="KeepWiring"/>).
     /// </summary>
     internal static Dictionary<string, List<InsertDefinition>> RecallChains(
         IReadOnlyDictionary<string, List<InsertDefinition>> current,
         IReadOnlyDictionary<string, List<InsertDefinition>> recalled,
-        Func<string, bool> absentMeansEmpty)
+        Func<string, bool> absentMeansEmpty, bool keepWiring)
     {
         var next = new Dictionary<string, List<InsertDefinition>>(StringComparer.Ordinal);
         foreach ((string key, List<InsertDefinition> list) in current)
             if (!recalled.ContainsKey(key) && !absentMeansEmpty(key)) next[key] = list;
-        foreach ((string key, List<InsertDefinition> list) in CopyInserts(recalled)) next[key] = list;
+        foreach ((string key, List<InsertDefinition> list) in CopyInserts(recalled))
+            next[key] = keepWiring && current.TryGetValue(key, out List<InsertDefinition>? now)
+                ? [.. list.Select(i => KeepWiring(i, now))]
+                : list;
         return next;
     }
+
+    /// <summary>
+    /// The insert of <paramref name="chain"/> that <paramref name="insert"/>
+    /// stands for: the same id with the same kind and plugin. The same id
+    /// with another plugin is another insert.
+    /// </summary>
+    internal static InsertDefinition? SameInsert(IEnumerable<InsertDefinition> chain, InsertDefinition insert)
+        => chain.FirstOrDefault(i => i.Id == insert.Id && i.Kind == insert.Kind && i.Plugin == insert.Plugin);
+
+    /// <summary>
+    /// <paramref name="insert"/> with the machine wiring of the same insert
+    /// in <paramref name="current"/>: whether it runs on its own block and
+    /// which host runs its Windows plugin. Where a plugin runs is this
+    /// machine's choice, so an undo and a profile recall leave it as it is
+    /// for an insert that stays. One that comes back, which the current
+    /// chain does not hold, keeps what <paramref name="insert"/> says.
+    /// </summary>
+    internal static InsertDefinition KeepWiring(InsertDefinition insert, IEnumerable<InsertDefinition> current)
+        => SameInsert(current, insert) is { } now
+            ? insert with { OwnBlock = now.OwnBlock, WindowsHost = now.WindowsHost }
+            : insert;
 
     /// <summary>
     /// The control values that differ between two chains of the same

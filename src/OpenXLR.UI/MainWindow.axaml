@@ -22,23 +22,27 @@
          the section, is the classic one; a line per application, the name
          shortening beside its channel picker, fits a narrow column. The
          columns template lays tiles of one width out in columns of a skin's
-         length (Layout/ApplicationColumnsPanel, made in code since the length
+         length (Layout/TileColumnsPanel, made in code since the length
          comes from the skin). All bind the same application objects, show the
-         application's icon before its name, and the picker is the only control. -->
-    <ItemsPanelTemplate x:Key="ApplicationChipsPanel"><WrapPanel/></ItemsPanelTemplate>
+         application's icon before its name, and keep the playback volume beside the picker. -->
+    <ItemsPanelTemplate x:Key="ApplicationChipsPanel">
+      <layout:TileColumnsPanel PerColumn="1" MaxTileWidth="{DynamicResource Ox.AppColumns.TileMaxWidth}"/>
+    </ItemsPanelTemplate>
     <ItemsPanelTemplate x:Key="ApplicationListPanel"><StackPanel Spacing="4"/></ItemsPanelTemplate>
     <DataTemplate x:Key="ApplicationChip" x:DataType="vm:AppStreamViewModel">
       <Border Classes="tile" Name="ApplicationChip" Padding="8,6" Margin="0,0,4,8">
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <skin:StatusLed IsOn="{Binding Active}"
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="8">
+          <skin:StatusLed IsOn="{Binding Active}" VerticalAlignment="Center"
                           AutomationProperties.Name="{loc:Text Key=StreamState}"
                           ToolTip.Tip="{Binding StatusText}"/>
-          <views:ApplicationIconView Icon="{Binding Icon}" Label="{Binding Label}"/>
-          <TextBlock Text="{Binding Label}" Classes="body" VerticalAlignment="Center"/>
-          <ComboBox Name="ApplicationChannel" ItemsSource="{Binding Channels}" MinWidth="110"
+          <views:ApplicationIconView Grid.Column="1" Icon="{Binding Icon}" Label="{Binding Label}"/>
+          <skin:LitText Grid.Column="2" Text="{Binding Label}" Classes="body appName" VerticalAlignment="Center"
+                        TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+          <ComboBox Grid.Column="3" Name="ApplicationChannel" ItemsSource="{Binding Channels}" MinWidth="110" MaxWidth="240"
                     SelectedItem="{Binding SelectedChannel, Mode=TwoWay}" ToolTip.Tip="{Binding BrowserHeldNote}"
                     AutomationProperties.Name="{Binding Label, StringFormat={loc:Text Key=ApplicationChannelName}}"/>
-        </StackPanel>
+          <views:PlaybackVolumeButton Grid.Column="4" DataContext="{Binding PlaybackVolume}"/>
+        </Grid>
       </Border>
     </DataTemplate>
     <!-- The columns' tile: the chip's parts, every one the same width so the
@@ -54,17 +58,18 @@
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="Auto" SharedSizeGroup="ApplicationChannel"/>
+            <ColumnDefinition Width="Auto"/>
           </Grid.ColumnDefinitions>
           <skin:StatusLed IsOn="{Binding Active}" VerticalAlignment="Center"
                           AutomationProperties.Name="{loc:Text Key=StreamState}"
                           ToolTip.Tip="{Binding StatusText}"/>
           <views:ApplicationIconView Grid.Column="1" Icon="{Binding Icon}" Label="{Binding Label}"/>
           <layout:ScrollingName Grid.Column="2" Name="ApplicationName" VerticalAlignment="Center"
-                                Width="{DynamicResource Ox.AppColumns.NameWidth}"
+                                PreferredWidth="{DynamicResource Ox.AppColumns.NameWidth}"
                                 Scrolls="{Binding $parent[Border].IsPointerOver}" ToolTip.Tip="{Binding Label}">
-            <TextBlock Text="{Binding Label}" Classes="body" VerticalAlignment="Center"/>
+            <skin:LitText Text="{Binding Label}" Classes="body appName" VerticalAlignment="Center"/>
           </layout:ScrollingName>
           <ComboBox Grid.Column="3" Name="ApplicationChannel" ItemsSource="{Binding Channels}" MinWidth="110"
                     HorizontalAlignment="Stretch"
@@ -86,18 +91,19 @@
               </DataTemplate>
             </ComboBox.SelectionBoxItemTemplate>
           </ComboBox>
+          <views:PlaybackVolumeButton Grid.Column="4" DataContext="{Binding PlaybackVolume}"/>
         </Grid>
       </Border>
     </DataTemplate>
     <DataTemplate x:Key="ApplicationLine" x:DataType="vm:AppStreamViewModel">
       <Border Classes="tile" Name="ApplicationLine" Padding="8,4">
-        <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="8">
           <skin:StatusLed IsOn="{Binding Active}" VerticalAlignment="Center"
                           AutomationProperties.Name="{loc:Text Key=StreamState}"
                           ToolTip.Tip="{Binding StatusText}"/>
           <views:ApplicationIconView Grid.Column="1" Icon="{Binding Icon}" Label="{Binding Label}"/>
-          <TextBlock Grid.Column="2" Text="{Binding Label}" Classes="body" VerticalAlignment="Center"
-                     TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+          <skin:LitText Grid.Column="2" Text="{Binding Label}" Classes="body appName" VerticalAlignment="Center"
+                        TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
           <ComboBox Grid.Column="3" Name="ApplicationChannel" ItemsSource="{Binding Channels}" MinWidth="110" MaxWidth="160"
                     SelectedItem="{Binding SelectedChannel, Mode=TwoWay}" ToolTip.Tip="{Binding BrowserHeldNote}"
                     AutomationProperties.Name="{Binding Label, StringFormat={loc:Text Key=ApplicationChannelName}}">
@@ -107,6 +113,7 @@
               </DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
+          <views:PlaybackVolumeButton Grid.Column="4" DataContext="{Binding PlaybackVolume}"/>
         </Grid>
       </Border>
     </DataTemplate>
@@ -158,13 +165,19 @@
          heads the page; Options in it is always shown, the way back. -->
     <Border Name="HeaderCard" Classes="card" Margin="0,0,0,8">
       <Grid Name="WindowHeader" ColumnDefinitions="Auto,8,Auto,*" RowDefinitions="Auto,Auto">
-        <Button Name="OptionsButton" Grid.RowSpan="2" Content="⚙" FontSize="18" Padding="8,4"
+        <Button Name="OptionsButton" Grid.RowSpan="2" Content="⚙" FontSize="{DynamicResource UiText.FontSize18}" Padding="8,4"
                 VerticalAlignment="Center" Classes="ghost"
                 Click="OnOptions" ToolTip.Tip="{loc:Text Key=Options}"/>
-        <TextBlock Grid.Column="2" Text="OpenXLR" Classes="title" VerticalAlignment="Center"/>
-        <Grid Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*"
-              ColumnSpacing="6" Margin="0,2,0,0">
-            <skin:StatusLed IsOn="{Binding DeviceConnected}"
+        <!-- the title, and the version number when the skin puts it beside the title -->
+        <StackPanel Name="TitleLine" Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <skin:LitText Text="OpenXLR" Classes="title" VerticalAlignment="Center"/>
+          <Panel Name="TitleVersionSlot" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+        </StackPanel>
+        <!-- the lamp says whether the interface is connected; a skin that draws its
+             chips as badges hides it and letters the line in the alert colour instead -->
+        <Grid Name="DeviceLine" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*"
+              Margin="0,2,0,0" Classes.disconnected="{Binding !DeviceConnected}">
+            <skin:StatusLed Classes="deviceLamp" IsOn="{Binding DeviceConnected}" Margin="0,0,6,0"
                             AutomationProperties.Name="{loc:Text Key=InterfaceConnection}"/>
             <TextBlock Name="DeviceStatus" Grid.Column="1" Text="{Binding StatusLine}" Classes="h"
                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusLine}"
@@ -178,8 +191,8 @@
                            TextTrimming="CharacterEllipsis"/>
               </Button>
             </Grid>
-            <DropDownButton Name="DevicePicker" Grid.Column="1" Content="{Binding ActiveDeviceName}" FontSize="11" Padding="6,1"
-                            MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center" HorizontalAlignment="Left" Classes="ghost"
+            <DropDownButton Name="DevicePicker" Grid.Column="1" Content="{Binding ActiveDeviceName}" FontSize="{DynamicResource UiText.FontSize11}" Padding="6,1"
+                            MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center" HorizontalAlignment="Left"
                             IsVisible="{Binding HasMultipleDevices}"
                             ToolTip.Tip="{Binding ActiveDeviceName, StringFormat={loc:Text Key=SelectInterfaceTip}}">
               <DropDownButton.ContentTemplate>
@@ -193,7 +206,7 @@
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:DetectedDeviceItem">
                         <Button Content="{Binding Name}" HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Left" FontSize="12"
+                                HorizontalContentAlignment="Left" FontSize="{DynamicResource UiText.FontSize12}"
                                 Classes="ghost" Click="OnPickDevice" Tag="{Binding}"/>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -204,37 +217,104 @@
         </Grid>
         <WrapPanel Name="HeaderActions" Grid.Column="3" ItemSpacing="8" LineSpacing="4" Margin="8,0,0,0"
                    HorizontalAlignment="Right" ItemsAlignment="End" VerticalAlignment="Center">
-          <DropDownButton Name="ProfilesButton" Content="{loc:Text Key=Profiles}" Padding="10,3" FontSize="12" Classes="ghost"
+          <!-- undo and redo through the daemon's history, which every client
+               shares. Hidden with a daemon from before undo. A side with
+               nothing on it is disabled and its tooltip says so. The arrows
+               are drawn in the lettering's colour, since a skin's font may
+               have no arrow glyphs. After a step the flyout names it, or
+               what was skipped or refused, for three seconds. -->
+          <StackPanel Name="HistoryButtons" Orientation="Horizontal" Spacing="4" IsVisible="{Binding History.IsReported}">
+            <!-- A side with nothing on it keeps the face and outline of the
+                 chips around it and only dims its arrow, so the pair does not
+                 fade out of the row while the history is empty. The framework
+                 button sets its disabled face on the template's presenter, a
+                 key face fades the whole control, so both are undone here. -->
+            <StackPanel.Styles>
+              <Style Selector="Button:disabled">
+                <Setter Property="Background" Value="{DynamicResource Ox.Ghost.Background}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Ox.Control.BorderBrush}"/>
+                <Setter Property="Opacity" Value="1"/>
+              </Style>
+              <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="{DynamicResource Ox.Ghost.Background}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Ox.Control.BorderBrush}"/>
+              </Style>
+            </StackPanel.Styles>
+            <FlyoutBase.AttachedFlyout>
+              <Flyout Placement="BottomEdgeAlignedRight" ShowMode="Transient" OverlayDismissEventPassThrough="True">
+                <TextBlock Name="HistoryNotice" Text="{Binding History.Notice}" FontSize="{DynamicResource UiText.FontSize12}"
+                           TextWrapping="Wrap" MaxWidth="360"/>
+              </Flyout>
+            </FlyoutBase.AttachedFlyout>
+            <Button Name="UndoButton" Padding="8,3" FontSize="{DynamicResource UiText.FontSize12}" Classes="ghost" VerticalContentAlignment="Center"
+                    IsEnabled="{Binding History.CanUndo}" Click="OnUndo"
+                    AutomationProperties.Name="{loc:Text Key=Undo}"
+                    ToolTip.Tip="{Binding History.UndoTip}" ToolTip.ShowOnDisabled="True">
+              <!-- a blank line of the label's font under the arrow keeps the button
+                   as tall as its lettered neighbours in any skin's font -->
+              <Panel>
+                <TextBlock Text=" "/>
+                <Path Name="UndoGlyph" Height="{DynamicResource UiText.FontSize12}" Stretch="Uniform"
+                      Stroke="{Binding $self.(TextElement.Foreground)}" StrokeThickness="1.5"
+                      StrokeLineCap="Round" StrokeJoin="Round"
+                      Data="M 5,1 L 1,5 L 5,9 M 1,5 H 10 A 4,4 0 0 1 10,13 H 6"/>
+              </Panel>
+            </Button>
+            <Button Name="RedoButton" Padding="8,3" FontSize="{DynamicResource UiText.FontSize12}" Classes="ghost" VerticalContentAlignment="Center"
+                    IsEnabled="{Binding History.CanRedo}" Click="OnRedo"
+                    AutomationProperties.Name="{loc:Text Key=Redo}"
+                    ToolTip.Tip="{Binding History.RedoTip}" ToolTip.ShowOnDisabled="True">
+              <Panel>
+                <TextBlock Text=" "/>
+                <Path Name="RedoGlyph" Height="{DynamicResource UiText.FontSize12}" Stretch="Uniform"
+                      Stroke="{Binding $self.(TextElement.Foreground)}" StrokeThickness="1.5"
+                      StrokeLineCap="Round" StrokeJoin="Round"
+                      Data="M 10,1 L 14,5 L 10,9 M 14,5 H 5 A 4,4 0 0 0 5,13 H 9"/>
+              </Panel>
+            </Button>
+          </StackPanel>
+          <DropDownButton Name="ProfilesButton" Padding="10,3" FontSize="{DynamicResource UiText.FontSize12}" Classes="ghost"
                           ToolTip.Tip="{loc:Text Key=SaveAndRecallCompleteScenesHardwareDSPPlus}">
+            <!-- the profile last recalled or saved, in brackets after the label; a long name shortens -->
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{loc:Text Key=Profiles}"/>
+              <TextBlock Name="ActiveProfileLabel" MaxWidth="160" TextTrimming="CharacterEllipsis"
+                         Text="{Binding ActiveProfile, StringFormat={loc:Text Key=ActiveProfileLabel}}"
+                         ToolTip.Tip="{Binding ActiveProfile}"
+                         IsVisible="{Binding ActiveProfile, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+            </StackPanel>
             <DropDownButton.Flyout>
               <Flyout Placement="BottomEdgeAlignedRight">
                 <StackPanel MinWidth="240" Spacing="6">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBox Name="ProfileNameBox" PlaceholderText="{loc:Text Key=ProfileName}" FontSize="12"/>
-                    <Button Grid.Column="1" Content="{loc:Text Key=Save}" Margin="6,0,0,0" FontSize="12"
+                    <TextBox Name="ProfileNameBox" PlaceholderText="{loc:Text Key=ProfileName}" FontSize="{DynamicResource UiText.FontSize12}"/>
+                    <Button Grid.Column="1" Content="{loc:Text Key=Save}" Margin="6,0,0,0" FontSize="{DynamicResource UiText.FontSize12}"
                             Click="OnProfileSave"/>
                   </Grid>
                   <ItemsControl ItemsSource="{Binding Profiles}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="x:String">
-                        <Grid ColumnDefinitions="*,Auto">
+                        <Grid ColumnDefinitions="*,Auto,Auto">
                           <Button Content="{Binding}" HorizontalAlignment="Stretch"
-                                  HorizontalContentAlignment="Left" FontSize="12"
+                                  HorizontalContentAlignment="Left" FontSize="{DynamicResource UiText.FontSize12}"
                                   Classes="ghost" Click="OnProfileLoad"
                                   ToolTip.Tip="{loc:Text Key=LoadThisProfile}"/>
-                          <Button Grid.Column="1" Content="&#x2715;" FontSize="11" Padding="6,3"
+                          <Button Grid.Column="1" Content="{loc:Text Key=Save}" FontSize="{DynamicResource UiText.FontSize11}" Padding="6,3"
+                                  Classes="ghost" Click="OnProfileSaveOver"
+                                  Tag="{Binding}" ToolTip.Tip="{loc:Text Key=SaveOverThisProfile}"/>
+                          <Button Grid.Column="2" Content="&#x2715;" FontSize="{DynamicResource UiText.FontSize11}" Padding="6,3"
                                   Classes="ghost" Click="OnProfileDelete"
                                   Tag="{Binding}" ToolTip.Tip="{loc:Text Key=DeleteThisProfile}"/>
                         </Grid>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <TextBlock Text="{loc:Text Key=NoProfilesSavedYet}" Classes="h" FontSize="11"
+                  <TextBlock Text="{loc:Text Key=NoProfilesSavedYet}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}"
                              IsVisible="{Binding !Profiles.Count}"/>
                   <Grid ColumnDefinitions="Auto,*" Margin="0,4,0,0" IsVisible="{Binding !!Profiles.Count}"
                         ToolTip.Tip="{loc:Text Key=RecalledWhenTheInterfaceConnectsDaemonStartA}">
-                    <TextBlock Text="{loc:Text Key=OnConnect}" Classes="h" FontSize="11" VerticalAlignment="Center"/>
-                    <ComboBox Grid.Column="1" Margin="8,0,0,0" FontSize="12" HorizontalAlignment="Stretch"
+                    <TextBlock Text="{loc:Text Key=OnConnect}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"/>
+                    <ComboBox Grid.Column="1" Margin="8,0,0,0" FontSize="{DynamicResource UiText.FontSize12}" HorizontalAlignment="Stretch"
                               ItemsSource="{Binding RecallChoices}"
                               SelectedItem="{Binding RecallOnConnectChoice}" IsEnabled="{Binding DeviceConnected}"/>
                   </Grid>
@@ -242,20 +322,20 @@
               </Flyout>
             </DropDownButton.Flyout>
           </DropDownButton>
-          <ToggleButton Name="ArrangeButton" Content="{loc:Text Key=Arrange}" Padding="10,3" FontSize="12" Classes="ghost"
+          <ToggleButton Name="ArrangeButton" Content="{loc:Text Key=Arrange}" Padding="10,3" FontSize="{DynamicResource UiText.FontSize12}" Classes="ghost"
                         Click="OnArrange" IsVisible="{Binding !IsMiniView}"
                         ToolTip.Tip="{loc:Text Key=ShowHandlesToMoveSectionsChannelsAnd}"/>
-          <Button Name="FlowButton" Content="{loc:Text Key=Flow}" Padding="10,3" FontSize="12" Classes="ghost"
+          <Button Name="FlowButton" Content="{loc:Text Key=Flow}" Padding="10,3" FontSize="{DynamicResource UiText.FontSize12}" Classes="ghost"
                   Click="OnFlow" ToolTip.Tip="{loc:Text Key=ShowTheLiveAudioRoutingGraph}"/>
-          <Button Name="RestartDaemonButton" Content="{loc:Text Key=RestartDaemon}" Padding="10,3" FontSize="12" Classes="ghost"
+          <Button Name="RestartDaemonButton" Content="{loc:Text Key=RestartDaemon}" Padding="10,3" FontSize="{DynamicResource UiText.FontSize12}" Classes="ghost"
                   IsEnabled="{Binding DaemonRestart.CanRestart}" Click="OnRestartDaemon"
                   ToolTip.Tip="{loc:Text Key=RestartTheOpenXLRUserServiceAudioWillBe}"/>
-          <TextBlock Name="HeaderVersion" Text="v0.0.0" Classes="h" VerticalAlignment="Center"/>
-          <Button Name="AboutButton" Content="{loc:Text Key=About}" Padding="10,3" FontSize="12" Classes="ghost"
+          <skin:LitText Name="HeaderVersion" Text="v0.0.0" Classes="h" VerticalAlignment="Center"/>
+          <Button Name="AboutButton" Content="{loc:Text Key=About}" Padding="10,3" FontSize="{DynamicResource UiText.FontSize12}" Classes="ghost"
                   Click="OnAbout"/>
           <!-- the actions a skin puts in its overflow, moved here from the row
                above: the same controls with the same handlers -->
-          <DropDownButton Name="HeaderOverflow" Content="⋯" Padding="10,3" FontSize="12" Classes="ghost" IsVisible="False"
+          <DropDownButton Name="HeaderOverflow" Content="⋯" Padding="10,3" FontSize="{DynamicResource UiText.FontSize12}" Classes="ghost" IsVisible="False"
                           AutomationProperties.Name="{loc:Text Key=MoreActions}" ToolTip.Tip="{loc:Text Key=MoreActions}">
             <DropDownButton.Flyout>
               <Flyout Placement="BottomEdgeAlignedRight">
@@ -272,8 +352,26 @@
     <StackPanel Name="ApplicationNotices">
     <TextBlock Text="{Binding DaemonRestart.Status}" Classes="h" TextWrapping="Wrap"
                Margin="0,0,0,8" IsVisible="{Binding DaemonRestart.Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-    <TextBlock Text="{Binding DaemonWarning}" Classes="alert" TextWrapping="Wrap" FontSize="12"
-               Margin="0,0,0,8" IsVisible="{Binding DaemonWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+    <!-- for a few seconds: a glitch just marked with Ctrl+G or from Options,
+         or what the daemon refused or failed to do -->
+    <TextBlock Name="MainNotice" Text="{Binding Notice}" Classes="h" TextWrapping="Wrap"
+               Margin="0,0,0,8" IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+    <!-- a card profile without a microphone input and a microphone resampled
+         to another device's clock are the warnings with a manual section of
+         their own; the card profile wins when both are there -->
+    <DockPanel Margin="0,0,0,8" IsVisible="{Binding DaemonWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <Button Name="CardProfileManual" DockPanel.Dock="Right" Content="{loc:Text Key=Manual}" Padding="10,3" FontSize="{DynamicResource UiText.FontSize12}"
+              VerticalAlignment="Center" Margin="12,0,0,0" IsVisible="{Binding CardProfileProblem}" Click="OnCardProfileManual"
+              ToolTip.Tip="{loc:Text Key=OpenTheManualSectionOnCardProfiles}"/>
+      <Button Name="ClockManual" DockPanel.Dock="Right" Content="{loc:Text Key=Manual}" Padding="10,3" FontSize="{DynamicResource UiText.FontSize12}"
+              VerticalAlignment="Center" Margin="12,0,0,0" IsVisible="{Binding ClockProblem}" Click="OnClockManual"
+              ToolTip.Tip="{loc:Text Key=OpenTheManualSectionOnAGarbledMicrophone}"/>
+      <!-- the microphone's interface as the audio clock, through the daemon's WirePlumber rule -->
+      <Button Name="MakeClock" DockPanel.Dock="Right" Content="{Binding ClockActionText}" Padding="10,3" FontSize="{DynamicResource UiText.FontSize12}"
+              VerticalAlignment="Center" Margin="12,0,0,0" IsVisible="{Binding HasClockAction}" Click="OnMakeClock"
+              ToolTip.Tip="{loc:Text Key=MakeDeviceTheClockTip}"/>
+      <TextBlock Text="{Binding DaemonWarning}" Classes="alert" TextWrapping="Wrap" FontSize="{DynamicResource UiText.FontSize12}" VerticalAlignment="Center"/>
+    </DockPanel>
 
     <Border Classes="card" Margin="0,0,0,8" IsVisible="{Binding Updates.BannerVisible}">
       <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
@@ -287,7 +385,7 @@
     <!-- a daemon left running across an upgrade offers the old version's controls -->
     <Border Classes="card" Margin="0,0,0,8" IsVisible="{Binding DaemonVersionMismatch}">
       <DockPanel>
-        <Button DockPanel.Dock="Right" Content="{loc:Text Key=RestartDaemon}" Padding="10,3" FontSize="12"
+        <Button DockPanel.Dock="Right" Content="{loc:Text Key=RestartDaemon}" Padding="10,3" FontSize="{DynamicResource UiText.FontSize12}"
                 IsEnabled="{Binding DaemonRestart.CanRestart}"
                 VerticalAlignment="Center" Click="OnRestartDaemon"
                 ToolTip.Tip="systemctl --user restart openxlr-daemon"/>
@@ -331,8 +429,10 @@
           <TextBlock Text="{loc:Text Key=INPUTS}" Classes="h" VerticalAlignment="Center"/>
         </StackPanel></Expander.Header>
       <!-- The hardware panel, or a skin's input rack in its place: one of the
-           two shows, both bound to the same properties. -->
-      <Panel>
+           two shows, both bound to the same properties. Greyed while the
+           daemon is not connected, as the headphones, the monitor and the
+           mixer are: nothing there reaches a unit without it. -->
+      <Panel Name="InputsPanel" IsEnabled="{Binding ControlsEnabled}">
       <views:InputRackView Name="InputRack" IsVisible="False"/>
       <StackPanel Name="HardwarePanel" Classes="dev" Spacing="4">
 
@@ -342,49 +442,81 @@
              microphone, or none does, the input moves under the strip's own
              controls with a heading that says where it plays. -->
         <Grid Name="Xlr1Section" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
-          <Grid Name="Xlr1Binding" ColumnDefinitions="90,*" IsVisible="{Binding HasXlr1Strip}">
-            <TextBlock Text="{Binding Xlr1InputLabel}" Classes="h" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <Grid Name="Xlr1Binding" ColumnDefinitions="Auto,*" IsVisible="{Binding HasXlr1Strip}">
+            <TextBlock Text="{Binding Xlr1InputLabel}" Classes="h" Width="{DynamicResource UiText.Width90}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             <StackPanel Grid.Column="1" Spacing="2">
-              <!-- the chip, then the microphone's EQ at the chip's height, the first thing the
-                   signal meets; a grid, so a long source name trims before the EQ leaves the row -->
-              <Grid Name="Xlr1ChipRow" ColumnDefinitions="*,Auto" HorizontalAlignment="Left">
+              <!-- the chip, then the microphone's EQ and noise removal at the chip's height; a grid,
+                   so a long source name trims before the buttons leave the row -->
+              <Grid Name="Xlr1ChipRow" ColumnDefinitions="*,Auto,Auto,Auto" HorizontalAlignment="Left">
                 <views:BindingChip DataContext="{Binding Xlr1Strip}" HorizontalAlignment="Left"/>
-                <Button Name="Xlr1Eq" Grid.Column="1" Content="{loc:Text Key=Eq}" Classes="fx" Margin="6,0,0,0" Padding="6,1" BorderThickness="0" FontSize="11"
+                <Button Name="Xlr1Eq" Grid.Column="1" Content="{loc:Text Key=Eq}" Classes="fx chip" Margin="6,0,0,0" Padding="6,1" FontSize="{DynamicResource UiText.FontSize11}"
                         MinWidth="0" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalContentAlignment="Center"
                         Classes.fxOn="{Binding Xlr1Strip.Eq.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Xlr1Strip.Eq.IsFaulty, FallbackValue=False}"
                         IsVisible="{Binding Xlr1Strip.HasEq, FallbackValue=False}" Tag="xlr1" Click="OnEq"
                         AutomationProperties.Name="{Binding Xlr1Strip.Eq.ButtonName, FallbackValue=''}"
                         ToolTip.Tip="{Binding Xlr1Strip.Eq.ButtonTip, FallbackValue=''}"/>
+                <Button Name="Xlr1Noise" Grid.Column="2" Content="{loc:Text Key=NoiseButton}" Classes="fx chip" Margin="4,0,0,0" Padding="6,1" FontSize="{DynamicResource UiText.FontSize11}"
+                        MinWidth="0" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalContentAlignment="Center"
+                        Classes.fxOn="{Binding Xlr1Strip.Noise.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Xlr1Strip.Noise.IsFaulty, FallbackValue=False}"
+                        IsVisible="{Binding Xlr1Strip.HasNoise, FallbackValue=False}"
+                        AutomationProperties.Name="{Binding Xlr1Strip.Noise.ButtonName, FallbackValue=''}" ToolTip.Tip="{loc:Text Key=NoiseButtonTip}">
+                  <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedLeft">
+                      <StackPanel Classes="dev" MaxWidth="360">
+                        <views:NoiseRemovalControls DataContext="{Binding Xlr1Strip.Noise}"/>
+                      </StackPanel>
+                    </Flyout>
+                  </Button.Flyout>
+                </Button>
+                <Button Name="Xlr1Dynamics" Grid.Column="3" Content="{loc:Text Key=Dynamics}" Classes="fx chip" Margin="4,0,0,0" Padding="6,1" FontSize="{DynamicResource UiText.FontSize11}"
+                        MinWidth="0" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalContentAlignment="Center"
+                        Classes.fxOn="{Binding Xlr1Strip.Dynamics.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Xlr1Strip.Dynamics.IsFaulty, FallbackValue=False}"
+                        IsVisible="{Binding Xlr1Strip.HasDynamics, FallbackValue=False}"
+                        AutomationProperties.Name="{Binding Xlr1Strip.Dynamics.ButtonName, FallbackValue=''}" ToolTip.Tip="{loc:Text Key=DynamicsButtonTip}">
+                  <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedLeft">
+                      <StackPanel Classes="dev" MaxWidth="360">
+                        <views:DynamicsControls DataContext="{Binding Xlr1Strip.Dynamics}"/>
+                      </StackPanel>
+                    </Flyout>
+                  </Button.Flyout>
+                </Button>
               </Grid>
-              <TextBlock Text="{Binding Xlr1Strip.BindingWarning}" Classes="hint" FontSize="11" TextWrapping="Wrap"
+              <TextBlock Text="{Binding Xlr1Strip.BindingWarning}" Classes="hint" FontSize="{DynamicResource UiText.FontSize11}" TextWrapping="Wrap"
                          IsVisible="{Binding Xlr1Strip.HasBindingWarning, FallbackValue=False}"/>
             </StackPanel>
           </Grid>
           <!-- an additional interface's input while XLR 1 is bound to it:
                the controls the additional interfaces window draws for it -->
-          <Grid Name="Xlr1ExtraUnit" Grid.Row="1" ColumnDefinitions="90,*"
+          <Grid Name="Xlr1ExtraUnit" Grid.Row="1" ColumnDefinitions="Auto,*"
                 IsVisible="{Binding Xlr1Strip.CarriesExtraUnit, FallbackValue=False}">
-            <TextBlock Text="{loc:Text Key=UnitInputGain}" Classes="h" VerticalAlignment="Top" Margin="0,6,0,0"/>
+            <TextBlock Text="{loc:Text Key=UnitInputGain}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Top" Margin="0,6,0,0"/>
             <views:WaveUnitControls Grid.Column="1" DataContext="{Binding Xlr1Strip.ExtraUnitInput}"/>
           </Grid>
           <StackPanel Name="Input1Block" Grid.Row="{Binding UnitInput1.BlockRow}" Spacing="4">
             <Grid Name="Input1Heading" ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="{Binding UnitInput1.Elsewhere}" Margin="0,4,0,0">
               <TextBlock Text="{Binding UnitInput1.Heading}" Classes="h" TextWrapping="Wrap" VerticalAlignment="Center"/>
-              <ToggleButton Name="Input1Fold" Grid.Column="1" Classes="ghost" Padding="6,1" FontSize="11"
+              <ToggleButton Name="Input1Fold" Grid.Column="1" Classes="ghost" Padding="6,1" FontSize="{DynamicResource UiText.FontSize11}"
                             Content="{Binding UnitInput1.Expanded, Converter={x:Static vm:Converters.Chevron}}"
                             MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                             IsChecked="{Binding UnitInput1.Expanded, Mode=TwoWay}" IsVisible="{Binding UnitInput1.CanFold}"
                             AutomationProperties.Name="{Binding UnitInput1.Heading}"/>
             </Grid>
             <StackPanel Spacing="4" IsVisible="{Binding UnitInput1.ControlsShown}">
-              <Grid ColumnDefinitions="90,*,64,Auto">
-                <TextBlock Text="{Binding UnitInput1.GainLabel}" Classes="h" VerticalAlignment="Center"/>
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto"/>
+                  <ColumnDefinition Width="*" MaxWidth="{DynamicResource Ox.Main.FaderMaxWidth}"/>
+                  <ColumnDefinition Width="64"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding UnitInput1.GainLabel}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"/>
                 <Slider vm:FaderInput.Step="1" Grid.Column="1" Minimum="0" Maximum="{Binding GainMaxDb}"
                         Value="{Binding GainDb, Mode=TwoWay}" IsEnabled="{Binding !GainLocked}"
                         AutomationProperties.Name="{Binding UnitInput1.GainName}"/>
-                <TextBlock Grid.Column="2" Text="{Binding GainText}" Classes="val" VerticalAlignment="Center"
-                           HorizontalAlignment="Right"/>
-                <ToggleButton Grid.Column="3" Content="{loc:Text Key=Lock}" Classes="mute" FontSize="11" Padding="8,2"
+                <skin:LitText Grid.Column="2" Text="{Binding GainText}" Classes="val" VerticalAlignment="Center"
+                              HorizontalAlignment="Right"/>
+                <ToggleButton Grid.Column="3" Content="{loc:Text Key=Lock}" Classes="lock" FontSize="{DynamicResource UiText.FontSize11}" Padding="8,2"
                               Margin="6,0,0,0" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowGainLock}"
                               IsChecked="{Binding GainLocked, Mode=TwoWay}" VerticalAlignment="Center"
                               ToolTip.Tip="{loc:Text Key=GainLockTheDaemonRejectsEveryGainChange}"/>
@@ -400,13 +532,15 @@
                 <ToggleButton Content="{loc:Text Key=ClipGuard}" IsChecked="{Binding ClipGuard, Mode=TwoWay}" IsVisible="{Binding CapClipGuard}"/>
                 <ToggleButton Content="{loc:Text Key=Compressor}" IsChecked="{Binding Compressor, Mode=TwoWay}"
                               IsVisible="{Binding CapCompressor}"/>
+                <ToggleButton Name="RawCaptureToggle" Content="{loc:Text Key=Raw}" AutomationProperties.Name="{loc:Text Key=RawCapture}" IsChecked="{Binding RawCapture, Mode=TwoWay}"
+                              IsVisible="{Binding CapRawCapture}" ToolTip.Tip="{loc:Text Key=RawCaptureTip}"/>
               </WrapPanel>
-              <Grid ColumnDefinitions="90,*,64" IsVisible="{Binding VoiceTune}">
-                <TextBlock Text="{loc:Text Key=VTStrength}" Classes="h" VerticalAlignment="Center"/>
+              <Grid ColumnDefinitions="Auto,*,64" IsVisible="{Binding VoiceTune}">
+                <TextBlock Text="{loc:Text Key=VTStrength}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"/>
                 <Slider vm:FaderInput.Step="1" Grid.Column="1" Minimum="0" Maximum="100"
                         Value="{Binding VoiceTuneStrength, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" Text="{Binding VoiceTuneStrengthText}" Classes="val"
-                           VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                <skin:LitText Grid.Column="2" Text="{Binding VoiceTuneStrengthText}" Classes="val"
+                              VerticalAlignment="Center" HorizontalAlignment="Right"/>
               </Grid>
             </StackPanel>
           </StackPanel>
@@ -428,11 +562,11 @@
                  window adds, reorders and removes; each plugin's controls open
                  in their own window. -->
             <StackPanel Spacing="4" Margin="0,4,0,0" IsVisible="{Binding HasMixer}">
-              <Grid ColumnDefinitions="90,*,Auto">
-                <TextBlock Text="{loc:Text Key=Inserts}" Classes="h" VerticalAlignment="Center"
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <TextBlock Text="{loc:Text Key=Inserts}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"
                            ToolTip.Tip="{loc:Text Key=PluginsProcessingXLR1BeforeItReachesThe}"/>
                 <Button Grid.Column="2" Content="{Binding Inserts.ButtonText}" Classes="fx" Classes.fxOn="{Binding Inserts.IsProcessing}" Classes.fxOff="{Binding Inserts.IsOff}"
-                        Padding="12,3" FontSize="12" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                        Padding="12,3" FontSize="{DynamicResource UiText.FontSize12}" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                         Click="OnXlrInserts" ToolTip.Tip="{loc:Text Key=PluginsProcessingXLR1BeforeItReachesThe}"/>
               </Grid>
               <!-- the chain at a glance: LED, name, bypass, controls; adding,
@@ -441,15 +575,18 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:InsertViewModel">
                     <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="0,0,0,3">
-                      <skin:StatusLed IsOn="{Binding IsActive}" Kind="Insert" Margin="0,0,8,0"
+                      <skin:StatusLed Classes="insertLamp" IsOn="{Binding IsActive}" Kind="Insert" Margin="0,0,8,0"
                                       AutomationProperties.Name="{loc:Text Key=PluginState}"/>
                       <Grid Grid.Column="1" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
                             ColumnSpacing="8" VerticalAlignment="Center" ClipToBounds="True">
-                        <TextBlock Text="{Binding Label}" Classes="insertName body" FontSize="12"
-                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
-                        <TextBlock Grid.Column="1" Text="{Binding StateText}" Classes="h" FontSize="11"/>
+                        <!-- the name in a chip a skin can draw as a badge, lettered for a bypassed or failing plugin -->
+                        <Border Classes="insertChip" Classes.off="{Binding !IsActive}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Label}" Classes="insertName body" FontSize="{DynamicResource UiText.FontSize12}"
+                                     TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+                        </Border>
+                        <TextBlock Grid.Column="1" Text="{Binding StateText}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}"/>
                         <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Error}" Classes="warn"
-                                   FontSize="11" TextWrapping="Wrap" IsVisible="{Binding HasError}"/>
+                                   FontSize="{DynamicResource UiText.FontSize11}" TextWrapping="Wrap" IsVisible="{Binding HasError}"/>
                       </Grid>
                       <ToggleButton Grid.Column="2" Content="{loc:Text Key=NativeHostLetter}" Classes="insertmini"
                                     IsChecked="{Binding NativeHost, Mode=TwoWay}"
@@ -477,48 +614,79 @@
         <!-- XLR 2: the same, on an interface with a second input, or bound to a source
              so that a one-input interface has a second microphone strip -->
         <Grid Name="Xlr2Section" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4" Margin="0,2,0,0" IsVisible="{Binding ShowXlr2Section}">
-          <Grid Name="Xlr2Binding" ColumnDefinitions="90,*" IsVisible="{Binding HasXlr2Strip}">
-            <TextBlock Text="{Binding Xlr2InputLabel}" Classes="h" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <Grid Name="Xlr2Binding" ColumnDefinitions="Auto,*" IsVisible="{Binding HasXlr2Strip}">
+            <TextBlock Text="{Binding Xlr2InputLabel}" Classes="h" Width="{DynamicResource UiText.Width90}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             <StackPanel Grid.Column="1" Spacing="2">
-              <!-- the chip, then the microphone's EQ at the chip's height, the first thing the
-                   signal meets; a grid, so a long source name trims before the EQ leaves the row -->
-              <Grid Name="Xlr2ChipRow" ColumnDefinitions="*,Auto" HorizontalAlignment="Left">
+              <!-- the chip, then the microphone's EQ and noise removal at the chip's height; a grid,
+                   so a long source name trims before the buttons leave the row -->
+              <Grid Name="Xlr2ChipRow" ColumnDefinitions="*,Auto,Auto,Auto" HorizontalAlignment="Left">
                 <views:BindingChip DataContext="{Binding Xlr2Strip}" HorizontalAlignment="Left"/>
-                <Button Name="Xlr2Eq" Grid.Column="1" Content="{loc:Text Key=Eq}" Classes="fx" Margin="6,0,0,0" Padding="6,1" BorderThickness="0" FontSize="11"
+                <Button Name="Xlr2Eq" Grid.Column="1" Content="{loc:Text Key=Eq}" Classes="fx chip" Margin="6,0,0,0" Padding="6,1" FontSize="{DynamicResource UiText.FontSize11}"
                         MinWidth="0" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalContentAlignment="Center"
                         Classes.fxOn="{Binding Xlr2Strip.Eq.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Xlr2Strip.Eq.IsFaulty, FallbackValue=False}"
                         IsVisible="{Binding Xlr2Strip.HasEq, FallbackValue=False}" Tag="xlr2" Click="OnEq"
                         AutomationProperties.Name="{Binding Xlr2Strip.Eq.ButtonName, FallbackValue=''}"
                         ToolTip.Tip="{Binding Xlr2Strip.Eq.ButtonTip, FallbackValue=''}"/>
+                <Button Name="Xlr2Noise" Grid.Column="2" Content="{loc:Text Key=NoiseButton}" Classes="fx chip" Margin="4,0,0,0" Padding="6,1" FontSize="{DynamicResource UiText.FontSize11}"
+                        MinWidth="0" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalContentAlignment="Center"
+                        Classes.fxOn="{Binding Xlr2Strip.Noise.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Xlr2Strip.Noise.IsFaulty, FallbackValue=False}"
+                        IsVisible="{Binding Xlr2Strip.HasNoise, FallbackValue=False}"
+                        AutomationProperties.Name="{Binding Xlr2Strip.Noise.ButtonName, FallbackValue=''}" ToolTip.Tip="{loc:Text Key=NoiseButtonTip}">
+                  <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedLeft">
+                      <StackPanel Classes="dev" MaxWidth="360">
+                        <views:NoiseRemovalControls DataContext="{Binding Xlr2Strip.Noise}"/>
+                      </StackPanel>
+                    </Flyout>
+                  </Button.Flyout>
+                </Button>
+                <Button Name="Xlr2Dynamics" Grid.Column="3" Content="{loc:Text Key=Dynamics}" Classes="fx chip" Margin="4,0,0,0" Padding="6,1" FontSize="{DynamicResource UiText.FontSize11}"
+                        MinWidth="0" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalContentAlignment="Center"
+                        Classes.fxOn="{Binding Xlr2Strip.Dynamics.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Xlr2Strip.Dynamics.IsFaulty, FallbackValue=False}"
+                        IsVisible="{Binding Xlr2Strip.HasDynamics, FallbackValue=False}"
+                        AutomationProperties.Name="{Binding Xlr2Strip.Dynamics.ButtonName, FallbackValue=''}" ToolTip.Tip="{loc:Text Key=DynamicsButtonTip}">
+                  <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedLeft">
+                      <StackPanel Classes="dev" MaxWidth="360">
+                        <views:DynamicsControls DataContext="{Binding Xlr2Strip.Dynamics}"/>
+                      </StackPanel>
+                    </Flyout>
+                  </Button.Flyout>
+                </Button>
               </Grid>
-              <TextBlock Text="{Binding Xlr2Strip.BindingWarning}" Classes="hint" FontSize="11" TextWrapping="Wrap"
+              <TextBlock Text="{Binding Xlr2Strip.BindingWarning}" Classes="hint" FontSize="{DynamicResource UiText.FontSize11}" TextWrapping="Wrap"
                          IsVisible="{Binding Xlr2Strip.HasBindingWarning, FallbackValue=False}"/>
             </StackPanel>
           </Grid>
           <!-- an additional interface's input while XLR 2 is bound to it:
                the controls the additional interfaces window draws for it -->
-          <Grid Name="Xlr2ExtraUnit" Grid.Row="1" ColumnDefinitions="90,*"
+          <Grid Name="Xlr2ExtraUnit" Grid.Row="1" ColumnDefinitions="Auto,*"
                 IsVisible="{Binding Xlr2Strip.CarriesExtraUnit, FallbackValue=False}">
-            <TextBlock Text="{loc:Text Key=UnitInputGain}" Classes="h" VerticalAlignment="Top" Margin="0,6,0,0"/>
+            <TextBlock Text="{loc:Text Key=UnitInputGain}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Top" Margin="0,6,0,0"/>
             <views:WaveUnitControls Grid.Column="1" DataContext="{Binding Xlr2Strip.ExtraUnitInput}"/>
           </Grid>
           <StackPanel Name="Input2Block" Grid.Row="{Binding UnitInput2.BlockRow}" Spacing="4" IsVisible="{Binding HasXlr2}">
             <Grid Name="Input2Heading" ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="{Binding UnitInput2.Elsewhere}" Margin="0,4,0,0">
               <TextBlock Text="{Binding UnitInput2.Heading}" Classes="h" TextWrapping="Wrap" VerticalAlignment="Center"/>
-              <ToggleButton Name="Input2Fold" Grid.Column="1" Classes="ghost" Padding="6,1" FontSize="11"
+              <ToggleButton Name="Input2Fold" Grid.Column="1" Classes="ghost" Padding="6,1" FontSize="{DynamicResource UiText.FontSize11}"
                             Content="{Binding UnitInput2.Expanded, Converter={x:Static vm:Converters.Chevron}}"
                             MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                             IsChecked="{Binding UnitInput2.Expanded, Mode=TwoWay}" IsVisible="{Binding UnitInput2.CanFold}"
                             AutomationProperties.Name="{Binding UnitInput2.Heading}"/>
             </Grid>
             <StackPanel Spacing="4" IsVisible="{Binding UnitInput2.ControlsShown}">
-              <Grid ColumnDefinitions="90,*,64">
-                <TextBlock Text="{Binding UnitInput2.GainLabel}" Classes="h" VerticalAlignment="Center"/>
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto"/>
+                  <ColumnDefinition Width="*" MaxWidth="{DynamicResource Ox.Main.FaderMaxWidth}"/>
+                  <ColumnDefinition Width="64"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding UnitInput2.GainLabel}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"/>
                 <Slider vm:FaderInput.Step="1" Grid.Column="1" Minimum="0" Maximum="{Binding GainMaxDb}"
                         Value="{Binding Gain2Db, Mode=TwoWay}" IsEnabled="{Binding !GainLocked}"
                         AutomationProperties.Name="{Binding UnitInput2.GainName}"/>
-                <TextBlock Grid.Column="2" Text="{Binding Gain2Text}" Classes="val" VerticalAlignment="Center"
-                           HorizontalAlignment="Right"/>
+                <skin:LitText Grid.Column="2" Text="{Binding Gain2Text}" Classes="val" VerticalAlignment="Center"
+                              HorizontalAlignment="Right"/>
               </Grid>
               <WrapPanel Name="Input2Controls" ItemSpacing="6" LineSpacing="4">
                 <ToggleButton Content="{Binding Mute2Label}" Classes="mute" IsChecked="{Binding Mute2, Mode=TwoWay}"
@@ -530,23 +698,25 @@
                 <ToggleButton Content="{loc:Text Key=Phantom}"  IsChecked="{Binding Phantom2, Mode=TwoWay}"/>
                 <ToggleButton Content="{loc:Text Key=ClipGuard}" IsChecked="{Binding ClipGuard2, Mode=TwoWay}"/>
                 <ToggleButton Content="{loc:Text Key=Compressor}" IsChecked="{Binding Compressor2, Mode=TwoWay}"/>
+                <ToggleButton Name="RawCapture2Toggle" Content="{loc:Text Key=Raw}" AutomationProperties.Name="{loc:Text Key=RawCapture}" IsChecked="{Binding RawCapture2, Mode=TwoWay}"
+                              IsVisible="{Binding CapRawCapture2}" ToolTip.Tip="{loc:Text Key=RawCaptureTip}"/>
               </WrapPanel>
-              <Grid ColumnDefinitions="90,*,64" IsVisible="{Binding VoiceTune2}">
-                <TextBlock Text="{loc:Text Key=VTStrength}" Classes="h" VerticalAlignment="Center"/>
+              <Grid ColumnDefinitions="Auto,*,64" IsVisible="{Binding VoiceTune2}">
+                <TextBlock Text="{loc:Text Key=VTStrength}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"/>
                 <Slider vm:FaderInput.Step="1" Grid.Column="1" Minimum="0" Maximum="100"
                         Value="{Binding VoiceTuneStrength2, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" Text="{Binding VoiceTuneStrength2Text}" Classes="val"
-                           VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                <skin:LitText Grid.Column="2" Text="{Binding VoiceTuneStrength2Text}" Classes="val"
+                              VerticalAlignment="Center" HorizontalAlignment="Right"/>
               </Grid>
             </StackPanel>
           </StackPanel>
           <!-- XLR 2 plugin inserts: same chain concept, its own mono filter-chain, after its EQ -->
           <StackPanel Grid.Row="2" Spacing="4" Margin="0,4,0,0" IsVisible="{Binding HasMixer}">
-            <Grid ColumnDefinitions="90,*,Auto">
-              <TextBlock Text="{loc:Text Key=Inserts}" Classes="h" VerticalAlignment="Center"
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <TextBlock Text="{loc:Text Key=Inserts}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"
                          ToolTip.Tip="{loc:Text Key=PluginsProcessingXLR2BeforeItReachesThe}"/>
               <Button Grid.Column="2" Content="{Binding Inserts2.ButtonText}" Classes="fx" Classes.fxOn="{Binding Inserts2.IsProcessing}" Classes.fxOff="{Binding Inserts2.IsOff}"
-                      Padding="12,3" FontSize="12" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}"
+                      Padding="12,3" FontSize="{DynamicResource UiText.FontSize12}" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                       Tag="xlr2" Click="OnXlrInserts" ToolTip.Tip="{loc:Text Key=PluginsProcessingXLR2BeforeItReachesThe}"/>
             </Grid>
             <!-- the chain at a glance: LED, name, bypass, controls; adding,
@@ -555,15 +725,18 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:InsertViewModel">
                   <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="0,0,0,3">
-                    <skin:StatusLed IsOn="{Binding IsActive}" Kind="Insert" Margin="0,0,8,0"
+                    <skin:StatusLed Classes="insertLamp" IsOn="{Binding IsActive}" Kind="Insert" Margin="0,0,8,0"
                                     AutomationProperties.Name="{loc:Text Key=PluginState}"/>
                     <Grid Grid.Column="1" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
                           ColumnSpacing="8" VerticalAlignment="Center" ClipToBounds="True">
-                      <TextBlock Text="{Binding Label}" Classes="insertName body" FontSize="12"
-                                 TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
-                      <TextBlock Grid.Column="1" Text="{Binding StateText}" Classes="h" FontSize="11"/>
+                      <!-- the name in a chip a skin can draw as a badge, lettered for a bypassed or failing plugin -->
+                      <Border Classes="insertChip" Classes.off="{Binding !IsActive}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Label}" Classes="insertName body" FontSize="{DynamicResource UiText.FontSize12}"
+                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+                      </Border>
+                      <TextBlock Grid.Column="1" Text="{Binding StateText}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}"/>
                       <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Error}" Classes="warn"
-                                 FontSize="11" TextWrapping="Wrap" IsVisible="{Binding HasError}"/>
+                                 FontSize="{DynamicResource UiText.FontSize11}" TextWrapping="Wrap" IsVisible="{Binding HasError}"/>
                     </Grid>
                     <ToggleButton Grid.Column="2" Content="{loc:Text Key=NativeHostLetter}" Classes="insertmini"
                                   IsChecked="{Binding NativeHost, Mode=TwoWay}"
@@ -587,53 +760,141 @@
           </StackPanel>
         </Grid>
 
-        <!-- USB Aux input stage -->
-        <Grid ColumnDefinitions="90,*,64,20,110" Margin="0,2,0,0" IsVisible="{Binding CapAuxInput}">
-          <TextBlock Text="{loc:Text Key=USBAuxIn}" Classes="h" VerticalAlignment="Center"/>
+        <!-- USB Aux input stage; its readout shows Aux In's volume while that fader moves and for a second after -->
+        <Grid Name="AuxInRow" Margin="0,2,0,0" IsVisible="{Binding CapAuxInput}">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*" MaxWidth="{DynamicResource Ox.Main.FaderMaxWidth}"/>
+            <ColumnDefinition Width="64"/>
+            <ColumnDefinition Width="20"/>
+            <ColumnDefinition Width="110"/>
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="{loc:Text Key=USBAuxIn}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"/>
           <Slider vm:FaderInput.Step="1" Grid.Column="1" Minimum="-60" Maximum="0"
-                  Value="{Binding AuxLevelDb, Mode=TwoWay}"/>
-          <TextBlock Grid.Column="2" Text="{Binding AuxLevelText}" Classes="val" VerticalAlignment="Center"
-                     HorizontalAlignment="Right"/>
-          <ToggleButton Grid.Column="4" Content="{loc:Text Key=LevelLock}" IsChecked="{Binding AuxLevelLock, Mode=TwoWay}"/>
+                  Value="{Binding AuxLevelDb, Mode=TwoWay}" AutomationProperties.Name="{loc:Text Key=USBAuxIn}"/>
+          <skin:LitText Grid.Column="2" Name="AuxInReadout" Text="{Binding AuxReadout}" Classes="val" VerticalAlignment="Center"
+                        HorizontalAlignment="Right" AutomationProperties.Name="{Binding AuxReadoutName}" ToolTip.Tip="{Binding AuxReadoutName}"/>
+          <ToggleButton Grid.Column="4" Classes="lock" Content="{loc:Text Key=LevelLock}" IsChecked="{Binding AuxLevelLock, Mode=TwoWay}"/>
+        </Grid>
+        <!-- the Wave XLR Pro's analog Line In, an input of its own; its readout shows Line In's
+             volume while that fader moves and for a second after -->
+        <Grid Name="LineInRow" Margin="0,2,0,0" IsVisible="{Binding ShowLineInRow}" RowDefinitions="Auto,Auto">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*" MaxWidth="{DynamicResource Ox.Main.FaderMaxWidth}"/>
+            <ColumnDefinition Width="64"/>
+            <ColumnDefinition Width="20"/>
+            <ColumnDefinition Width="110"/>
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="{loc:Text Key=LineIn}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"/>
+          <Slider vm:FaderInput.Step="1" Grid.Column="1" Minimum="0" Maximum="{Binding LineInGainMaxDb}"
+                  Value="{Binding LineInGainSliderDb, Mode=TwoWay}" AutomationProperties.Name="{loc:Text Key=LineInGain}"/>
+          <skin:LitText Grid.Column="2" Name="LineInReadout" Text="{Binding LineInReadout}" Classes="val" VerticalAlignment="Center"
+                        HorizontalAlignment="Right" AutomationProperties.Name="{Binding LineInReadoutName}" ToolTip.Tip="{Binding LineInReadoutName}"/>
+          <ToggleButton Grid.Column="4" Name="LineInLock" Classes="lock" Content="{loc:Text Key=LevelLock}" IsChecked="{Binding LineInLevelLock, Mode=TwoWay}"/>
+          <ToggleButton Grid.Row="1" Grid.Column="1" Name="LineInRawToggle" Content="{loc:Text Key=Raw}" AutomationProperties.Name="{loc:Text Key=RawCapture}" Margin="0,4,0,0"
+                        IsChecked="{Binding LineInRawCapture, Mode=TwoWay}" IsVisible="{Binding CapLineInRawCapture}"
+                        HorizontalAlignment="Left" ToolTip.Tip="{loc:Text Key=LineInRawCaptureTip}"/>
         </Grid>
         <ItemsControl Name="CaptureInputs" ItemsSource="{Binding CaptureInputs}" IsVisible="{Binding HasMixer}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:ChannelViewModel">
               <StackPanel Name="CaptureInputBlock" Spacing="4" Margin="0,8,0,0"
                           IsVisible="{Binding DisplayVisible}" Classes.revealed="{Binding Revealed}">
-                <!-- the gap sits on the icon, so a name without one lines up with the labels below -->
-                <Grid ColumnDefinitions="Auto,*">
-                  <vm:LayoutIconBlock Icon="{Binding Appearance.Icon}" Fallback="{Binding Appearance.DefaultIcon}" Margin="0,0,6,0"
-                                      Classes="strip" Classes.layoutAccent="{Binding Appearance.HasColour}" IsVisible="{Binding Appearance.HasIcon}"/>
-                  <TextBlock Grid.Column="1" Text="{Binding Name}" Classes="strip" Classes.layoutAccent="{Binding Appearance.HasColour}"
+                <!-- the name as a label, like Line In and USB Aux in above it, with the source chip beside
+                     it as XLR 1 input's chip sits beside its label; the icon stays on the strip in the mixer -->
+                <Grid Name="CaptureHead" ColumnDefinitions="Auto,*">
+                  <TextBlock Name="CaptureName" Text="{Binding Name}" Classes="h" Classes.layoutAccent="{Binding Appearance.HasColour}"
+                             Width="{DynamicResource UiText.Width90}" VerticalAlignment="Center"
                              TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"/>
+                  <!-- the source chip, then the microphone's EQ and noise removal at its height, as on XLR 1:
+                       the button letters at the size the chip letters its source in, so they stay level -->
+                  <Grid Name="CaptureChipRow" Grid.Column="1" ColumnDefinitions="*,Auto,Auto,Auto" HorizontalAlignment="Left">
+                    <views:CaptureSourceChip HorizontalAlignment="Left"/>
+                    <Button Name="CaptureEq" Grid.Column="1" Content="{loc:Text Key=Eq}" Classes="fx chip" Margin="6,0,0,0" Padding="6,1" FontSize="{DynamicResource UiText.FontSize11}"
+                            MinWidth="0" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalContentAlignment="Center"
+                            Classes.fxOn="{Binding Eq.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Eq.IsFaulty, FallbackValue=False}"
+                            IsVisible="{Binding HasEq}" Tag="{Binding Id}" Click="OnEq"
+                            AutomationProperties.Name="{Binding Eq.ButtonName, FallbackValue=''}"
+                            ToolTip.Tip="{Binding Eq.ButtonTip, FallbackValue=''}"/>
+                    <Button Name="CaptureNoise" Grid.Column="2" Content="{loc:Text Key=NoiseButton}" Classes="fx chip" Margin="4,0,0,0" Padding="6,1" FontSize="{DynamicResource UiText.FontSize11}"
+                            MinWidth="0" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalContentAlignment="Center"
+                            Classes.fxOn="{Binding Noise.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Noise.IsFaulty, FallbackValue=False}"
+                            IsVisible="{Binding HasNoise, FallbackValue=False}"
+                            AutomationProperties.Name="{Binding Noise.ButtonName, FallbackValue=''}" ToolTip.Tip="{loc:Text Key=NoiseButtonTip}">
+                      <Button.Flyout>
+                        <Flyout Placement="BottomEdgeAlignedLeft">
+                          <StackPanel Classes="dev" MaxWidth="360">
+                            <views:NoiseRemovalControls DataContext="{Binding Noise}"/>
+                          </StackPanel>
+                        </Flyout>
+                      </Button.Flyout>
+                    </Button>
+                    <Button Name="CaptureDynamics" Grid.Column="3" Content="{loc:Text Key=Dynamics}" Classes="fx chip" Margin="4,0,0,0" Padding="6,1" FontSize="{DynamicResource UiText.FontSize11}"
+                            MinWidth="0" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalContentAlignment="Center"
+                            Classes.fxOn="{Binding Dynamics.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Dynamics.IsFaulty, FallbackValue=False}"
+                            IsVisible="{Binding HasDynamics, FallbackValue=False}"
+                            AutomationProperties.Name="{Binding Dynamics.ButtonName, FallbackValue=''}" ToolTip.Tip="{loc:Text Key=DynamicsButtonTip}">
+                      <Button.Flyout>
+                        <Flyout Placement="BottomEdgeAlignedLeft">
+                          <StackPanel Classes="dev" MaxWidth="360">
+                            <views:DynamicsControls DataContext="{Binding Dynamics}"/>
+                          </StackPanel>
+                        </Flyout>
+                      </Button.Flyout>
+                    </Button>
+                  </Grid>
                 </Grid>
-                <!-- the source chip, then the microphone's EQ at its height, as on XLR 1: the
-                     button letters at the size the chip letters its source in, so the two stay level -->
-                <Grid Name="CaptureChipRow" ColumnDefinitions="*,Auto" HorizontalAlignment="Left">
-                  <views:CaptureSourceChip HorizontalAlignment="Left"/>
-                  <Button Name="CaptureEq" Grid.Column="1" Content="{loc:Text Key=Eq}" Classes="fx" Margin="6,0,0,0" Padding="6,1" BorderThickness="0" FontSize="11"
-                          MinWidth="0" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalContentAlignment="Center"
-                          Classes.fxOn="{Binding Eq.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Eq.IsFaulty, FallbackValue=False}"
-                          IsVisible="{Binding HasEq}" Tag="{Binding Id}" Click="OnEq"
-                          AutomationProperties.Name="{Binding Eq.ButtonName, FallbackValue=''}"
-                          ToolTip.Tip="{Binding Eq.ButtonTip, FallbackValue=''}"/>
-                </Grid>
-                <TextBlock Text="{Binding BindingWarning}" Classes="hint" FontSize="11"
+                <TextBlock Text="{Binding BindingWarning}" Classes="hint" FontSize="{DynamicResource UiText.FontSize11}"
                            TextWrapping="Wrap" IsVisible="{Binding HasBindingWarning}"/>
-                <Grid ColumnDefinitions="90,*,Auto,64" IsVisible="{Binding HasVolume}">
-                  <TextBlock Text="{loc:Text Key=Volume}" Classes="h" VerticalAlignment="Center"/>
+                <!-- the source's own gain, on a source OpenXLR does not drive; its readout shows the
+                     channel's volume while that fader moves and for a second after -->
+                <Grid Name="CaptureGainRow" IsVisible="{Binding ShowsCaptureGain}">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*" MaxWidth="{DynamicResource Ox.Main.FaderMaxWidth}"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="64"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="{loc:Text Key=UnitInputGain}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"/>
+                  <Slider Grid.Column="1" vm:FaderInput.Step="1" Minimum="{Binding CaptureGainMinDb}" Maximum="{Binding CaptureGainMaxDb}"
+                          Value="{Binding CaptureGainDb, Mode=TwoWay}"
+                          AutomationProperties.Name="{Binding CaptureGainName}" ToolTip.Tip="{Binding CaptureGainTip}"/>
+                  <skin:LitText Grid.Column="3" Name="CaptureGainReadout" Text="{Binding Readout}" Classes="val" VerticalAlignment="Center"
+                                HorizontalAlignment="Right" AutomationProperties.Name="{Binding ReadoutName}" ToolTip.Tip="{Binding ReadoutName}"/>
+                </Grid>
+                <!-- the source's own mute, under its gain, as XLR 1's mute sits under the interface's gain,
+                     and beside it the device on a clock of its own, for one that misbehaves while it follows
+                     the mixer's: one row of switches, as XLR 1's -->
+                <WrapPanel Name="CaptureSwitches" ItemSpacing="6" LineSpacing="4">
+                  <ToggleButton Name="CaptureMute" Content="{loc:Text Key=Mute}" Classes="mute" VerticalAlignment="Center"
+                                IsChecked="{Binding CaptureMuted, Mode=TwoWay}" IsVisible="{Binding ShowsCaptureMute}"
+                                AutomationProperties.Name="{Binding CaptureMuteName}" ToolTip.Tip="{loc:Text Key=CaptureMuteTip}"/>
+                  <!-- what the bridge does, its delay and dropouts, is in the tooltip under what the switch does -->
+                  <CheckBox Name="CaptureOwnClock" Content="{loc:Text Key=CaptureOwnClock}" VerticalAlignment="Center"
+                            IsChecked="{Binding OwnClock, Mode=TwoWay}" IsVisible="{Binding HasOwnClock}"
+                            ToolTip.Tip="{Binding OwnClockTip}"/>
+                </WrapPanel>
+                <Grid IsVisible="{Binding HasVolume}">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*" MaxWidth="{DynamicResource Ox.Main.FaderMaxWidth}"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="64"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="{loc:Text Key=Volume}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"/>
                   <Slider Grid.Column="1" vm:FaderInput.Step="0.01" Minimum="0" Maximum="1" Value="{Binding Volume, Mode=TwoWay}"
+                          vm:FaderInput.IsAdjusting="{Binding VolumeAdjusting, Mode=OneWayToSource}"
                           AutomationProperties.Name="{Binding Name, StringFormat={loc:Text Key=ChannelVolumeName}}" ToolTip.Tip="{Binding VolumeTip}"/>
-                  <TextBlock Grid.Column="2" Text="&#x24D8;" Classes="h" FontSize="12"
+                  <TextBlock Grid.Column="2" Text="&#x24D8;" Classes="h" FontSize="{DynamicResource UiText.FontSize12}"
                              VerticalAlignment="Center" IsVisible="{Binding DirectMonitored}" ToolTip.Tip="{Binding VolumeTip}"
                              AutomationProperties.Name="{loc:Text Key=ChannelVolumeMixesOnly}"/>
-                  <TextBlock Grid.Column="3" Text="{Binding VolumeText}" Classes="val" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                  <skin:LitText Grid.Column="3" Text="{Binding VolumeText}" Classes="val" VerticalAlignment="Center" HorizontalAlignment="Right"/>
                 </Grid>
                 <StackPanel Name="CaptureExtraUnit" Spacing="4" IsVisible="{Binding CarriesExtraUnit}">
                   <TextBlock Text="{Binding ExtraUnitInput.Unit.Name}" Classes="h" TextWrapping="Wrap"/>
-                  <Grid ColumnDefinitions="90,*">
-                    <TextBlock Text="{loc:Text Key=UnitInputGain}" Classes="h" VerticalAlignment="Top" Margin="0,6,0,0"/>
+                  <Grid ColumnDefinitions="Auto,*">
+                    <TextBlock Text="{loc:Text Key=UnitInputGain}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Top" Margin="0,6,0,0"/>
                     <views:WaveUnitControls Grid.Column="1" DataContext="{Binding ExtraUnitInput}"/>
                   </Grid>
                 </StackPanel>
@@ -661,21 +922,30 @@
           ToolTip.Tip="{loc:Text Key=DragToAnotherSectionArrowKeysMove}"/>
           <TextBlock Text="{loc:Text Key=HEADPHONES}" Classes="h" VerticalAlignment="Center"/>
         </StackPanel></Expander.Header>
-      <StackPanel Classes="dev" Spacing="4">
-        <Grid ColumnDefinitions="90,*,64,20,90,*,64">
-          <Grid Name="Phones1Label" ColumnDefinitions="Auto,*" VerticalAlignment="Center" ToolTip.Tip="{loc:Text Key=FrontJack}"
+      <StackPanel Name="HeadphonesPanel" Classes="dev" Spacing="4" IsEnabled="{Binding ControlsEnabled}">
+        <Grid Name="HeadphoneControls" Grid.IsSharedSizeScope="True" RowDefinitions="Auto,Auto">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*" MaxWidth="{DynamicResource Ox.Main.FaderMaxWidth}"/>
+            <ColumnDefinition Width="64"/>
+            <ColumnDefinition Width="20"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*" MaxWidth="{DynamicResource Ox.Main.FaderMaxWidth}"/>
+            <ColumnDefinition Width="64"/>
+          </Grid.ColumnDefinitions>
+          <Grid Name="Phones1Label" ColumnDefinitions="Auto,*" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center" ToolTip.Tip="{loc:Text Key=FrontJack}"
                 DataContext="{Binding Phones1Appearance}" x:DataType="vm:LayoutAppearanceViewModel">
             <vm:LayoutIconBlock Icon="{Binding Icon}" Fallback="{Binding DefaultIcon}" Classes="h" Classes.layoutAccent="{Binding HasColour}"
                                 IsVisible="{Binding HasIcon}" Margin="0,0,5,0" VerticalAlignment="Center"/>
             <TextBlock Grid.Column="1" Text="{loc:Text Key=Phones1}" Classes="h" Classes.layoutAccent="{Binding HasColour}"
                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
           </Grid>
-          <Slider vm:FaderInput.Step="1" Grid.Column="1" Minimum="0" Maximum="100"
+          <Slider Name="Phones1Slider" vm:FaderInput.Step="1" Grid.Column="1" Minimum="0" Maximum="100"
                   Value="{Binding HpPercent, Mode=TwoWay}"/>
-          <TextBlock Grid.Column="2" Text="{Binding HpText}" Classes="val" VerticalAlignment="Center"
-                     HorizontalAlignment="Right"/>
+          <skin:LitText Grid.Column="2" Text="{Binding HpText}" Classes="val" VerticalAlignment="Center"
+                        HorizontalAlignment="Right"/>
           <Panel Grid.Column="4" IsVisible="{Binding HasHp2}" VerticalAlignment="Center">
-            <Grid Name="Phones2Label" ColumnDefinitions="Auto,*" ToolTip.Tip="{loc:Text Key=RearJack}"
+            <Grid Name="Phones2Label" ColumnDefinitions="Auto,*" MinWidth="{DynamicResource UiText.Width90}" ToolTip.Tip="{loc:Text Key=RearJack}"
                   DataContext="{Binding Phones2Appearance}" x:DataType="vm:LayoutAppearanceViewModel">
               <vm:LayoutIconBlock Icon="{Binding Icon}" Fallback="{Binding DefaultIcon}" Classes="h" Classes.layoutAccent="{Binding HasColour}"
                                   IsVisible="{Binding HasIcon}" Margin="0,0,5,0" VerticalAlignment="Center"/>
@@ -683,27 +953,59 @@
                          VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </Grid>
           </Panel>
-          <Slider vm:FaderInput.Step="1" Grid.Column="5" Minimum="0" Maximum="100"
+          <Slider Name="Phones2Slider" vm:FaderInput.Step="1" Grid.Column="5" Minimum="0" Maximum="100"
                   Value="{Binding Hp2Percent, Mode=TwoWay}" IsVisible="{Binding HasHp2}"/>
-          <TextBlock Grid.Column="6" Text="{Binding Hp2Text}" Classes="val" VerticalAlignment="Center"
-                     HorizontalAlignment="Right" IsVisible="{Binding HasHp2}"/>
+          <skin:LitText Name="Phones2Value" Grid.Column="6" Text="{Binding Hp2Text}" Classes="val" VerticalAlignment="Center"
+                        HorizontalAlignment="Right" IsVisible="{Binding HasHp2}"/>
+          <!-- the Wave XLR Pro's second row: Low Imp. under Phones 1 and Line Out under Phones 2, the
+               same attenuator as a headphone jack, which nothing on the unit turns -->
+          <ToggleButton Name="LowImpedanceBesideLineOut" Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Left" Margin="0,4,0,0"
+                        Content="{loc:Text Key=LowImp}" IsChecked="{Binding LowImpedance, Mode=TwoWay}">
+            <ToggleButton.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="ShowsLineOutLevel"/>
+                <Binding Path="CapLowImpedance"/>
+              </MultiBinding>
+            </ToggleButton.IsVisible>
+          </ToggleButton>
+          <TextBlock Name="LineOutLabel" Grid.Row="1" Grid.Column="4" Text="{loc:Text Key=HardwareMixingJackLineOut}" Classes="h" Margin="0,4,0,0"
+                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{loc:Text Key=LineOutLevelTip}"
+                     IsVisible="{Binding ShowsLineOutLevel}"/>
+          <Slider Name="LineOutSlider" vm:FaderInput.Step="1" Grid.Row="1" Grid.Column="5" Minimum="0" Maximum="100" Margin="0,4,0,0"
+                  Value="{Binding LineOutPercent, Mode=TwoWay}" IsVisible="{Binding ShowsLineOutLevel}"/>
+          <skin:LitText Name="LineOutValue" Grid.Row="1" Grid.Column="6" Text="{Binding LineOutText}" Classes="val" VerticalAlignment="Center" Margin="0,4,0,0"
+                        HorizontalAlignment="Right" IsVisible="{Binding ShowsLineOutLevel}"/>
         </Grid>
         <!-- hardware zero-latency blend between mic direct and PC playback;
-             the value column fits the widest readout, "mic +100" -->
-        <Grid ColumnDefinitions="90,*,74" IsVisible="{Binding CapCrossfade}">
-          <TextBlock Text="{loc:Text Key=MicPC}" Classes="h" VerticalAlignment="Center"
+             the value column can grow for larger text and translated readouts -->
+        <Grid IsVisible="{Binding CapCrossfade}">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*" MaxWidth="{DynamicResource Ox.Main.FaderMaxWidth}"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="{loc:Text Key=MicPC}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"
                      ToolTip.Tip="{loc:Text Key=DirectMonitorBlendLeftOnlyYourMicRight}"/>
           <Slider vm:FaderInput.Step="1" Grid.Column="1" Minimum="0" Maximum="200"
                   Value="{Binding Crossfade, Mode=TwoWay}"/>
-          <TextBlock x:Name="CrossfadeValue" Grid.Column="2" Text="{Binding CrossfadeText}" Classes="val"
-                     VerticalAlignment="Center" HorizontalAlignment="Right"/>
+          <skin:LitText x:Name="CrossfadeValue" Grid.Column="2" Text="{Binding CrossfadeText}" Classes="val"
+                        MinWidth="{DynamicResource UiText.CrossfadeReadoutWidth}" TextAlignment="Right" VerticalAlignment="Center" HorizontalAlignment="Right"/>
         </Grid>
         <!-- the blend mixes the interface's own microphone into its jack, wherever that microphone plays in the mixer -->
-        <TextBlock Name="CrossfadeNote" Text="{Binding CrossfadeNote}" Classes="hint" FontSize="11" TextWrapping="Wrap"
+        <TextBlock Name="CrossfadeNote" Text="{Binding CrossfadeNote}" Classes="hint" FontSize="{DynamicResource UiText.FontSize11}" TextWrapping="Wrap"
                    Margin="90,0,0,0" IsVisible="{Binding HasCrossfadeNote}"/>
         <UniformGrid Columns="7">
-          <ToggleButton Content="{loc:Text Key=LowImp}" IsChecked="{Binding LowImpedance, Mode=TwoWay}" Margin="0,0,6,0"
-                        IsVisible="{Binding CapLowImpedance}"/>
+          <ToggleButton Name="LowImpedanceButton" Content="{loc:Text Key=LowImp}" IsChecked="{Binding LowImpedance, Mode=TwoWay}" Margin="0,0,6,0">
+            <ToggleButton.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="CapLowImpedance"/>
+                <Binding Path="!ShowsLineOutLevel"/>
+              </MultiBinding>
+            </ToggleButton.IsVisible>
+          </ToggleButton>
+          <!-- the unit's LED ring, on a unit that has one OpenXLR sets -->
+          <Button Name="LedRingButton" Content="{loc:Text Key=LedRingButton}" Click="OnLedRing" Margin="0,0,6,0"
+                  IsVisible="{Binding LedRing.Available}" ToolTip.Tip="{loc:Text Key=LedRingButtonTip}"/>
         </UniformGrid>
       </StackPanel>
       </Expander>
@@ -724,21 +1026,28 @@
                     ToolTip.Tip="{loc:Text Key=DragToAnotherSectionArrowKeysMove}"/>
             <TextBlock Text="{loc:Text Key=MONITOR}" Classes="h" VerticalAlignment="Center"/>
             <ToggleButton Name="MonitorMute" Content="{loc:Text Key=Mute}" Classes="mute"
-                          IsChecked="{Binding MonitorMuted, Mode=TwoWay}"
+                          IsChecked="{Binding MonitorMuted, Mode=TwoWay}" IsEnabled="{Binding ControlsEnabled}"
                           Padding="8,1" FontSize="{DynamicResource Ox.Label.FontSize}" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
                           AutomationProperties.Name="{loc:Text Key=MuteMonitoring}" ToolTip.Tip="{loc:Text Key=MuteMonitoringTip}"/>
             <ToggleButton Name="OutputBoost" Content="150%" IsChecked="{Binding OutputVolumeRange.Boost, Mode=TwoWay}"
                           Padding="8,1" FontSize="{DynamicResource Ox.Label.FontSize}" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
-                          ToolTip.Tip="{loc:Text Key=AllowOutputVolumeAbove100UpTo}"/>
-            <TextBlock Text="&#x24D8;" Classes="h" FontSize="12" VerticalAlignment="Center" Margin="0,-1,0,0" Cursor="Help"
+                          ToolTip.Tip="{loc:Text Key=AllowOutputVolumeAbove100UpTo}">
+              <ToggleButton.IsEnabled>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                  <Binding Path="ControlsEnabled"/>
+                  <Binding Path="!MonitorVolumeLocked"/>
+                </MultiBinding>
+              </ToggleButton.IsEnabled>
+            </ToggleButton>
+            <TextBlock Text="&#x24D8;" Classes="h" FontSize="{DynamicResource UiText.FontSize12}" VerticalAlignment="Center" Margin="0,-1,0,0" Cursor="Help"
                        ToolTip.Tip="{loc:Text Key=MonitorOutputRoutingTip}"/>
           </WrapPanel>
         </Expander.Header>
-      <StackPanel Classes="dev" Spacing="4">
+      <StackPanel Name="MonitorPanel" Classes="dev" Spacing="4" IsEnabled="{Binding ControlsEnabled}">
         <TextBlock Name="MonitorMicrophonePausePendingNote" Text="{loc:Text Key=MicrophonePausePendingNote}"
                    Classes="warn" TextWrapping="Wrap" IsVisible="{Binding MicrophonePausePending}"/>
-        <Grid Name="MonitorControls" ColumnDefinitions="90,*,20,90,*,64" SizeChanged="OnMonitorSizeChanged">
-          <TextBlock Name="MonitorDevicesLabel" Text="{loc:Text Key=Devices}" Classes="h" VerticalAlignment="Center"/>
+        <Grid Name="MonitorControls" ColumnDefinitions="Auto,*,20,Auto,*,64" SizeChanged="OnMonitorSizeChanged">
+          <TextBlock Name="MonitorDevicesLabel" Text="{loc:Text Key=Devices}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"/>
           <DropDownButton Name="MonitorDestination" Grid.Column="1" HorizontalAlignment="Stretch"
                           HorizontalContentAlignment="Left" AutomationProperties.Name="{loc:Text Key=Devices}"
                           Content="{Binding MonitorSummary}" ToolTip.Tip="{Binding MonitorSummary}">
@@ -773,18 +1082,27 @@
                           </DropDownButton.ContentTemplate>
                           <DropDownButton.Flyout>
                             <Flyout Placement="RightEdgeAlignedTop">
-                              <ScrollViewer MaxHeight="320" HorizontalScrollBarVisibility="Disabled">
-                                <ItemsControl ItemsSource="{Binding FeedMixes}" Width="240">
-                                  <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:MonitorMixChoice">
-                                      <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" IsEnabled="{Binding CanToggle}"
-                                                HorizontalAlignment="Stretch" Padding="8,4" ToolTip.Tip="{Binding Name}">
-                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-                                      </CheckBox>
-                                    </DataTemplate>
-                                  </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                              </ScrollViewer>
+                              <StackPanel Width="240">
+                                <ScrollViewer MaxHeight="320" HorizontalScrollBarVisibility="Disabled">
+                                  <ItemsControl ItemsSource="{Binding FeedMixes}" Width="240">
+                                    <ItemsControl.ItemTemplate>
+                                      <DataTemplate x:DataType="vm:MonitorMixChoice">
+                                        <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" IsEnabled="{Binding CanToggle}"
+                                                  HorizontalAlignment="Stretch" Padding="8,4" ToolTip.Tip="{Binding Name}">
+                                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                        </CheckBox>
+                                      </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                  </ItemsControl>
+                                </ScrollViewer>
+                                <!-- Bluetooth only: a wired output has no stream that stops -->
+                                <CheckBox IsChecked="{Binding IdleRelease, Mode=TwoWay}" IsVisible="{Binding IsBluetooth}"
+                                          HorizontalAlignment="Stretch" Padding="8,4" Margin="0,4,0,0"
+                                          AutomationProperties.Name="{loc:Text Key=MonitorIdleRelease}"
+                                          ToolTip.Tip="{loc:Text Key=MonitorIdleReleaseTip}">
+                                  <TextBlock Text="{loc:Text Key=MonitorIdleRelease}" TextWrapping="Wrap"/>
+                                </CheckBox>
+                              </StackPanel>
                             </Flyout>
                           </DropDownButton.Flyout>
                         </DropDownButton>
@@ -797,11 +1115,11 @@
             </DropDownButton.Flyout>
           </DropDownButton>
 
-          <TextBlock Name="MonitorVolumeLabel" Grid.Column="3" Text="{loc:Text Key=Volume}" Classes="h" VerticalAlignment="Center"/>
+          <TextBlock Name="MonitorVolumeLabel" Grid.Column="3" Text="{loc:Text Key=Volume}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"/>
           <Slider vm:FaderInput.Step="0.01" Name="OutputVolumeSlider" Grid.Column="4" Minimum="0" Maximum="{Binding OutputVolumeRange.Maximum}" Value="{Binding OutputVolume, Mode=TwoWay}"
-                  AutomationProperties.Name="{loc:Text Key=Volume}"/>
-          <TextBlock Name="MonitorVolumeReadout" Grid.Column="5" Text="{Binding OutputVolumeText}" Classes="val"
-                     VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                  IsEnabled="{Binding !MonitorVolumeLocked}" AutomationProperties.Name="{loc:Text Key=Volume}"/>
+          <skin:LitText Name="MonitorVolumeReadout" Grid.Column="5" Text="{Binding OutputVolumeText}" Classes="val"
+                        VerticalAlignment="Center" HorizontalAlignment="Right"/>
         </Grid>
         <TextBlock Text="{Binding VolumeRangeError}" IsVisible="{Binding HasVolumeRangeError}"
                    Classes="h" TextWrapping="Wrap"/>
@@ -823,10 +1141,10 @@
             <Button Classes="ghost reorderHandle" Content="↕" Tag="ApplicationsTile" AutomationProperties.Name="{loc:Text Key=MoveApplications}"
                     ToolTip.Tip="{loc:Text Key=DragToAnotherSectionArrowKeysMove}"/>
             <TextBlock Text="{loc:Text Key=APPLICATIONS}" Classes="h" VerticalAlignment="Center"/>
-            <Button Name="ManageApps" Content="{loc:Text Key=Manage}" Padding="8,1" FontSize="11" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
+            <Button Name="ManageApps" Content="{loc:Text Key=Manage}" Padding="8,1" FontSize="{DynamicResource UiText.FontSize11}" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
                     IsEnabled="{Binding HasApps}" Click="OnManageApps"/>
             <!-- Enabled whenever shown: the window is also where tab routing is turned on. -->
-            <Button Name="ManageBrowserTabs" Content="{loc:Text Key=BrowserTabs}" Padding="8,1" FontSize="11" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
+            <Button Name="ManageBrowserTabs" Content="{loc:Text Key=BrowserTabs}" Padding="8,1" FontSize="{DynamicResource UiText.FontSize11}" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
                     IsVisible="{Binding BrowserTabSupport}" Click="OnManageBrowserTabs"
                     ToolTip.Tip="{loc:Text Key=BrowserTabsHint}"/>
           </StackPanel>
@@ -842,11 +1160,18 @@
     <Border Classes="card" IsVisible="{Binding (layout:RegionHost.Shown), RelativeSource={RelativeSource Self}}">
       <Expander Name="SubmixerTile" Classes="section" Theme="{StaticResource TileExpanderTheme}" IsExpanded="True">
         <Expander.Header>
-          <StackPanel Orientation="Horizontal" Spacing="10">
+          <WrapPanel ItemSpacing="10" LineSpacing="4">
             <Button Classes="ghost reorderHandle" Content="↕" Tag="SubmixerTile" AutomationProperties.Name="{loc:Text Key=MoveSubmixer}"
                     ToolTip.Tip="{loc:Text Key=DragToAnotherSectionArrowKeysMove}"/>
             <TextBlock Text="{loc:Text Key=SUBMIXER}" Classes="h" VerticalAlignment="Center"/>
-            <Button Name="PopOutMixerButton" Content="{loc:Text Key=PopOutMixer}" Padding="8,1" FontSize="11" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
+            <!-- the Wave XLR Pro builds the mixes its jacks play: the same badge the EQ and Ducking windows wear -->
+            <Border Name="HardwareMixingBadge" IsVisible="{Binding HardwareMixing.Active}" VerticalAlignment="Center"
+                    Background="{DynamicResource Ox.Badge.Background}" CornerRadius="{DynamicResource Ox.Eq.CornerRadius}" Padding="8,2"
+                    ToolTip.Tip="{Binding HardwareMixing.BadgeTip}" AutomationProperties.Name="{Binding HardwareMixing.BadgeTip}">
+              <TextBlock Text="{loc:Text Key=HardwareMixingBadge}" Foreground="{DynamicResource Ox.Text.Info}"
+                         FontSize="{DynamicResource Ox.Eq.LabelFontSize}" FontWeight="{DynamicResource Ox.Label.FontWeight}"/>
+            </Border>
+            <Button Name="PopOutMixerButton" Content="{loc:Text Key=PopOutMixer}" Padding="8,1" FontSize="{DynamicResource UiText.FontSize11}" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
                     Click="OnPopOutMixer" ToolTip.Tip="{loc:Text Key=PopOutMixerHint}">
               <!-- Hidden with no mixer, and while the mixer is in its own window. -->
               <Button.IsVisible>
@@ -856,11 +1181,20 @@
                 </MultiBinding>
               </Button.IsVisible>
             </Button>
-            <Button Content="{loc:Text Key=EditLayout}" Padding="8,1" FontSize="11" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
+            <Button Content="{loc:Text Key=EditLayout}" Padding="8,1" FontSize="{DynamicResource UiText.FontSize11}" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
                     IsVisible="{Binding HasMixer}" IsEnabled="{Binding CanEditLayout}" Click="OnEditLayout"
                     ToolTip.Tip="{loc:Text Key=AddRenameReorderAndRemoveApplicationChannelsAnd}"/>
-            <Button Name="DuckingButton" Content="{loc:Text Key=Ducking}" Padding="8,1" FontSize="11" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
-                    Click="OnDucking" ToolTip.Tip="{loc:Text Key=DuckingButtonTip}">
+            <Button Name="MicSetupButton" Content="{loc:Text Key=MicSetup}" Padding="8,1" FontSize="{DynamicResource UiText.FontSize11}" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
+                    Click="OnMicSetup" ToolTip.Tip="{loc:Text Key=MicSetupButtonTip}">
+              <Button.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                  <Binding Path="HasMixer"/>
+                  <Binding Path="MicSetupInputs.Any"/>
+                </MultiBinding>
+              </Button.IsVisible>
+            </Button>
+            <Button Name="DuckingButton" Content="{loc:Text Key=Ducking}" Padding="8,1" FontSize="{DynamicResource UiText.FontSize11}" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
+                    Click="OnDucking" ToolTip.Tip="{loc:Text Key=DuckingKeysButtonTip}">
               <Button.IsVisible>
                 <MultiBinding Converter="{x:Static BoolConverters.And}">
                   <Binding Path="HasMixer"/>
@@ -868,8 +1202,30 @@
                 </MultiBinding>
               </Button.IsVisible>
             </Button>
+            <!-- The soundboard, whether or not SFX exists: the window's Turn on creates it.
+                 Lit, as an effects button is, while a clip plays. -->
+            <Button Name="SoundboardButton" Content="{loc:Text Key=Soundboard}" Padding="8,1" FontSize="{DynamicResource UiText.FontSize11}" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
+                    Classes="fx" Classes.fxOn="{Binding Soundboard.AnyPlaying}" Click="OnSoundboard" ToolTip.Tip="{loc:Text Key=SoundboardButtonTip}">
+              <Button.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                  <Binding Path="HasMixer"/>
+                  <Binding Path="Soundboard.IsReported"/>
+                </MultiBinding>
+              </Button.IsVisible>
+            </Button>
+            <!-- The voice changer, on any microphone the daemon reports it for.
+                 Lit, as an effects button is, while a microphone has a voice on. -->
+            <Button Name="VoiceChangerButton" Content="{loc:Text Key=VoiceChanger}" Padding="8,1" FontSize="{DynamicResource UiText.FontSize11}" MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"
+                    Classes="fx" Classes.fxOn="{Binding VoiceChanger.AnyOn}" Click="OnVoiceChanger" ToolTip.Tip="{loc:Text Key=VoiceChangerButtonTip}">
+              <Button.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                  <Binding Path="HasMixer"/>
+                  <Binding Path="VoiceChanger.IsReported"/>
+                </MultiBinding>
+              </Button.IsVisible>
+            </Button>
             <!-- Shown only while something is hidden in the layout editor; a window preference. -->
-            <ToggleButton Name="ShowHiddenButton" Content="{loc:Text Key=ShowHidden}" Padding="8,1" FontSize="11"
+            <ToggleButton Name="ShowHiddenButton" Content="{loc:Text Key=ShowHidden}" Padding="8,1" FontSize="{DynamicResource UiText.FontSize11}"
                           MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center" HorizontalAlignment="Left"
                           IsChecked="{Binding ShowHidden, Mode=TwoWay}" ToolTip.Tip="{loc:Text Key=ShowHiddenHint}">
               <ToggleButton.IsVisible>
@@ -879,7 +1235,7 @@
                 </MultiBinding>
               </ToggleButton.IsVisible>
             </ToggleButton>
-          </StackPanel>
+          </WrapPanel>
         </Expander.Header>
       <Grid>
         <StackPanel Name="DetachedMixerNotice" IsVisible="False" Spacing="8">
@@ -889,7 +1245,8 @@
       <ContentControl Name="MixerHost" HorizontalContentAlignment="Stretch">
       <!-- The panel Pop out moves: the channel tiles below, or a skin's mix
            banks in their place (Views/MixerPanel.axaml). -->
-      <views:MixerPanel Name="MixerPanel">
+      <!-- greyed while the daemon is not connected; it carries the binding into its own window -->
+      <views:MixerPanel Name="MixerPanel" IsEnabled="{Binding ControlsEnabled}">
       <views:MixerPanel.Header>
       <StackPanel>
         <TextBlock Text="{Binding MixerPlaceholder}" TextWrapping="Wrap"
@@ -920,13 +1277,16 @@
         <!-- Mix masters control the outgoing mixes, separate from the channel sends. -->
         <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding HasMixer}" Margin="0,10,0,0" Spacing="8">
         <TextBlock Name="OutputMixHeading" Text="{loc:Text Key=OutputMixesHeading}" Classes="h"/>
-        <ItemsControl ItemsSource="{Binding Mixes}">
+        <ItemsControl Name="MixMasterTiles" ItemsSource="{Binding Mixes}">
           <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+            <ItemsPanelTemplate>
+              <layout:TileColumnsPanel PerColumn="1" BaseTileWidth="{DynamicResource Ox.Mixer.MixWidth}"
+                                       MaxTileWidth="{DynamicResource Ox.Mixer.TileMaxWidth}"/>
+            </ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:MixViewModel">
-              <Border Classes="tile" Padding="10" Margin="0,0,8,8" Width="{DynamicResource Ox.Mixer.MixWidth}"
+              <Border Name="ClassicMasterTile" Classes="tile" Padding="10" Margin="0,0,8,8" MinWidth="{DynamicResource Ox.Mixer.MixWidth}"
                       IsVisible="{Binding DisplayVisible}" Classes.revealed="{Binding Revealed}">
                 <StackPanel Spacing="6">
                   <Button Classes="ghost reorderHandle" Classes.fixedPlace="{Binding !IsEditable}" Content="↔" Tag="{Binding}"
@@ -935,35 +1295,73 @@
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <vm:LayoutIconBlock Icon="{Binding Appearance.Icon}" Fallback="{Binding Appearance.DefaultIcon}" Classes="strip" Classes.layoutAccent="{Binding Appearance.HasColour}"
                                IsVisible="{Binding Appearance.HasIcon}" Margin="0,0,6,0"/>
-                    <TextBlock Grid.Column="1" Text="{Binding Name}" Classes="strip" Classes.layoutAccent="{Binding Appearance.HasColour}"
-                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" Margin="0,0,8,0"/>
-                    <TextBlock Grid.Column="2" Text="{Binding VolumeText}" Classes="val"/>
+                    <skin:LitText Grid.Column="1" Text="{Binding Name}" Classes="strip" Classes.layoutAccent="{Binding Appearance.HasColour}"
+                                  TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" Margin="0,0,8,0"/>
+                    <skin:LitText Grid.Column="2" Text="{Binding VolumeText}" Classes="val"/>
                   </Grid>
                   <StackPanel Spacing="1">
                     <skin:LevelMeter Level="{Binding MeterL}" AutomationProperties.Name="{loc:Text Key=LeftLevel}"/>
                     <skin:LevelMeter Level="{Binding MeterR}" AutomationProperties.Name="{loc:Text Key=RightLevel}"/>
                   </StackPanel>
                   <Slider vm:FaderInput.Step="0.01" Minimum="0" Maximum="{Binding VolumeRange.Maximum}" Value="{Binding Volume, Mode=TwoWay}"/>
-                  <Grid ColumnDefinitions="*,Auto">
+                  <Grid ColumnDefinitions="*,Auto,Auto">
                     <ToggleButton Content="{loc:Text Key=Mute}" Classes="mute" IsChecked="{Binding Muted, Mode=TwoWay}"/>
                     <ToggleButton Grid.Column="1" Content="150%" IsChecked="{Binding VolumeRange.Boost, Mode=TwoWay}"
                                   IsVisible="{Binding IsMonitor}" Margin="6,0,0,0"
                                   ToolTip.Tip="{loc:Text Key=AllowThisMonitorMixAbove100Up}"/>
+                    <!-- the monitor mix's dry switch, as the mix card and the matrix head have it -->
+                    <ToggleButton Grid.Column="2" Name="ClassicMixDry" Classes="dryChip" Content="{loc:Text Key=MonitorDry}" Padding="5,0" Margin="6,0,0,0"
+                                  VerticalAlignment="Stretch" IsChecked="{Binding MonitorDry, Mode=TwoWay}" IsVisible="{Binding HasMonitorDry}"
+                                  AutomationProperties.Name="{Binding Name, StringFormat={loc:Text Key=MonitorDryName}}" ToolTip.Tip="{loc:Text Key=MonitorDryTip}"/>
                   </Grid>
+                  <!-- the mix's EQ, before its plugins as the signal meets them -->
+                  <Button Name="ClassicMixEq" Content="{loc:Text Key=Eq}" HorizontalAlignment="Stretch" Classes="fx"
+                          Classes.fxOn="{Binding Eq.IsLit, FallbackValue=False}" Classes.fxOff="{Binding Eq.IsFaulty, FallbackValue=False}"
+                          HorizontalContentAlignment="Center" Padding="8,4" FontSize="{DynamicResource UiText.FontSize12}" Click="OnMixEq"
+                          IsVisible="{Binding HasEq}" IsEnabled="{Binding Eq.CanOpen, FallbackValue=False}" ToolTip.ShowOnDisabled="True"
+                          AutomationProperties.Name="{Binding Eq.ButtonName, FallbackValue=''}" ToolTip.Tip="{Binding Eq.ButtonTip, FallbackValue=''}"/>
+                  <!-- the Wave XLR Pro's maximizer, while hardware mixing builds the mix on the unit -->
+                  <Button Name="ClassicMixMaximizer" HorizontalAlignment="Stretch" Classes="fx" Classes.fxOn="{Binding MaximizerOn}"
+                          HorizontalContentAlignment="Center" Padding="8,4" FontSize="{DynamicResource UiText.FontSize12}"
+                          IsVisible="{Binding ShowMaximizer}" IsEnabled="{Binding CanMaximize}" ToolTip.ShowOnDisabled="True"
+                          AutomationProperties.Name="{Binding Name, StringFormat={loc:Text Key=MaximizerName}}" ToolTip.Tip="{Binding MaximizerTip}">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                      <TextBlock Text="{loc:Text Key=Maximizer}"/>
+                      <TextBlock Text="{Binding MaximizerText}"/>
+                    </StackPanel>
+                    <Button.Flyout>
+                      <Flyout Placement="Bottom">
+                        <StackPanel Name="ClassicMixMaximizerPanel" Width="240" Spacing="6">
+                          <TextBlock Text="{loc:Text Key=MaximizerTitle}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}"/>
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <Slider Name="ClassicMixMaximizerAmount" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                                    TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding Maximizer, Mode=TwoWay}"
+                                    AutomationProperties.Name="{Binding Name, StringFormat={loc:Text Key=MaximizerName}}"/>
+                            <skin:LitText Grid.Column="1" Text="{Binding MaximizerText}" Classes="val" VerticalAlignment="Center"/>
+                          </Grid>
+                          <skin:LitText Text="{Binding MaximizerReductionText}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}"/>
+                          <TextBlock Text="{loc:Text Key=MaximizerTip}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                      </Flyout>
+                    </Button.Flyout>
+                  </Button>
                   <Button Content="{Binding Inserts.ButtonText}" HorizontalAlignment="Stretch" Classes="fx" Classes.fxOn="{Binding Inserts.IsProcessing}" Classes.fxOff="{Binding Inserts.IsOff}"
-                          HorizontalContentAlignment="Center" Padding="8,4" FontSize="12" Click="OnMixInserts"
-                          ToolTip.Tip="{loc:Text Key=StereoPluginsProcessingThisMixBeforeItReaches}"/>
+                          HorizontalContentAlignment="Center" Padding="8,4" FontSize="{DynamicResource UiText.FontSize12}" Click="OnMixInserts"
+                          ToolTip.Tip="{Binding Inserts.ButtonTip}"/>
                   <!-- the chain at a glance: LED, name, bypass, controls; adding,
                        ordering and removing live in the chain window -->
                   <ItemsControl ItemsSource="{Binding Inserts.Items}" IsVisible="{Binding Inserts.HasItems}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:InsertViewModel">
                         <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="0,2,0,0">
-                          <skin:StatusLed IsOn="{Binding IsActive}" Kind="Insert" Margin="0,0,6,0"
+                          <skin:StatusLed Classes="insertLamp" IsOn="{Binding IsActive}" Kind="Insert" Margin="0,0,6,0"
                                           AutomationProperties.Name="{loc:Text Key=PluginState}"/>
-                          <TextBlock Grid.Column="1" Text="{Binding Label}" Classes="insertName body"
-                                     FontSize="11" VerticalAlignment="Center"
-                                     TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+                          <!-- the name in a chip a skin can draw as a badge, lettered for a bypassed or failing plugin -->
+                          <Border Grid.Column="1" Classes="insertChip" Classes.off="{Binding !IsActive}" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Label}" Classes="insertName body"
+                                       FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+                          </Border>
                           <ToggleButton Grid.Column="2" Content="{loc:Text Key=NativeHostLetter}" Classes="insertmini"
                                         IsChecked="{Binding NativeHost, Mode=TwoWay}"
                                         IsVisible="{Binding CanChooseNativeHost}"
@@ -983,7 +1381,7 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <ToggleButton Content="{loc:Text Key=ToUSBAuxPort}" IsChecked="{Binding AuxPortEnabled, Mode=TwoWay}"
+                  <ToggleButton Name="ClassicMixAuxPort" Content="{loc:Text Key=ToUSBAuxPort}" IsChecked="{Binding AuxPortEnabled, Mode=TwoWay}"
                                 IsVisible="{Binding ShowAuxPortToggle}"
                                 ToolTip.Tip="{loc:Text Key=SendThisMixToTheSecondComputerOn}"/>
                 </StackPanel>
@@ -1000,13 +1398,16 @@
                the same height in every tile. -->
           <ItemsControl Name="ChannelTiles" ItemsSource="{Binding Channels}" Grid.IsSharedSizeScope="True">
             <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+              <ItemsPanelTemplate>
+                <layout:TileColumnsPanel PerColumn="1" Wrap="False" BaseTileWidth="{DynamicResource Ox.Mixer.ChannelWidth}"
+                                         MaxTileWidth="{DynamicResource Ox.Mixer.TileMaxWidth}"/>
+              </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:ChannelViewModel">
                 <!-- A tile out of sight keeps its volume row to itself, so it holds
                      no space open in the tiles that are shown. -->
-                <Border Classes="tile" Padding="10" Margin="0,0,8,0" Width="{DynamicResource Ox.Mixer.ChannelWidth}"
+                <Border Name="ClassicChannelTile" Classes="tile" Padding="10" Margin="0,0,8,0" MinWidth="{DynamicResource Ox.Mixer.ChannelWidth}"
                         IsVisible="{Binding DisplayVisible}" Classes.revealed="{Binding Revealed}"
                         Grid.IsSharedSizeScope="{Binding !DisplayVisible}">
                   <StackPanel Spacing="8">
@@ -1019,8 +1420,8 @@
                       <vm:LayoutIconBlock Name="ChannelIcon" Icon="{Binding Appearance.Icon}" Fallback="{Binding Appearance.DefaultIcon}" Margin="0,0,6,0"
                                           Classes="strip" Classes.layoutAccent="{Binding Appearance.HasColour}"
                                           VerticalAlignment="Center" IsVisible="{Binding Appearance.HasIcon}"/>
-                      <TextBlock Name="ChannelName" Grid.Column="1" Text="{Binding Name}" Classes="strip" Classes.layoutAccent="{Binding Appearance.HasColour}"
-                                 VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"/>
+                      <skin:LitText Name="ChannelName" Grid.Column="1" Text="{Binding Name}" Classes="strip" Classes.layoutAccent="{Binding Appearance.HasColour}"
+                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"/>
                     </Grid>
                     <!-- stereo level meter (L over R), dB scale -->
                     <StackPanel Spacing="1">
@@ -1040,32 +1441,42 @@
                       </Grid.RowDefinitions>
                       <StackPanel Name="ChannelVolume" Spacing="1" IsVisible="{Binding HasVolume}" Margin="0,0,0,8">
                         <Grid ColumnDefinitions="Auto,*,Auto">
-                          <TextBlock Text="{loc:Text Key=Volume}" Classes="h" FontSize="11"
+                          <TextBlock Text="{loc:Text Key=Volume}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}"
                                      TextTrimming="CharacterEllipsis" Margin="0,0,4,0"/>
-                          <TextBlock Grid.Column="1" Name="ChannelVolumeNote" Text="&#x24D8;" Classes="h" FontSize="12"
+                          <TextBlock Grid.Column="1" Name="ChannelVolumeNote" Text="&#x24D8;" Classes="h" FontSize="{DynamicResource UiText.FontSize12}"
                                      Margin="0,-1,4,0" HorizontalAlignment="Left" VerticalAlignment="Center" Cursor="Help"
                                      IsVisible="{Binding DirectMonitored}" ToolTip.Tip="{Binding VolumeTip}"
                                      AutomationProperties.Name="{loc:Text Key=ChannelVolumeMixesOnly}"/>
-                          <TextBlock Grid.Column="2" Text="{Binding VolumeText}" Classes="val" FontSize="11"/>
+                          <skin:LitText Grid.Column="2" Text="{Binding VolumeText}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}"/>
                         </Grid>
-                        <Slider vm:FaderInput.Step="0.01" Minimum="0" Maximum="1" Value="{Binding Volume, Mode=TwoWay}"
-                                AutomationProperties.Name="{Binding Name, StringFormat={loc:Text Key=ChannelVolumeName}}"
-                                ToolTip.Tip="{Binding VolumeTip}"/>
+                        <!-- the link chip after the volume fader, where a send row has its mute,
+                             so it stands between the channel's own level and its sends -->
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                          <Slider vm:FaderInput.Step="0.01" Minimum="0" Maximum="1" Value="{Binding Volume, Mode=TwoWay}"
+                                  vm:FaderInput.IsAdjusting="{Binding VolumeAdjusting, Mode=OneWayToSource}"
+                                  AutomationProperties.Name="{Binding Name, StringFormat={loc:Text Key=ChannelVolumeName}}"
+                                  ToolTip.Tip="{Binding VolumeTip}" VerticalAlignment="Center"/>
+                          <ToggleButton Grid.Column="1" Name="ChannelLinkSends" Classes="linkChip" Content="{loc:Text Key=LinkSends}"
+                                        Padding="5,1" FontSize="{DynamicResource UiText.FontSize11}" VerticalAlignment="Center"
+                                        MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" HorizontalContentAlignment="Center"
+                                        IsVisible="{Binding HasLinkedSends}" IsChecked="{Binding LinkedSends, Mode=TwoWay}"
+                                        AutomationProperties.Name="{Binding LinkedSendsName}" ToolTip.Tip="{loc:Text Key=LinkSendsTip}"/>
+                        </Grid>
                       </StackPanel>
                       <ItemsControl Grid.Row="1" ItemsSource="{Binding Sends}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:SendViewModel">
                             <StackPanel Margin="0,0,0,8" Spacing="1" IsVisible="{Binding DisplayVisible}" Classes.revealed="{Binding MixRevealed}">
                               <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock Text="{Binding MixName}" Classes="h" FontSize="11"
+                                <TextBlock Text="{Binding MixName}" Classes="h" FontSize="{DynamicResource UiText.FontSize11}"
                                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding MixName}" Margin="0,0,4,0"/>
-                                <TextBlock Grid.Column="1" Text="{Binding LevelText}" Classes="val" FontSize="11"/>
+                                <skin:LitText Grid.Column="1" Text="{Binding LevelText}" Classes="val" FontSize="{DynamicResource UiText.FontSize11}"/>
                               </Grid>
                               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                                 <Slider vm:FaderInput.Step="0.01" Minimum="0" Maximum="1" Value="{Binding Level, Mode=TwoWay}"
                                         VerticalAlignment="Center"/>
                                 <ToggleButton Grid.Column="1" Classes="mute mutemini" IsChecked="{Binding Muted, Mode=TwoWay}"
-                                              Padding="7,2" FontSize="11" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"/>
+                                              Padding="7,2" FontSize="{DynamicResource UiText.FontSize11}" MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" VerticalAlignment="Center"/>
                               </Grid>
                             </StackPanel>
                           </DataTemplate>

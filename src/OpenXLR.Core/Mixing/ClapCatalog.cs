@@ -17,31 +17,37 @@ public static class ClapCatalog
 
     public static IReadOnlyList<PluginInfo> Plugins => Scan.Value;
 
+    /// <summary>Scan again; until the new list is complete, readers get the old one.</summary>
     /// <param name="retryFailures">Ask again about bundles the last scan could not describe.</param>
-    public static void Reset(bool retryFailures = false)
+    public static void Refresh(bool retryFailures = false)
     {
         _retryFailures = retryFailures;
-        Scan.Reset();
+        Scan.Refresh();
     }
 
-    /// <summary>Where bundles live, in the order the CLAP specification gives.</summary>
+    /// <summary>
+    /// Where bundles live, in the order the CLAP specification gives:
+    /// CLAP_PATH's absolute entries, or the standard folders.
+    /// </summary>
     public static IReadOnlyList<string> SearchPath()
-    {
-        string? configured = Environment.GetEnvironmentVariable("CLAP_PATH");
-        if (!string.IsNullOrWhiteSpace(configured))
-            return WithManagedPath(configured.Split(':', StringSplitOptions.RemoveEmptyEntries));
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        return WithManagedPath([Path.Combine(home, ".clap"), "/usr/lib/clap", "/usr/local/lib/clap"]);
-    }
+        => WithManagedPath(SearchPathList.Directories("CLAP_PATH", () =>
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return [Path.Combine(home, ".clap"), "/usr/lib/clap", "/usr/local/lib/clap"];
+        }, out _));
 
     private static IReadOnlyList<string> WithManagedPath(IEnumerable<string> paths)
         => PluginSearchPaths.Include("clap", ManagedYabridge.Discover() is null ? paths
             : [Path.Combine(ManagedYabridge.PluginHome, "clap"), .. paths]);
 
+    /// <summary>The search path's bundles, then, with no directories named, the Windows plugin folders' on the Windows plugin host.</summary>
     internal static IReadOnlyList<PluginInfo> ScanNow(IEnumerable<string>? directories = null, bool retryFailures = false)
-        => HostScan.Run("clap", "scan-clap", directories ?? SearchPath(),
+    {
+        IReadOnlyList<PluginInfo> found = HostScan.Run("clap", "scan-clap", directories ?? SearchPath(),
             Bundles,
             logs: new PluginScanLogStore(PluginScanLogStore.DefaultDirectory), retryFailures: retryFailures);
+        return directories is null ? HostScan.WithWindows("clap", "scan-clap", found, Bundles, retryFailures) : found;
+    }
 
     internal static IEnumerable<string> Bundles(string directory)
         => HostScan.FindBundles(directory, ".clap", directoryBundles: false);
@@ -66,21 +72,21 @@ public static class Vst3Catalog
 
     public static IReadOnlyList<PluginInfo> Plugins => Scan.Value;
 
+    /// <summary>Scan again; until the new list is complete, readers get the old one.</summary>
     /// <param name="retryFailures">Ask again about bundles the last scan could not describe.</param>
-    public static void Reset(bool retryFailures = false)
+    public static void Refresh(bool retryFailures = false)
     {
         _retryFailures = retryFailures;
-        Scan.Reset();
+        Scan.Refresh();
     }
 
+    /// <summary>VST3_PATH's absolute entries, or the standard folders.</summary>
     public static IReadOnlyList<string> SearchPath()
-    {
-        string? configured = Environment.GetEnvironmentVariable("VST3_PATH");
-        if (!string.IsNullOrWhiteSpace(configured))
-            return WithManagedPath(configured.Split(':', StringSplitOptions.RemoveEmptyEntries));
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        return WithManagedPath([Path.Combine(home, ".vst3"), "/usr/lib/vst3", "/usr/local/lib/vst3"]);
-    }
+        => WithManagedPath(SearchPathList.Directories("VST3_PATH", () =>
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return [Path.Combine(home, ".vst3"), "/usr/lib/vst3", "/usr/local/lib/vst3"];
+        }, out _));
 
     private static IReadOnlyList<string> WithManagedPath(IEnumerable<string> paths)
         => PluginSearchPaths.Include("vst3", ManagedYabridge.Discover() is null ? paths
@@ -94,9 +100,13 @@ public static class Vst3Catalog
     internal static IEnumerable<string> Bundles(string directory, Action<string, Exception>? unreadable)
         => HostScan.FindBundles(directory, ".vst3", directoryBundles: true, StringComparison.OrdinalIgnoreCase, unreadable);
 
+    /// <summary>The search path's bundles, then, with no directories named, the Windows plugin folders' on the Windows plugin host.</summary>
     internal static IReadOnlyList<PluginInfo> ScanNow(IEnumerable<string>? directories = null, bool retryFailures = false)
-        => HostScan.Run("vst3", "scan-vst3", directories ?? SearchPath(), Bundles,
+    {
+        IReadOnlyList<PluginInfo> found = HostScan.Run("vst3", "scan-vst3", directories ?? SearchPath(), Bundles,
             logs: new PluginScanLogStore(PluginScanLogStore.DefaultDirectory), retryFailures: retryFailures);
+        return directories is null ? HostScan.WithWindows("vst3", "scan-vst3", found, Bundles, retryFailures) : found;
+    }
 
     internal static IReadOnlyList<PluginInfo> Parse(string json) => HostScan.Parse(json, "vst3");
 }
@@ -149,6 +159,70 @@ internal static class HostScan
     }
 
     /// <summary>
+    /// The catalogue of one format with the Windows plugin folders' plugins
+    /// after the rest, in a build with the Windows plugin host. A plugin
+    /// already found, through a yabridge wrapper above all, is not listed
+    /// again: the wrapper's entry runs on either host, so an insert saved
+    /// against it loads on whichever host it follows, as it always did.
+    ///
+    /// A module a wrapper of the catalogue links to is not even loaded here.
+    /// Its plugins are the wrapper's already, and a plugin that counts the
+    /// machines it is activated on, kept on yabridge by its user, must not be
+    /// started on this host by a scan. Once the wrapper is gone, the next scan
+    /// describes the module here like any other.
+    /// </summary>
+    /// <param name="installed">The host's presence, for a test; the build's own when null.</param>
+    /// <param name="describe">Stands in for the helper, for a test, which then names its own <paramref name="directories"/> and <paramref name="scanCache"/>.</param>
+    internal static IReadOnlyList<PluginInfo> WithWindows(string kind, string command, IReadOnlyList<PluginInfo> found,
+        Func<string, Action<string, Exception>?, IEnumerable<string>> bundlesIn, bool retryFailures,
+        bool? installed = null, IEnumerable<string>? directories = null, Func<string, ProcessResult>? describe = null,
+        ScanCache? scanCache = null)
+    {
+        if (!(installed ?? WindowsPluginHost.Installed)) return found;
+        IReadOnlyList<PluginInfo> windows = Run(kind, command, directories ?? WindowsPluginHost.Directories(), bundlesIn,
+            describe, scanCache, describe is null ? new PluginScanLogStore(PluginScanLogStore.DefaultDirectory) : null,
+            retryFailures, windows: true, taken: found.Select(p => p.Plugin), wrapped: WrappedModules(kind, found));
+        return windows.Count == 0 ? found : [.. found, .. windows];
+    }
+
+    /// <summary>
+    /// The Windows modules the yabridge wrappers of a catalogue link to, by
+    /// their real path, each with the first wrapper that links to it and the
+    /// number of catalogue entries those wrappers give. A wrapper whose scan
+    /// listed nothing gives none, so its module is still scanned.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, (string Wrapper, int Plugins)> WrappedModules(string kind, IEnumerable<PluginInfo> found)
+    {
+        var modules = new Dictionary<string, (string Wrapper, int Plugins)>(StringComparer.Ordinal);
+        var bundles = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (PluginInfo plugin in found)
+        {
+            if (plugin.WindowsHostOnly || plugin.Kind != kind || plugin.Path is not { Length: > 0 } bundle) continue;
+            if (!bundles.TryGetValue(bundle, out string? module))
+            {
+                try { module = WindowsPluginHost.ModuleLink(kind, bundle) is { } link ? WindowsPluginWrappers.Canonical(link) : null; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { module = null; }
+                bundles[bundle] = module;
+            }
+            if (module is null) continue;
+            modules[module] = modules.TryGetValue(module, out var seen) ? (seen.Wrapper, seen.Plugins + 1) : (bundle, 1);
+        }
+        return modules;
+    }
+
+    /// <summary>The evidence's name for a scan of the Windows plugin folders, apart from the format's own.</summary>
+    internal static string WindowsEvidence(string kind) => "windows-" + kind;
+
+    /// <summary>
+    /// Where the Windows plugin folders' descriptions are kept: apart from
+    /// every other, since the same bundle is described by another program
+    /// here, and stamped with the Windows program as well as the helper.
+    /// </summary>
+    internal static ScanCache WindowsCache()
+        => new(Path.Combine(ScanCache.DefaultDirectory, "winhost"),
+            ScanCache.ScannerStamp + "+" + ScanCache.StampText(WindowsPluginHost.Executable));
+
+    /// <summary>
     /// Scan one format. <paramref name="logs"/> is where the whole output of
     /// a failed attempt is kept; the two catalogues pass the daemon's store,
     /// and a caller that supplies its own <paramref name="describe"/> passes
@@ -160,15 +234,30 @@ internal static class HostScan
     /// passes them by, so a bundle that hangs the scanner costs its deadline
     /// once rather than at every start.
     /// </param>
+    /// <param name="windows">
+    /// Describe each bundle on the Windows plugin host, with the helper's
+    /// <c>wine</c> backend, in the Wine prefix it lives in; mark what it
+    /// finds <see cref="PluginInfo.WindowsHostOnly"/>. A bundle with no
+    /// 64-bit Windows module is passed by before anything starts.
+    /// </param>
+    /// <param name="taken">Plugin ids already in the catalogue, counted as duplicates and left out.</param>
+    /// <param name="wrapped">
+    /// On the Windows plugin host, the modules yabridge wrappers of the
+    /// catalogue link to (<see cref="WrappedModules"/>). A bundle whose module
+    /// is one of them is not started and its cache entry is left as it is.
+    /// Its scan entry counts the wrapper's plugins as duplicates, as the
+    /// entry of a bundle described and found listed already does.
+    /// </param>
     internal static IReadOnlyList<PluginInfo> Run(string kind, string command, IEnumerable<string> directories,
         Func<string, Action<string, Exception>?, IEnumerable<string>> bundlesIn,
         Func<string, ProcessResult>? describe = null, ScanCache? scanCache = null,
-        PluginScanLogStore? logs = null, bool retryFailures = false)
+        PluginScanLogStore? logs = null, bool retryFailures = false, bool windows = false,
+        IEnumerable<string>? taken = null, IReadOnlyDictionary<string, (string Wrapper, int Plugins)>? wrapped = null)
     {
         // Nothing here may throw: the catalogue is read once and kept, so an
         // exception would be kept with it, and every lookup after would fail.
         var result = new List<PluginInfo>();
-        var evidence = new PluginScanDiagnostics.Capture(kind);
+        var evidence = new PluginScanDiagnostics.Capture(windows ? WindowsEvidence(kind) : kind);
         try
         {
             if (describe is null && !NativePluginHost.HostInstalled)
@@ -176,17 +265,21 @@ internal static class HostScan
                 evidence.Add(NativePluginHost.Executable, "host-missing");
                 return result;
             }
-            ManagedYabridge? bridge = ManagedYabridge.Discover();
+            // The Windows plugin host is not yabridge, and nothing of the
+            // bridge's goes into its environment, its cache or its logs.
+            ManagedYabridge? bridge = windows ? null : ManagedYabridge.Discover();
             var environment = new PluginHostEnvironment(bridge, scanner: true);
             // What a saved log may say about the tools involved, taken from
             // what discovery has already read. Nothing here probes, launches
             // or asks the network for a version.
             string? bridgeStamp = bridge is null ? null
                 : $"yabridge {bridge.Version} (source {bridge.SourceCommit})";
-            string? scannerStamp = describe is null ? NativePluginHost.Executable : null;
-            var cache = scanCache ?? new ScanCache(bridge is null ? ScanCache.DefaultDirectory
-                : Path.Combine(ScanCache.DefaultDirectory, "bridge-" + bridge.CacheKey));
-            var known = new HashSet<string>(StringComparer.Ordinal);
+            string? scannerStamp = describe is null
+                ? windows ? $"{NativePluginHost.Executable} wine ({WindowsPluginHost.Executable})" : NativePluginHost.Executable
+                : null;
+            var cache = scanCache ?? (windows ? WindowsCache() : new ScanCache(bridge is null ? ScanCache.DefaultDirectory
+                : Path.Combine(ScanCache.DefaultDirectory, "bridge-" + bridge.CacheKey)));
+            var known = new HashSet<string>(taken ?? [], StringComparer.Ordinal);
             foreach (string directory in directories)
             {
                 if (!Directory.Exists(directory))
@@ -211,12 +304,43 @@ internal static class HostScan
                 evidence.Add(directory, "directory", detail: $"{bundles.Count()} candidate bundles");
                 foreach (string bundle in bundles)
                 {
+                    WindowsPluginHost.Route? route = null;
                     try
                     {
                         if (!SourceExists(bundle))
                         {
                             evidence.Add(bundle, "source-missing",
                                 detail: "The plugin path or its symbolic-link target is missing. Restore the original plugin or install it again, then rescan.");
+                            continue;
+                        }
+                        if (windows)
+                        {
+                            // Only a 64-bit Windows module can run on this
+                            // host. Anything else is said here and never
+                            // started, so a 32-bit plugin costs no Wine start.
+                            string? module = WindowsPluginHost.Module(kind, bundle);
+                            if (module is null || !WindowsPluginHost.IsWindows64(module))
+                            {
+                                evidence.Add(bundle, "windows-not-64-bit", detail: module is null && !WindowsPluginHost.Only32Bit(bundle)
+                                    ? "The bundle holds no Windows module under Contents/x86_64-win."
+                                    : "The Windows plugin host runs only 64-bit Windows modules. OpenXLR does not run 32-bit Windows plugins; install the plugin's 64-bit build.");
+                                continue;
+                            }
+                            string real = WindowsPluginWrappers.Canonical(module);
+                            if (wrapped is not null && wrapped.TryGetValue(real, out var through))
+                            {
+                                evidence.Add(bundle, "ok", plugins: through.Plugins, duplicates: through.Plugins,
+                                    detail: $"Not loaded on the Windows plugin host: the yabridge wrapper {through.Wrapper} links to this module and lists its plugins.");
+                                continue;
+                            }
+                            route = new(kind, real, WindowsPluginHost.PrefixOf(real));
+                        }
+                        // Bridge constructors can show desktop dialogs. Validate the
+                        // source before accepting cache entries or retrying a scan.
+                        if (kind == "vst3" && !windows && MissingWindowsSource(bundle) is not null)
+                        {
+                            cache.Invalidate(bundle);
+                            evidence.Add(bundle, "windows-module-missing", detail: MissingWindowsModuleDetail(bundle));
                             continue;
                         }
                     }
@@ -248,10 +372,17 @@ internal static class HostScan
                         // released plugin by plugin; a minute is generous for that,
                         // and it is spent once per bundle until the bundle changes.
                         ProcessResult scan;
+                        // On the Windows plugin host the minute is Wine's
+                        // too, and Wine may first have to make its prefix,
+                        // so the helper's own limit decides.
                         try { scan = describe is not null ? describe(bundle)
-                            : ProcessRunner.Run(NativePluginHost.Executable, [command, bundle], TimeSpan.FromSeconds(60),
-                                stderrCap: environment.StderrCap,
-                                environment: environment.Overlay, removeEnvironment: environment.RemovedVariables); }
+                            : route is not null
+                                ? ProcessRunner.Run(NativePluginHost.Executable, WindowsScanArguments(command, bundle), TimeSpan.FromSeconds(190),
+                                    stderrCap: environment.StderrCap,
+                                    environment: WindowsScanEnvironment(environment, route), removeEnvironment: environment.RemovedVariables)
+                                : ProcessRunner.Run(NativePluginHost.Executable, [command, bundle], TimeSpan.FromSeconds(60),
+                                    stderrCap: environment.StderrCap,
+                                    environment: environment.Overlay, removeEnvironment: environment.RemovedVariables); }
                         catch (Exception ex)
                         {
                             // A missing helper or temporary resource shortage says
@@ -269,7 +400,7 @@ internal static class HostScan
                         outputCapped = scan.Truncated;
                         if (!scan.Ok)
                         {
-                            bool missingWindows = kind == "vst3" && !scan.TimedOut && !scan.Truncated && !scan.Incomplete
+                            bool missingWindows = kind == "vst3" && !windows && !scan.TimedOut && !scan.Truncated && !scan.Incomplete
                                 && stderr.Contains("does not contain a Windows VST3 module", StringComparison.Ordinal);
                             string outcome = scan.TimedOut ? "timeout" : scan.Truncated ? "output-limit"
                                 : scan.Incomplete ? "output-incomplete"
@@ -281,6 +412,7 @@ internal static class HostScan
                             evidence.Add(bundle, outcome, exitCode: scan.ExitCode, detail: detail,
                                 logId: log.Id, logNote: log.Note, wineTrace: environment.WineTrace);
                             cache.StoreFailure(bundle, outcome, startedAt);
+                            cache.Flush();
                             continue;
                         }
                         description = scan.Stdout;
@@ -288,7 +420,14 @@ internal static class HostScan
                     try
                     {
                         IReadOnlyList<PluginInfo> parsed = Parse(description, kind);
-                        if (!cached) cache.Store(bundle, description);
+                        if (windows) parsed = [.. parsed.Select(plugin => plugin with { WindowsHostOnly = true })];
+                        if (!cached)
+                        {
+                            // A bundle can take a minute; one the daemon is
+                            // stopped after must not cost that minute again.
+                            cache.Store(bundle, description);
+                            cache.Flush();
+                        }
                         int before = result.Count;
                         result.AddRange(parsed.Where(plugin => known.Add(plugin.Plugin)));
                         evidence.Add(bundle, parsed.Count == 0 ? "no-plugins" : "ok", cached,
@@ -308,7 +447,11 @@ internal static class HostScan
                         // cached bytes do not: discard them so the next scan can
                         // ask the scanner before deciding the bundle is broken.
                         if (cached) cache.Invalidate(bundle);
-                        else cache.StoreFailure(bundle, "invalid-description", startedAt);
+                        else
+                        {
+                            cache.StoreFailure(bundle, "invalid-description", startedAt);
+                            cache.Flush();
+                        }
                     }
                 }
             }
@@ -329,6 +472,26 @@ internal static class HostScan
         ReadOnlySpan<byte> stdout, string stderr, bool capped)
         => logs is null ? default : logs.Save(attempt, stdout, capped, stderr, capped);
 
+    /// <summary>The helper's arguments to describe a bundle on the Windows plugin host: its <c>wine</c> backend, the format's scan and the bundle.</summary>
+    internal static IReadOnlyList<string> WindowsScanArguments(string command, string bundle) => ["wine", command, bundle];
+
+    /// <summary>
+    /// What a scan on the Windows plugin host is started with: what every
+    /// scanner gets, Wine's USB driver kept out among it, and the Wine prefix
+    /// and Wine by the rule an insert on that host follows, so a plugin is
+    /// described in the prefix it will run in.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string> WindowsScanEnvironment(PluginHostEnvironment environment, WindowsPluginHost.Route route,
+        Func<string, string?>? inherited = null)
+    {
+        var overlay = new Dictionary<string, string>(environment.Overlay, StringComparer.Ordinal);
+        inherited ??= Environment.GetEnvironmentVariable;
+        foreach ((string name, string value) in WindowsPluginHost.HelperEnvironment(route,
+                     variable => overlay.TryGetValue(variable, out string? set) ? set : inherited(variable)))
+            overlay[name] = value;
+        return overlay;
+    }
+
     private static bool SourceExists(string path)
     {
         if (Directory.Exists(path)) return true;
@@ -338,19 +501,28 @@ internal static class HostScan
             : file.ResolveLinkTarget(returnFinalTarget: true) is { Exists: true };
     }
 
+    internal static string? MissingWindowsSource(string bundle)
+    {
+        string name = Path.GetFileNameWithoutExtension(bundle.TrimEnd(Path.DirectorySeparatorChar));
+        foreach (string architecture in new[] { "x86_64-win", "i386-win" })
+        {
+            string module = Path.Combine(bundle, "Contents", architecture, name + ".vst3");
+            var file = new FileInfo(module);
+            string? target = file.LinkTarget;
+            if (target is not null)
+                return file.ResolveLinkTarget(returnFinalTarget: true) is FileInfo { Exists: true }
+                    ? null : Path.GetFullPath(target, Path.GetDirectoryName(module)!);
+        }
+        return null;
+    }
+
     internal static string MissingWindowsModuleDetail(string bundle)
     {
         const string advice = "Restore the original Windows plugin or install it again, then sync and rescan. A generated yabridge wrapper does not contain the original plugin.";
         try
         {
-            string name = Path.GetFileNameWithoutExtension(bundle.TrimEnd(Path.DirectorySeparatorChar));
-            foreach (string architecture in new[] { "x86_64-win", "i386-win" })
-            {
-                string module = Path.Combine(bundle, "Contents", architecture, name + ".vst3");
-                string? target = new FileInfo(module).LinkTarget;
-                if (target is not null && !SourceExists(module))
-                    return $"Missing Windows source: {Path.GetFullPath(target, Path.GetDirectoryName(module)!)}. {advice}";
-            }
+            if (MissingWindowsSource(bundle) is { } source)
+                return $"Missing Windows source: {source}. {advice}";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
         return advice;
@@ -520,28 +692,28 @@ internal static class HostScan
 
     // Consume the entire value even when a scalar field contains an object
     // or array, so nested properties cannot become plugin or control fields.
-    private static string? Text(ref Utf8JsonReader reader)
+    internal static string? Text(ref Utf8JsonReader reader)
     {
         string? value = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
         reader.Skip();
         return value;
     }
 
-    private static double Number(ref Utf8JsonReader reader, double fallback = 0)
+    internal static double Number(ref Utf8JsonReader reader, double fallback = 0)
     {
         double result = reader.TokenType == JsonTokenType.Number && reader.TryGetDouble(out double value) ? value : fallback;
         reader.Skip();
         return result;
     }
 
-    private static int Whole(ref Utf8JsonReader reader)
+    internal static int Whole(ref Utf8JsonReader reader)
     {
         int result = reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value) ? value : 0;
         reader.Skip();
         return result;
     }
 
-    private static bool Flag(ref Utf8JsonReader reader)
+    internal static bool Flag(ref Utf8JsonReader reader)
     {
         bool value = reader.TokenType == JsonTokenType.True;
         reader.Skip();

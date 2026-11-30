@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
@@ -12,6 +13,15 @@ namespace OpenXLR.Tests;
 
 internal static class MainWindowLabelTests
 {
+    /// <summary>
+    /// A button's text: its string content, the screen reader's name of a
+    /// button drawn with a glyph, such as undo and redo, or the first line of
+    /// a panel such as Profiles with its active profile.
+    /// </summary>
+    private static string? Label(Button button)
+        => button.Content as string ?? (AutomationProperties.GetName(button) is { Length: > 0 } name ? name : null)
+           ?? (button.Content as Panel)?.Children.OfType<TextBlock>().FirstOrDefault()?.Text;
+
     internal static void Check(MainWindow main)
     {
         var failures = new List<string>();
@@ -20,7 +30,7 @@ internal static class MainWindowLabelTests
         CheckText(title);
         CheckText(main.FindControl<TextBlock>("HeaderVersion")!);
         var actions = header.GetVisualDescendants().OfType<Button>().Where(b => b.IsVisible && b.Name != "DevicePicker").ToArray();
-        Assert.Equal(new[] { "⚙", Localizer.Text("Profiles"), Localizer.Text("Arrange"), Localizer.Text("Flow"), Localizer.Text("RestartDaemon"), Localizer.Text("About") }, actions.Select(b => b.Content as string));
+        Assert.Equal(new[] { "⚙", Localizer.Text("Profiles"), Localizer.Text("Undo"), Localizer.Text("Redo"), Localizer.Text("Arrange"), Localizer.Text("Flow"), Localizer.Text("RestartDaemon"), Localizer.Text("About") }, actions.Select(Label));
         foreach (Button action in actions)
             foreach (TextBlock label in action.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsVisible))
                 CheckText(label);
@@ -125,6 +135,43 @@ internal static class MainWindowLabelTests
                 }
             }
         Assert.True(failures.Count == 0, string.Join("\n", failures.Distinct()));
+    }
+
+    /// <summary>Lay out automatic columns with the widest shipped translation in the active font.</summary>
+    internal static void CheckAutoColumnTranslations(Window window, params string[] keys)
+    {
+        var originals = new List<(TextBlock Block, string Text)>();
+        try
+        {
+            foreach (string key in keys)
+            foreach (TextBlock block in window.GetVisualDescendants().OfType<TextBlock>()
+                .Where(block => block.IsEffectivelyVisible && block.Text == Localizer.Text(key)))
+            {
+                if (block.Parent is not Grid grid || !grid.ColumnDefinitions[Grid.GetColumn(block)].Width.IsAuto) continue;
+                originals.Add((block, block.Text!));
+                string widest = Localizer.Languages.Select(language => Localizer.Get(key, CultureInfo.GetCultureInfo(language.Id!)))
+                    .MaxBy(text => TextWidth(block, text))!;
+                block.SetCurrentValue(TextBlock.TextProperty, widest);
+            }
+            Assert.NotEmpty(originals);
+            window.UpdateLayout();
+            CheckFixedColumnLabels(window, [.. originals.Select(entry => entry.Block.Text!)]);
+        }
+        finally
+        {
+            foreach (var (block, text) in originals) block.SetCurrentValue(TextBlock.TextProperty, text);
+            window.UpdateLayout();
+        }
+    }
+
+    /// <summary>Each label shows its whole text in the width it was given.</summary>
+    internal static void CheckWhole(IEnumerable<TextBlock> labels, string where)
+    {
+        var failures = new List<string>();
+        foreach (TextBlock label in labels)
+            if (TextWidth(label) > label.Bounds.Width + 1)
+                failures.Add($"'{label.Text}' needs {TextWidth(label):F1}px but has {label.Bounds.Width:F1}px");
+        Assert.True(failures.Count == 0, $"{where}: {string.Join("; ", failures)}");
     }
 
     private static double TextWidth(TextBlock text) => TextWidth(text, text.Text ?? "");

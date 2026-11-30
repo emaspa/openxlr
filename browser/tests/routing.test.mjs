@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { t } from '../chromium/text.mjs';
 import { deviceFor, errorText, MAX_CAPTURES, notInvoked, siteOf, tabRecords, TabAudio } from '../chromium/routing.mjs';
 
 const deferred = () => {
@@ -31,6 +32,9 @@ function fixture({ acquire, sink, resume, close, timeoutMs } = {}) {
   const audio = new TabAudio({ mediaDevices, timeoutMs, status: (...args) => statuses.push(args), createContext() {
     const context = { closed: false, destination: {}, async setSinkId(id) { if (sink) await sink(id); this.sink = id; },
       createMediaStreamSource() { return { connect() {}, disconnect() {} }; },
+      currentTime: 0,
+      createGain() { return this.gain = { gain: { value: 1, cancelAndHoldAtTime() {}, setTargetAtTime(value) { this.value = value; } },
+        connect() {}, disconnect() {} }; },
       async resume() { if (resume) await resume(); }, async close() { if (close) await close(); this.closed = true; } };
     contexts.push(context); return context;
   } });
@@ -58,7 +62,7 @@ test('a tab record carries the stage of an activation OpenXLR asked for', () => 
   const tabs = [{ id: 1, url: 'https://one.example' }, { id: 2, url: 'https://two.example' }];
   const records = tabRecords(tabs, new Map(), new Map([[2, { stage: 'popup' }]]));
   assert.deepEqual(records.map(tab => [tab.id, tab.activation]), [[1, null], [2, 'popup']]);
-  assert.deepEqual(Object.keys(records[0]), ['id', 'site', 'title', 'capturing', 'error', 'activation']);
+  assert.deepEqual(Object.keys(records[0]), ['id', 'site', 'title', 'capturing', 'volumeSupported', 'volumeBoostSupported', 'error', 'activation']);
 });
 
 test('only the refusal for a tab the user did not invoke the extension on counts as one', () => {
@@ -91,11 +95,63 @@ test('two tabs have independent native output contexts and stop independently', 
   await f.audio.stopAll(); assert(f.contexts.every(context => context.closed));
 });
 
+test('tab gain is independent on a shared destination and survives a reroute', async () => {
+  const f = fixture();
+  const teams = 'https://teams.example';
+  await f.audio.start(1, 'teams-stream', 'chat', .5, teams);
+  await f.audio.start(2, 'youtube-stream', 'chat');
+  assert.deepEqual(f.contexts.map(context => context.gain.gain.value), [.125, 1]);
+  f.audio.setVolume(1, 0, 'https://old.example');
+  assert.equal(f.contexts[0].gain.gain.value, .125);
+  f.audio.setVolume(1, 0, teams);
+  await f.audio.route(1, 'music');
+  assert.deepEqual(f.contexts.map(context => context.gain.gain.value), [0, 1]);
+  f.audio.setVolume(1, 1.25, teams);
+  assert.deepEqual(f.contexts.map(context => context.gain.gain.value), [1.953125, 1]);
+  f.audio.setVolume(1, 1.26, teams);
+  assert.equal(f.contexts[0].gain.gain.value, 1);
+  f.audio.setVolume(1, null, teams);
+  assert.equal(f.contexts[0].gain.gain.value, 1);
+  assert.equal(f.acquisitions.length, 2);
+  await f.audio.stopAll();
+});
+
 test('refused output permission never takes over tab audio', async () => {
   const f = fixture({ sink: async () => { throw new Error('NotAllowedError'); } });
   await assert.rejects(f.audio.start(1, 'stream', 'chat'), /NotAllowedError/);
   assert.equal(f.acquisitions.length, 0); assert.equal(f.audio.snapshot().length, 0);
   assert(f.contexts.every(context => context.closed));
+});
+
+for (const stage of ['sink', 'resume']) {
+  test(`a stalled ${stage} times out and frees the capture slot`, { timeout: 1000 }, async () => {
+    const pending = deferred();
+    const f = fixture({ [stage]: () => pending.promise, timeoutMs: 30 });
+    try {
+      await assert.rejects(f.audio.start(1, 'stream', 'chat'), { message: t('startTimeout') });
+      assert.deepEqual(f.audio.snapshot(), []);
+      assert.equal(f.contexts[0].closed, true);
+      assert(f.streams.every(stream => stream.track.stopped));
+      assert.deepEqual(f.statuses.map(([id, capturing]) => [id, capturing]), [[1, false]]);
+      pending.resolve();
+      await f.audio.start(1, 'retry', 'chat');
+      assert.equal(f.audio.snapshot()[0].capturing, true);
+    } finally {
+      pending.resolve();
+      await f.audio.stopAll();
+    }
+  });
+}
+
+test('a pending context close cannot hold a timed-out start open', { timeout: 1000 }, async () => {
+  const resume = deferred(), close = deferred();
+  const f = fixture({ resume: () => resume.promise, close: () => close.promise, timeoutMs: 30 });
+  try {
+    await assert.rejects(f.audio.start(1, 'stream', 'chat'), { message: t('startTimeout') });
+    assert.deepEqual(f.audio.snapshot(), []);
+    assert.equal(f.streams[0].track.stopped, true);
+    assert.equal(f.contexts[0].closed, false);
+  } finally { resume.resolve(); close.resolve(); }
 });
 
 test('failed playback resume releases the capture instead of leaving a silent tab', async () => {
@@ -177,6 +233,89 @@ test('a delayed device snapshot cannot stop a new or rerouted session', async ()
   devices.resolve([{ kind: 'audiooutput', deviceId: 'chat' }]);
   await checking;
   assert.deepEqual(f.audio.snapshot().map(tab => tab.id), [1, 2]);
+  await f.audio.stopAll();
+});
+
+for (const beforeRoute of [false, true]) {
+  for (const failed of [false, true]) {
+    test(`a ${failed ? 'failed' : 'missing-old-output'} check started ${beforeRoute ? 'before' : 'during'} a pending reroute preserves capture`, async () => {
+      const entered = deferred(), release = deferred(), devices = deferred();
+      const f = fixture({ sink: async id => { if (id === 'music') { entered.resolve(); await release.promise; } } });
+      await f.audio.start(1, 'one', 'chat');
+      const enumerate = f.mediaDevices.enumerateDevices;
+      let calls = 0;
+      f.mediaDevices.enumerateDevices = () => ++calls === 1 ? devices.promise : enumerate();
+      let checking;
+      if (beforeRoute) checking = f.audio.checkDevices();
+      const routing = f.audio.route(1, 'music');
+      await entered.promise;
+      if (!beforeRoute) checking = f.audio.checkDevices();
+      if (failed) devices.reject(new Error('old output lookup failed'));
+      else devices.resolve([{ kind: 'audiooutput', deviceId: 'music' }]);
+      await checking;
+      release.resolve();
+      await routing;
+      assert.deepEqual(f.audio.snapshot().map(tab => [tab.id, tab.deviceId]), [[1, 'music']]);
+      assert.equal(f.streams[0].track.stopped, false);
+      assert.equal(f.contexts[0].closed, false);
+      await f.audio.stopAll();
+    });
+  }
+}
+
+test('an output check overlapping a reroute checks the completed destination again', async () => {
+  const entered = deferred(), release = deferred();
+  const f = fixture({ sink: async id => { if (id === 'music') { entered.resolve(); await release.promise; } } });
+  await f.audio.start(1, 'one', 'chat');
+  let calls = 0;
+  f.mediaDevices.enumerateDevices = async () => [{ kind: 'audiooutput', deviceId: ++calls === 1 ? 'music' : 'chat' }];
+  const routing = f.audio.route(1, 'music');
+  await entered.promise;
+  await f.audio.checkDevices();
+  release.resolve();
+  await routing;
+  assert.equal(calls, 2);
+  assert.deepEqual(f.audio.snapshot(), []);
+  assert(f.streams[0].track.stopped && f.contexts[0].closed);
+  await f.audio.stopAll();
+});
+
+test('a deferred reroute check cannot release a replacement capture', async () => {
+  const entered = deferred(), release = deferred();
+  const f = fixture({ sink: async id => { if (id === 'music') { entered.resolve(); await release.promise; } } });
+  await f.audio.start(1, 'old', 'chat');
+  let calls = 0;
+  f.mediaDevices.enumerateDevices = async () => { calls++; return []; };
+  const routing = f.audio.route(1, 'music');
+  await entered.promise;
+  await f.audio.checkDevices();
+  await f.audio.start(1, 'replacement', 'chat');
+  release.resolve();
+  await routing;
+  assert.equal(calls, 1);
+  assert.deepEqual(f.audio.snapshot().map(tab => [tab.id, tab.deviceId]), [[1, 'chat']]);
+  assert.equal(f.streams[1].track.stopped, false);
+  assert.equal(f.contexts[1].closed, false);
+  await f.audio.stopAll();
+});
+
+test('a lookup still pending when rerouting completes cannot suppress a fresh destination check', async () => {
+  const entered = deferred(), release = deferred(), devices = deferred();
+  const f = fixture({ sink: async id => { if (id === 'music') { entered.resolve(); await release.promise; } } });
+  await f.audio.start(1, 'one', 'chat');
+  let calls = 0;
+  f.mediaDevices.enumerateDevices = () => ++calls === 1 ? devices.promise
+    : Promise.resolve([{ kind: 'audiooutput', deviceId: 'chat' }]);
+  const routing = f.audio.route(1, 'music');
+  await entered.promise;
+  const checking = f.audio.checkDevices();
+  release.resolve();
+  await routing;
+  devices.resolve([{ kind: 'audiooutput', deviceId: 'music' }]);
+  await checking;
+  assert.equal(calls, 2);
+  assert.deepEqual(f.audio.snapshot(), []);
+  assert(f.streams[0].track.stopped && f.contexts[0].closed);
   await f.audio.stopAll();
 });
 

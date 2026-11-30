@@ -1,16 +1,24 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace OpenXLR.Core.Mixing;
 
 /// <summary>
-/// The installed LV2 plugins, read through lilv (the same library PipeWire's
-/// filter-chain uses to load them, so whatever this lists is loadable in
-/// principle). Scanned once, lazily, on a background thread: lilv's
-/// load_all walks every bundle on LV2_PATH and can take a second on a
-/// system with the big collections installed.
+/// The installed LV2 plugins. lilv (the same library PipeWire's filter-chain
+/// uses to load them, so whatever this lists is loadable in principle) parses
+/// every bundle's Turtle files, and with the native host installed it does
+/// that in a helper process (<c>openxlr-lv2-host scan-lv2</c>), as CLAP and
+/// VST3 bundles are described: a bundle whose data crashes or stalls the
+/// parser costs that scan, with a deadline and a bound on what the helper
+/// may print. The helper names each bundle before reading it, so the scan
+/// is run again without the bundle that crashed or stalled it, and that
+/// bundle is remembered and passed by until it changes or the user
+/// rescans. A build without the native host reads the bundles through lilv
+/// in this process, as every build did before the helper could.
 ///
 /// Only what an insert UI needs is read: names, audio port counts, the
 /// control ports with their ranges and hints, and the required features
@@ -19,7 +27,53 @@ namespace OpenXLR.Core.Mixing;
 /// </summary>
 public static class Lv2Catalog
 {
-    private static readonly Refreshable<IReadOnlyList<PluginInfo>> Scan = new(() => ScanNow());
+    // The last catalogue a scan completed. A scan that fails hands this back
+    // instead of what it managed, so one broken bundle installed since does
+    // not take every LV2 insert out of the picker.
+    private static IReadOnlyList<PluginInfo>? _lastGood;
+    private static volatile bool _retryFailures;
+    private static readonly Refreshable<IReadOnlyList<PluginInfo>> Scan = new(() =>
+        KeepLastGood(ref _lastGood, Collect(null, new PluginScanLogStore(PluginScanLogStore.DefaultDirectory),
+            new ScanCache(FailureDirectory), _retryFailures)));
+
+    /// <summary>
+    /// Where the bundles that crashed or stalled a scan are remembered, beside
+    /// the CLAP and VST3 descriptions and in the same form: each keyed by its
+    /// path with a stamp of its files and of the helper, so a changed bundle
+    /// or an updated helper is read again.
+    /// </summary>
+    internal static string FailureDirectory => Path.Combine(ScanCache.DefaultDirectory, "lv2");
+
+    /// <summary>
+    /// How long the helper may take. lilv reads a full LSP, x42 and Calf
+    /// installation in a few seconds; a scan still running after this is
+    /// stuck in a bundle.
+    /// </summary>
+    internal static readonly TimeSpan ScanTimeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// What one catalogue may spend on the helper, its runs again without a
+    /// bad bundle included: one stalled bundle and a few crashes, never
+    /// minutes. A run started with less than <see cref="ScanTimeout"/> left
+    /// gets what is left, and its timing out says nothing about a bundle.
+    /// </summary>
+    internal static readonly TimeSpan ScanBudget = TimeSpan.FromSeconds(90);
+
+    /// <summary>Runs after the first, each without one more bundle that crashed or stalled the scan.</summary>
+    internal const int MaxRetries = 8;
+
+    /// <summary>
+    /// What the helper may print. A few hundred plugins with every LSP
+    /// plugin among them come to about 6 MiB; this is ten times that, and
+    /// the same bound a single CLAP or VST3 module gets.
+    /// </summary>
+    internal const int OutputCapBytes = ProcessRunner.DefaultStdoutCap;
+
+    /// <summary>
+    /// Standard error: one phase marker per plugin, and whatever lilv says
+    /// about the bundles it reads. Past this the scan counts as failed.
+    /// </summary>
+    internal const int ErrorCapBytes = 1024 * 1024;
 
     /// <summary>
     /// The host features PipeWire's filter-chain LV2 loader provides (read
@@ -46,8 +100,13 @@ public static class Lv2Catalog
     /// <summary>Every LV2 plugin lilv can see (blocks on the first call).</summary>
     public static IReadOnlyList<PluginInfo> Plugins => Scan.Value;
 
-    /// <summary>Forget what was read; the next read scans again.</summary>
-    public static void Reset() => Scan.Reset();
+    /// <summary>Scan again; until the new list is complete, readers get the old one.</summary>
+    /// <param name="retryFailures">Read the bundles a previous scan could not, too.</param>
+    public static void Refresh(bool retryFailures = false)
+    {
+        _retryFailures = retryFailures;
+        Scan.Refresh();
+    }
 
     /// <summary>Kick the scan off without waiting for it.</summary>
     public static void Warm() => ThreadPool.QueueUserWorkItem(_ => { try { _ = Scan.Value; } catch (Exception) { } });
@@ -55,15 +114,478 @@ public static class Lv2Catalog
     public static PluginInfo? Find(string uri) => Plugins.FirstOrDefault(p => p.Plugin == uri);
 
     /// <summary>
-    /// A fresh scan outside the cached one. With <paramref name="lv2Path"/>
+    /// A fresh scan outside the cached one: what it found, or what the
+    /// helper reported before it failed. With <paramref name="lv2Path"/>
     /// only those directories are read (tests point it at their own
     /// bundles); otherwise the LV2_PATH every LV2 host is given, from
     /// <see cref="PluginSearchPaths.Lv2Path"/>, or lilv's default when no
-    /// folder was added.
+    /// folder was added. Nothing is remembered about failed bundles.
     /// </summary>
-    internal static IReadOnlyList<PluginInfo> ScanNow(string? lv2Path = null)
+    internal static IReadOnlyList<PluginInfo> ScanNow(string? lv2Path = null) => Collect(lv2Path, logs: null).Plugins;
+
+    /// <summary>
+    /// One catalogue's plugins, and whether a scan finished. One that did
+    /// not holds the plugins the helper described before it stopped.
+    /// </summary>
+    internal sealed record Lv2Scan(IReadOnlyList<PluginInfo> Plugins, bool Complete);
+
+    /// <summary>
+    /// One scan, through the helper when it is installed. <paramref name="logs"/>
+    /// keeps the output of a failed attempt and <paramref name="failures"/>
+    /// the bundles that caused one; the daemon's catalogue passes its own,
+    /// a test its own or none.
+    /// </summary>
+    internal static Lv2Scan Collect(string? lv2Path, PluginScanLogStore? logs, ScanCache? failures = null,
+        bool retryFailures = false)
     {
         lv2Path ??= PluginSearchPaths.Lv2Path();
+        if (NativePluginHost.HostInstalled)
+            return FromHelper(NativePluginHost.Executable, lv2Path, logs, failures: failures, retryFailures: retryFailures);
+        var evidence = new PluginScanDiagnostics.Capture("lv2");
+        try
+        {
+            IReadOnlyList<PluginInfo> plugins = InProcess(lv2Path);
+            evidence.Add(Searched(lv2Path), plugins.Count == 0 ? "no-plugins" : "ok", plugins: plugins.Count,
+                detail: "read in the daemon: the native host is not installed");
+            return new(plugins, true);
+        }
+        finally { evidence.Complete(); }
+    }
+
+    /// <summary>
+    /// What the daemon keeps: a completed scan; after one that did not
+    /// complete, the catalogue the last completed scan gave, or when there
+    /// was none (right after the daemon starts) the plugins the failed scan
+    /// did describe.
+    /// </summary>
+    internal static IReadOnlyList<PluginInfo> KeepLastGood(ref IReadOnlyList<PluginInfo>? lastGood, Lv2Scan scanned)
+    {
+        if (!scanned.Complete) return Volatile.Read(ref lastGood) ?? scanned.Plugins;
+        Volatile.Write(ref lastGood, scanned.Plugins);
+        return scanned.Plugins;
+    }
+
+    /// <summary>
+    /// Run the helper and read its catalogue. A run that crashed, ran out of
+    /// time, printed more than it may or printed something that is not a
+    /// catalogue is recorded under <paramref name="kind"/> in the scan
+    /// diagnostics, which the daemon logs, with the bundle the helper was
+    /// reading when its phase markers name one. That bundle is then left out
+    /// (<c>--skip</c>) and the helper run again, at most
+    /// <paramref name="maxRetries"/> times and within <paramref name="budget"/>
+    /// in all; <paramref name="failures"/> remembers it, and the bundles it
+    /// already holds are left out from the start unless
+    /// <paramref name="retryFailures"/>. When no run completes, the result
+    /// holds what the last one described before it stopped.
+    /// </summary>
+    internal static Lv2Scan FromHelper(string executable, string? lv2Path,
+        PluginScanLogStore? logs, string kind = "lv2", TimeSpan? timeout = null,
+        int stdoutCap = OutputCapBytes, int stderrCap = ErrorCapBytes, ScanCache? failures = null,
+        bool retryFailures = false, TimeSpan? budget = null, int maxRetries = MaxRetries)
+    {
+        // Nothing here may throw: the catalogue is read once and kept.
+        var evidence = new PluginScanDiagnostics.Capture(kind);
+        string searched = Searched(lv2Path);
+        TimeSpan deadline = timeout ?? ScanTimeout;
+        TimeSpan allowed = budget ?? ScanBudget;
+        long scanBegun = System.Diagnostics.Stopwatch.GetTimestamp();
+        IReadOnlyList<PluginInfo> partial = [];
+        try
+        {
+            // The marker text of each bundle this scan leaves out.
+            var skips = new List<string>();
+            var leftOut = new HashSet<string>(StringComparer.Ordinal);
+            if (failures is not null && !retryFailures)
+                foreach ((string bundle, ScanCache.Entry entry) in failures.CurrentFailures())
+                {
+                    if (leftOut.Add(MarkerText(bundle))) skips.Add(MarkerText(bundle));
+                    evidence.SkipFailure(bundle, entry.FailureReason, entry.FailedAt);
+                }
+            for (int retries = 0; ; retries++)
+            {
+                TimeSpan left = allowed - System.Diagnostics.Stopwatch.GetElapsedTime(scanBegun);
+                TimeSpan allotted = left < deadline ? left : deadline;
+                if (allotted <= TimeSpan.Zero) break;
+                DateTimeOffset startedAt = DateTimeOffset.UtcNow;
+                long begun = System.Diagnostics.Stopwatch.GetTimestamp();
+                List<string> arguments = ["scan-lv2", .. skips.SelectMany(text => new[] { "--skip", text })];
+                if (lv2Path is not null) arguments.Add(lv2Path);
+                ProcessResult scan;
+                try
+                {
+                    scan = ProcessRunner.Run(executable, arguments, allotted, stdoutCap: stdoutCap, stderrCap: stderrCap);
+                }
+                catch (Exception ex)
+                {
+                    evidence.Add(searched, "start-error", detail: ex.Message);
+                    break;
+                }
+                int? exitCode = scan.ExitCode == -1 ? null : scan.ExitCode;
+                string? outcome = scan.Ok ? null : scan.TimedOut ? "timeout" : scan.Truncated ? "output-limit"
+                    : scan.Incomplete ? "output-incomplete" : "scan-failed";
+                IReadOnlyList<PluginInfo>? plugins = null;
+                string? invalid = null;
+                if (outcome is null)
+                {
+                    try { plugins = Parse(scan.Stdout); }
+                    catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+                    {
+                        outcome = "invalid-description";
+                        invalid = ex.Message;
+                    }
+                }
+                if (plugins is not null)
+                {
+                    evidence.Add(searched, plugins.Count == 0 ? "no-plugins" : "ok", plugins: plugins.Count);
+                    // A bundle remembered as failed that this scan read
+                    // without trouble has changed or been fixed.
+                    if (failures is not null)
+                        foreach (string bundle in failures.FailedBundles())
+                            if (!leftOut.Contains(MarkerText(bundle))) failures.Invalidate(bundle);
+                    return new(plugins, true);
+                }
+                // Output past the cap stops wherever the helper was; that bundle
+                // did not cause it. A crash or a stall is in the bundle it was
+                // reading, which its last marker names.
+                string? culprit = outcome is "scan-failed" or "timeout" or "output-incomplete" ? Culprit(scan.Stderr) : null;
+                string path = culprit is null ? searched : MarkerPath(culprit);
+                PluginScanLogRef log = logs is null ? default : logs.Save(
+                    new PluginScanAttempt(kind, path, outcome!, startedAt, System.Diagnostics.Stopwatch.GetElapsedTime(begun),
+                        exitCode, scan.TimedOut, scan.Truncated, Scanner: executable, Detail: invalid),
+                    scan.Stdout, scan.Truncated, scan.Stderr, scan.Truncated);
+                evidence.Add(path, outcome!, exitCode: exitCode, detail: invalid ?? scan.Stderr,
+                    logId: log.Id, logNote: log.Note);
+                if (outcome != "invalid-description") partial = ParsePartial(scan.Stdout);
+                // Nothing to leave out, or a helper that read the bundle it
+                // was told to leave out: another run would end the same way.
+                if (culprit is null || leftOut.Contains(culprit)) break;
+                // A run cut short by the budget says nothing about the bundle
+                // it was reading; the next scan gives it the full deadline.
+                if (scan.TimedOut && allotted < deadline) break;
+                leftOut.Add(culprit);
+                skips.Add(culprit);
+                if (failures is not null)
+                {
+                    failures.StoreFailure(path, outcome!, startedAt);
+                    failures.Flush();
+                }
+                if (retries >= maxRetries) break;
+            }
+            return new(partial, false);
+        }
+        catch (Exception ex)
+        {
+            evidence.Add(searched, "scan-error", detail: ex.Message);
+            return new(partial, false);
+        }
+        finally
+        {
+            try { failures?.Save(); }
+            catch (Exception) { /* the next scan reads the bundles again */ }
+            evidence.Complete();
+        }
+    }
+
+    /// <summary>The directories a scan reads, for the diagnostics.</summary>
+    private static string Searched(string? lv2Path)
+    {
+        if (lv2Path is not null) return lv2Path;
+        try { return string.Join(':', PluginSearchPaths.Lv2Directories()); }
+        catch (Exception) { return "LV2_PATH"; }
+    }
+
+    private const string MarkerPrefix = "trace: scan LV2";
+
+    /// <summary>
+    /// The text that names the bundle the helper was reading when it stopped,
+    /// or null when its last phase marker names none: before the first
+    /// bundle, after the last, or right after one it left out. A marker
+    /// starts its line; the same words inside lilv's own messages do not
+    /// count.
+    /// </summary>
+    internal static string? Culprit(string stderr)
+    {
+        int at = stderr.Length;
+        do
+        {
+            at = at == 0 ? -1 : stderr.LastIndexOf(MarkerPrefix, at - 1, StringComparison.Ordinal);
+            if (at < 0) return null;
+        }
+        while (at > 0 && stderr[at - 1] != '\n');
+        int end = stderr.IndexOf('\n', at);
+        string line = end < 0 ? stderr[at..] : stderr[at..end];
+        // trace: scan LV2 manifest N: bundle TEXT, or plugin N.
+        string rest = line[MarkerPrefix.Length..];
+        string? numbered = rest.StartsWith(" manifest ", StringComparison.Ordinal) ? rest[" manifest ".Length..]
+            : rest.StartsWith(" plugin ", StringComparison.Ordinal) ? rest[" plugin ".Length..] : null;
+        int bundle = numbered?.IndexOf(": bundle ", StringComparison.Ordinal) ?? -1;
+        if (bundle <= 0 || !numbered![..bundle].All(char.IsAsciiDigit)) return null;
+        string text = numbered[(bundle + ": bundle ".Length)..];
+        return text.Length == 0 ? null : text;
+    }
+
+    /// <summary>The longest marker text the helper prints, in bytes.</summary>
+    internal const int MaxMarkerBytes = 512;
+
+    /// <summary>
+    /// A bundle path as the helper's markers write it, and as <c>--skip</c>
+    /// takes it: every byte outside printable ASCII and every '%' as %XX, at
+    /// most <see cref="MaxMarkerBytes"/>, never ending inside an escape.
+    /// </summary>
+    internal static string MarkerText(string path)
+    {
+        var text = new StringBuilder();
+        foreach (byte b in Encoding.UTF8.GetBytes(path))
+        {
+            bool plain = b >= 0x20 && b < 0x7f && b != (byte)'%';
+            if (text.Length + (plain ? 1 : 3) > MaxMarkerBytes) break;
+            if (plain) text.Append((char)b);
+            else text.Append('%').Append(b.ToString("X2", CultureInfo.InvariantCulture));
+        }
+        return text.ToString();
+    }
+
+    /// <summary>The path a marker text names: its escapes read back as UTF-8.</summary>
+    internal static string MarkerPath(string text)
+    {
+        if (!text.Contains('%')) return text;
+        var bytes = new List<byte>(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '%' && i + 2 < text.Length && byte.TryParse(text.AsSpan(i + 1, 2),
+                    NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out byte value))
+            {
+                bytes.Add(value);
+                i += 2;
+            }
+            else bytes.AddRange(Encoding.UTF8.GetBytes(text[i].ToString()));
+        }
+        return Encoding.UTF8.GetString([.. bytes]);
+    }
+
+    /// <summary>
+    /// The helper's catalogue, held to the rules the reading in this process
+    /// applies: the helper is trusted no more than a bundle is. Read as a
+    /// stream of tokens, as module descriptions are, so nothing but the
+    /// plugins is held.
+    /// </summary>
+    internal static IReadOnlyList<PluginInfo> Parse(ReadOnlySpan<byte> json)
+    {
+        var result = new List<PluginInfo>();
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        var reader = new Utf8JsonReader(json);
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+            throw new JsonException("The scanner did not print a catalogue.");
+        bool listed = false;
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            if (!reader.ValueTextEquals("plugins"u8)) { reader.Read(); reader.Skip(); continue; }
+            reader.Read();
+            if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("The scanner's plugin list is not a list.");
+            listed = true;
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                if (reader.TokenType != JsonTokenType.StartObject) { reader.Skip(); continue; }
+                if (ReadPlugin(ref reader) is PluginInfo info && known.Add(info.Plugin)) result.Add(info);
+            }
+        }
+        // Read through the end: a catalogue followed by anything else is
+        // not one the helper finished.
+        while (reader.Read()) { }
+        if (!listed) throw new JsonException("The scanner printed no plugin list.");
+        return Sorted(result);
+    }
+
+    /// <summary>
+    /// The plugins a helper that stopped had already described: every
+    /// object it finished, none it was in the middle of. The same rules hold
+    /// for each as for a finished catalogue.
+    /// </summary>
+    internal static IReadOnlyList<PluginInfo> ParsePartial(ReadOnlySpan<byte> json)
+    {
+        var result = new List<PluginInfo>();
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            var reader = new Utf8JsonReader(json, isFinalBlock: false, state: default);
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return result;
+            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            {
+                if (!reader.ValueTextEquals("plugins"u8))
+                {
+                    if (!reader.Read() || !reader.TrySkip()) break;
+                    continue;
+                }
+                if (!reader.Read() || reader.TokenType != JsonTokenType.StartArray) break;
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                {
+                    if (reader.TokenType != JsonTokenType.StartObject)
+                    {
+                        if (!reader.TrySkip()) break;
+                        continue;
+                    }
+                    int start = (int)reader.TokenStartIndex;
+                    if (!reader.TrySkip()) break;   // the object the helper was writing
+                    var one = new Utf8JsonReader(json[start..(int)reader.BytesConsumed]);
+                    one.Read();
+                    if (ReadPlugin(ref one) is PluginInfo info && known.Add(info.Plugin)) result.Add(info);
+                }
+                break;
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException) { }
+        return Sorted(result);
+    }
+
+    private static List<PluginInfo> Sorted(List<PluginInfo> plugins)
+    {
+        plugins.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+        // Whole: the budget belongs to the message a client is sent, not to
+        // what an insert can name. A chain saved around a large plugin has to
+        // keep loading after another format's plugins arrive beside it.
+        return plugins;
+    }
+
+    /// <summary>One plugin object; null for one the catalogue does not list.</summary>
+    private static PluginInfo? ReadPlugin(ref Utf8JsonReader reader)
+    {
+        string? uri = null, name = null, category = null;
+        bool latency = false;
+        int audioIns = 0, audioOuts = 0;
+        var inputs = new List<string>();
+        var outputs = new List<string>();
+        var features = new List<string>();
+        List<string>? uiFeatures = null;
+        var pars = new List<PluginParam>();
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            if (reader.ValueTextEquals("uri"u8)) { reader.Read(); uri = HostScan.Text(ref reader); }
+            else if (reader.ValueTextEquals("name"u8)) { reader.Read(); name = HostScan.Text(ref reader); }
+            else if (reader.ValueTextEquals("class"u8)) { reader.Read(); category = HostScan.Text(ref reader); }
+            else if (reader.ValueTextEquals("latency"u8)) { reader.Read(); latency = HostScan.Flag(ref reader); }
+            else if (reader.ValueTextEquals("audioIns"u8)) { reader.Read(); audioIns = HostScan.Whole(ref reader); }
+            else if (reader.ValueTextEquals("audioOuts"u8)) { reader.Read(); audioOuts = HostScan.Whole(ref reader); }
+            else if (reader.ValueTextEquals("inputs"u8)) { reader.Read(); Strings(ref reader, inputs, MaxControls); }
+            else if (reader.ValueTextEquals("outputs"u8)) { reader.Read(); Strings(ref reader, outputs, MaxControls); }
+            else if (reader.ValueTextEquals("features"u8)) { reader.Read(); Strings(ref reader, features, MaxFeatures); }
+            else if (reader.ValueTextEquals("ui"u8))
+            {
+                reader.Read();
+                if (reader.TokenType != JsonTokenType.StartObject) { reader.Skip(); continue; }
+                uiFeatures = [];
+                while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+                {
+                    if (reader.ValueTextEquals("features"u8)) { reader.Read(); Strings(ref reader, uiFeatures, MaxFeatures); }
+                    else { reader.Read(); reader.Skip(); }
+                }
+            }
+            else if (reader.ValueTextEquals("params"u8))
+            {
+                reader.Read();
+                if (reader.TokenType != JsonTokenType.StartArray) { reader.Skip(); continue; }
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                {
+                    if (reader.TokenType != JsonTokenType.StartObject || pars.Count >= MaxControls) { reader.Skip(); continue; }
+                    if (ReadParam(ref reader) is PluginParam param) pars.Add(param);
+                }
+            }
+            else { reader.Read(); reader.Skip(); }
+        }
+        if (uri is null) return null;
+        // Plugin hosts wrapped as LV2 (Carla's rack and patchbay) need their
+        // own GUI and bridges; inside a headless filter-chain they are dead
+        // weight, and their declared features look like any other plugin's.
+        if (uri.StartsWith("http://kxstudio.sf.net/carla", StringComparison.Ordinal)) return null;
+        if (audioIns <= 0 || audioOuts <= 0 || inputs.Count == 0 || outputs.Count == 0) return null;   // generators and analysers are not inserts
+        if (uri.Length > MaxUri) return null;
+        List<string> required = [.. features.Select(f => f.Length <= MaxUri ? f : f[..MaxUri])];
+        return new PluginInfo("lv2", uri, Clip(name ?? uri), Clip(category ?? ""), audioIns, audioOuts,
+            inputs[0], outputs[0], pars, required, [.. inputs.Select(Clip)], [.. outputs.Select(Clip)])
+        {
+            ReportsLatency = latency,
+            UnsupportedFeatures = UnsupportedFeatures(required),
+            HasNativeUi = uiFeatures is not null,
+            NativeUiRequiredFeatures = uiFeatures ?? [],
+        };
+    }
+
+    /// <summary>One control; null for one the catalogue leaves out.</summary>
+    private static PluginParam? ReadParam(ref Utf8JsonReader reader)
+    {
+        string? symbol = null, name = null;
+        float min = 0, max = 1;
+        float? initial = null;
+        bool toggled = false, integer = false, logarithmic = false, enumeration = false;
+        var points = new List<ScalePoint>();
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            if (reader.ValueTextEquals("symbol"u8)) { reader.Read(); symbol = HostScan.Text(ref reader); }
+            else if (reader.ValueTextEquals("name"u8)) { reader.Read(); name = HostScan.Text(ref reader); }
+            else if (reader.ValueTextEquals("min"u8)) { reader.Read(); min = Single(ref reader, 0); }
+            else if (reader.ValueTextEquals("max"u8)) { reader.Read(); max = Single(ref reader, 1); }
+            else if (reader.ValueTextEquals("default"u8)) { reader.Read(); initial = Single(ref reader, float.NaN); }
+            else if (reader.ValueTextEquals("toggled"u8)) { reader.Read(); toggled = HostScan.Flag(ref reader); }
+            else if (reader.ValueTextEquals("integer"u8)) { reader.Read(); integer = HostScan.Flag(ref reader); }
+            else if (reader.ValueTextEquals("logarithmic"u8)) { reader.Read(); logarithmic = HostScan.Flag(ref reader); }
+            else if (reader.ValueTextEquals("enum"u8)) { reader.Read(); enumeration = HostScan.Flag(ref reader); }
+            else if (reader.ValueTextEquals("points"u8))
+            {
+                reader.Read();
+                if (reader.TokenType != JsonTokenType.StartArray) { reader.Skip(); continue; }
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                {
+                    if (reader.TokenType != JsonTokenType.StartObject || points.Count >= MaxScalePoints) { reader.Skip(); continue; }
+                    string? label = null;
+                    float value = float.NaN;
+                    while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+                    {
+                        if (reader.ValueTextEquals("label"u8)) { reader.Read(); label = HostScan.Text(ref reader); }
+                        else if (reader.ValueTextEquals("value"u8)) { reader.Read(); value = Single(ref reader, float.NaN); }
+                        else { reader.Read(); reader.Skip(); }
+                    }
+                    if (label is not null && float.IsFinite(value)) points.Add(new ScalePoint(Clip(label), value));
+                }
+            }
+            else { reader.Read(); reader.Skip(); }
+        }
+        if (symbol is null) return null;
+        float def = initial is float d && !float.IsNaN(d) ? d : min;
+        // Infinite metadata cannot be sent as a JSON number.
+        if (!float.IsFinite(min) || !float.IsFinite(max) || !float.IsFinite(def) || min > max) return null;
+        string sym = Clip(symbol);
+        return new PluginParam(sym, Clip(name ?? sym), min, max, Math.Clamp(def, min, max),
+            toggled, integer, logarithmic, enumeration, points);
+    }
+
+    /// <summary>
+    /// A number lilv read as a float. The helper prints nine significant
+    /// digits, which read back to the same float, so the value the daemon
+    /// holds is the one the in-process reading gives.
+    /// </summary>
+    private static float Single(ref Utf8JsonReader reader, float fallback)
+    {
+        float result = reader.TokenType == JsonTokenType.Number && reader.TryGetDouble(out double value) ? (float)value : fallback;
+        reader.Skip();
+        return result;
+    }
+
+    private static void Strings(ref Utf8JsonReader reader, List<string> into, int limit)
+    {
+        if (reader.TokenType != JsonTokenType.StartArray) { reader.Skip(); return; }
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (into.Count < limit && reader.TokenType == JsonTokenType.String) into.Add(reader.GetString() ?? "");
+            else reader.Skip();
+        }
+    }
+
+    /// <summary>
+    /// The reading in this process, for a build without the native host. It
+    /// loads lilv into the daemon, so a bundle that crashes lilv takes the
+    /// daemon with it; the helper exists to keep that out of the daemon.
+    /// </summary>
+    internal static IReadOnlyList<PluginInfo> InProcess(string? lv2Path)
+    {
         var result = new List<PluginInfo>();
         IntPtr world;
         try { world = Lilv.lilv_world_new(); }
@@ -107,11 +629,7 @@ public static class Lv2Catalog
         {
             Lilv.lilv_world_free(world);
         }
-        result.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
-        // Whole: the budget belongs to the message a client is sent, not to
-        // what an insert can name. A chain saved around a large plugin has to
-        // keep loading after another format's plugins arrive beside it.
-        return result;
+        return Sorted(result);
     }
 
     // Limits on what a bundle can make the daemon hold. lilv reports whatever

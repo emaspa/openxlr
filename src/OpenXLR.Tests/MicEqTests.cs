@@ -61,7 +61,7 @@ public sealed class MicEqTests
         // under an Italian, Spanish or German locale must not say "0,1".
         using var culture = new CultureScope("it-IT");
         Assert.Equal("q must be 0.1 to 10", MicEq.Check(new EqBand { Type = "peak", Frequency = 1000, Gain = 0, Q = 0.09 }));
-        Assert.Equal("gain must be -12 to +12 dB", MicEq.Check(new EqBand { Type = "peak", Frequency = 1000, Gain = 12.5, Q = 1 }));
+        Assert.Equal("gain must be -20 to +20 dB", MicEq.Check(new EqBand { Type = "peak", Frequency = 1000, Gain = 20.5, Q = 1 }));
         Assert.Equal("frequency must be 20 to 20000 Hz", MicEq.Check(new EqBand { Type = "peak", Frequency = 10, Gain = 0, Q = 1 }));
     }
     [Theory]
@@ -69,14 +69,17 @@ public sealed class MicEqTests
     [InlineData("peak", 19.9, 0, 1, "frequency must be 20 to 20000 Hz")]
     [InlineData("peak", 20001, 0, 1, "frequency")]
     [InlineData("peak", double.NaN, 0, 1, "frequency")]
-    [InlineData("peak", 1000, 12.1, 1, "gain must be -12 to +12 dB")]
-    [InlineData("peak", 1000, -12.5, 1, "gain")]
+    [InlineData("peak", 1000, 20.1, 1, "gain must be -20 to +20 dB")]
+    [InlineData("peak", 1000, -20.5, 1, "gain")]
     [InlineData("peak", 1000, double.PositiveInfinity, 1, "gain")]
     [InlineData("peak", 1000, 0, 0.09, "q must be 0.1 to 10")]
     [InlineData("peak", 1000, 0, 10.5, "q")]
     [InlineData("peak", 1000, 0, 0, "q")]
     [InlineData("highCut", 20000, 12, 10, null)]
     [InlineData("lowCut", 20, -12, 0.1, null)]
+    [InlineData("peak", 703, 20, 0.6, null)]
+    [InlineData("lowShelf", 80, -20, 1, null)]
+    [InlineData("highShelf", 8000, 15.25, 1, null)]
     public void ABandOutsideTheRangesIsRefusedNotClamped(string type, double frequency, double gain, double q, string? error)
     {
         string? problem = MicEq.Check(new EqBand { Type = type, Frequency = frequency, Gain = gain, Q = q });
@@ -85,10 +88,10 @@ public sealed class MicEqTests
     }
 
     [Fact]
-    public void AnEqNeedsExactlyFourBands()
+    public void AnEqNeedsOneToSixteenBands()
     {
         Assert.Contains("need 'enabled' and 'bands'", MicEq.Check((MicEq?)null));
-        Assert.Contains("exactly 4", MicEq.Check(MicEq.Default with { Bands = MicEq.Default.Bands.Take(3).ToArray() }));
+        Assert.Contains("1 to 16", MicEq.Check(MicEq.Default with { Bands = [] }));
         Assert.Contains("band 2: a band is missing", MicEq.Check(MicEq.Default with { Bands = [MicEq.Default.Bands[0], null!, MicEq.Default.Bands[2], MicEq.Default.Bands[3]] }));
         Assert.Null(MicEq.Check(MicEq.Default));
     }
@@ -116,11 +119,11 @@ public sealed class MicEqTests
         {
             ("""{"bands":[]}""", "need 'eq' with 'enabled' and 'bands'"),
             ("""{"enabled":"yes","bands":[]}""", "need 'eq'"),
-            ("""{"enabled":true,"bands":[]}""", "exactly 4 bands"),
+            ("""{"enabled":true,"bands":[]}""", "1 to 16 bands"),
             ($$"""{"enabled":true,"bands":{{Bands("""{"enabled":true,"type":"peak","frequency":310,"q":1}""")}}}""", "band 2: need 'enabled', 'type', 'frequency', 'gain' and 'q'"),
             ($$"""{"enabled":true,"bands":{{Bands("""{"enabled":true,"type":"peak","frequency":"310","gain":0,"q":1}""")}}}""", "band 2: need"),
             ($$"""{"enabled":true,"bands":{{Bands("""{"enabled":true,"type":"bandPass","frequency":310,"gain":0,"q":1}""")}}}""", "band 2: type must be one of"),
-            ($$"""{"enabled":true,"bands":{{Bands("""{"enabled":true,"type":"peak","frequency":310,"gain":13,"q":1}""")}}}""", "band 2: gain must be"),
+            ($$"""{"enabled":true,"bands":{{Bands("""{"enabled":true,"type":"peak","frequency":310,"gain":21,"q":1}""")}}}""", "band 2: gain must be"),
             ("null", "need 'eq'"),
         })
         {
@@ -145,27 +148,27 @@ public sealed class MicEqTests
     [Theory]
     [InlineData("""{"cmd":"setEqEnabled","channel":"xlr1","value":true}""", null)]
     [InlineData("""{"cmd":"setEqEnabled","channel":"xlr2","value":false}""", null)]
-    [InlineData("""{"cmd":"setEqEnabled","channel":"aux","value":true}""", "setEqEnabled: 'aux' is not a microphone input")]
-    [InlineData("""{"cmd":"setEqEnabled","channel":"system","value":true}""", "is not a microphone input")]
-    [InlineData("""{"cmd":"setEqEnabled","channel":"xlr3","value":true}""", "is not a microphone input")]
-    [InlineData("""{"cmd":"setEqEnabled","value":true}""", "setEqEnabled: need 'channel'")]
+    [InlineData("""{"cmd":"setEqEnabled","channel":"aux","value":true}""", "setEqEnabled: 'aux' is not a microphone or capture input")]
+    [InlineData("""{"cmd":"setEqEnabled","channel":"system","value":true}""", "is not a microphone or capture input")]
+    [InlineData("""{"cmd":"setEqEnabled","channel":"xlr3","value":true}""", "is not a microphone or capture input")]
+    [InlineData("""{"cmd":"setEqEnabled","value":true}""", "setEqEnabled: need 'channel' or 'mix'")]
     [InlineData("""{"cmd":"setEqEnabled","channel":"xlr1","value":1}""", "value must be a boolean")]
-    [InlineData("""{"cmd":"setEqBand","channel":"aux","band":1,"gain":3}""", "setEqBand: 'aux' is not a microphone input")]
+    [InlineData("""{"cmd":"setEqBand","channel":"aux","band":1,"gain":3}""", "setEqBand: 'aux' is not a microphone or capture input")]
     [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":2,"gain":3}""", null)]
     [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":4,"enabled":true,"type":"notch","frequency":3000,"gain":0,"q":10}""", null)]
-    [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":0,"gain":3}""", "need 'band' from 1 to 4")]
-    [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":5,"gain":3}""", "need 'band' from 1 to 4")]
+    [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":0,"gain":3}""", "need 'band' from 1 to 16")]
+    [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":17,"gain":3}""", "need 'band' from 1 to 16")]
     [InlineData("""{"cmd":"setEqBand","channel":"xlr1","gain":3}""", "need 'band'")]
     [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":1}""", "need at least one of")]
     [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":1,"type":"bandPass"}""", "type must be one of lowCut, lowShelf, peak, notch, highShelf, highCut")]
     [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":1,"frequency":19}""", "frequency must be 20 to 20000 Hz")]
     [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":1,"frequency":20000.5}""", "frequency")]
-    [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":1,"gain":-12.25}""", "gain must be -12 to +12 dB")]
+    [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":1,"gain":-20.25}""", "gain must be -20 to +20 dB")]
     [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":1,"q":0.05}""", "q must be 0.1 to 10")]
     [InlineData("""{"cmd":"setEqBand","channel":"xlr1","band":1,"q":11}""", "q must be")]
     [InlineData("""{"cmd":"setEq","channel":"xlr1"}""", "setEq: need 'eq' with 'enabled' and 'bands'")]
-    [InlineData("""{"cmd":"setEq","channel":"aux","eq":{"enabled":false,"bands":[]}}""", "setEq: 'aux' is not a microphone input")]
-    [InlineData("""{"cmd":"setEq","channel":"xlr1","eq":{"enabled":false,"bands":[]}}""", "setEq: need exactly 4 bands")]
+    [InlineData("""{"cmd":"setEq","channel":"aux","eq":{"enabled":false,"bands":[]}}""", "setEq: 'aux' is not a microphone or capture input")]
+    [InlineData("""{"cmd":"setEq","channel":"xlr1","eq":{"enabled":false,"bands":[]}}""", "setEq: need 1 to 16 bands")]
     public void EqCommandsAreCheckedBeforeTheMixer(string json, string? error)
     {
         string? problem = Check(json);
@@ -201,7 +204,7 @@ public sealed class MicEqTests
         mixer.SetEqBand("xlr1", 2, new(Type: "notch"));
         mixer.SetEqBand("xlr1", 2, new(Type: "peak"));
         Assert.Equal(9.25, mixer.EqFor("xlr1").Bands[1].Gain);
-        Assert.Throws<ArgumentException>(() => mixer.SetEqBand("xlr1", 2, new(Gain: 13)));
+        Assert.Throws<ArgumentException>(() => mixer.SetEqBand("xlr1", 2, new(Gain: 20.25)));
         Assert.Throws<ArgumentException>(() => mixer.SetEqBand("xlr1", 5, new(Gain: 1)));
         Assert.Throws<ArgumentException>(() => mixer.SetEqBand("xlr1", 1, new()));
         Assert.Throws<ArgumentException>(() => mixer.SetEqEnabled("aux", true));
@@ -254,7 +257,7 @@ public sealed class MicEqTests
                 """);
             MixerSettings? settings = MixerSettings.Load(path, out string? warning);
             Assert.NotNull(settings);
-            Assert.Contains("eq.xlr2: need exactly 4 bands", warning);
+            Assert.Contains("eq.xlr2: need 1 to 16 bands", warning);
             Assert.Contains("eq.bad", warning);
             Assert.Equal(["cap1", "xlr1"], settings!.Eq.Keys.Order());
             // Snapped on load.
@@ -282,16 +285,18 @@ public sealed class MicEqTests
         SavedMixerValidation.Validate(back);
         Assert.Null(JsonSerializer.Deserialize<MixerScene>("{}", json)!.Eq);
         // A profile is applied whole, so one bad EQ refuses the file.
-        MixerScene bad = back with { Eq = new() { ["xlr1"] = eq with { Bands = [.. eq.Bands.Take(2)] } } };
+        MixerScene bad = back with { Eq = new() { ["xlr1"] = eq with { Bands = [] } } };
         Assert.Contains("eq.xlr1", Assert.Throws<JsonException>(() => SavedMixerValidation.Validate(bad)).Message);
     }
 
     [Fact]
     public void TheNativeControlsCarryEveryValueByItsSymbol()
     {
-        MicEq eq = MicEq.Default with { Enabled = true };
+        Assert.DoesNotContain("eq_gain_db", SoftwareEqBackend.Controls(MicEq.Default).Keys);
+        MicEq eq = MicEq.Default with { Enabled = true, GainDb = -4.25 };
         Dictionary<string, double> controls = SoftwareEqBackend.Controls(eq);
-        Assert.Equal(21, controls.Count);
+        Assert.Equal(22, controls.Count);
+        Assert.Equal(-4.25, controls["eq_gain_db"]);
         Assert.Equal(1, controls["enabled"]);
         Assert.Equal(0, controls["band1_type"]);
         Assert.Equal(2, controls["band2_type"]);

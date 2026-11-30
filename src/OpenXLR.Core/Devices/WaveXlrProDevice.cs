@@ -18,6 +18,20 @@ namespace OpenXLR.Core.Devices;
 /// (captures 16 to 20 of 2026-10-21). Block 0x0000 (117 bytes) holds the
 /// firmware version at bytes 5 to 7, read once at connect; the EQ is driven
 /// from 1.0.14.
+///
+/// Each struct also holds the input's compressor and expander settings at
+/// bytes 3 to 17 (XLR 2's at 41 to 55), the layout verified on the Wave:3
+/// MK.2 (<see cref="WaveFxDynamics"/>). The Pro holds the same factory
+/// values there on both inputs, so it is driven the same way, behind the
+/// EQ's gate and only when both inputs' fields decode; that its DSP runs
+/// them from these bytes is inferred and not yet heard.
+///
+/// Block 0x0001 bytes 94, 95 and 97 pick where the unit takes the USB
+/// capture of XLR 1, XLR 2 and Line In (<see cref="CaptureTap"/>). OpenXLR
+/// writes them for raw capture from firmware 1.0.14, the version they were
+/// measured on, one byte at a time under the lock <see cref="WriteMix"/>
+/// takes, so neither write loses the other's bytes. The mixes keep their own
+/// taps at s+15, which raw capture never touches.
 /// </summary>
 public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
 {
@@ -35,6 +49,9 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
     /// <summary>Whether this unit runs the EQ, decided at connect by its firmware and its block.</summary>
     public DeviceEqSupport? EqSupport { get; private set; }
 
+    /// <summary>Whether this unit runs each input's compressor and expander, decided at connect with the EQ.</summary>
+    public DeviceEqSupport? DynamicsSupport { get; private set; }
+
     /// <summary>Said once at connect when the EQ fields do not decode.</summary>
     public string? ConnectionNote { get; private set; }
 
@@ -42,12 +59,13 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
     {
         Gain = true,
         PhysicalControls = true, Mute = true, LowCut = true, Expander = true, VoiceTune = true,
-        HpVolume = true, LowImpedance = true, Crossfade = true,
+        HpVolume = true, LowImpedance = true,
         Phantom = true, ClipGuard = true, Compressor = true,
-        OutputRouting = true, AuxInput = true,
+        OutputRouting = true, AuxInput = true, LineInput = true, LineInGainMaxDb = WaveXlrProDevice.LineInGainMaxDb,
         XlrInputs = 2, HpOutputs = 2,
         BuiltInDefaults = true,
         Ducking = true,
+        HardwareMixing = true,
     };
 
     private const ushort VIndex = 0x0103;
@@ -70,52 +88,31 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
     // Field offsets within the blocks. Block 0x0004 carries one 38-byte
     // structure per XLR input (verified bidirectionally against ALSA: off0
     // tracks the front pair, off38 the rear pair); XLR 2 fields are the same
-    // offsets shifted by Xlr2Base. The 4-byte tail (off76) is a third input
-    // stage, not yet exposed.
+    // offsets shifted by Xlr2Base. The 4-byte tail starts with the Line In
+    // gain at off76, the centre pair of the ALSA capture volume (measured on
+    // the desk unit, firmware 1.0.14); bytes 77 to 79 are left as read except
+    // by the USB Aux level and the two level locks in byte 77.
     private const int Xlr2Base = 38;
     private const int GainOffset = 0;      // block 0x0004
     private const int FlagsOffset = 1;     // block 0x0004 / 0x0005
     private const int ClipGuardOffset = 2; // block 0x0004 (per XLR struct; 0x04 set = DISABLED)
     private const int VoiceTuneStrengthOffset = 10; // block 0x0004
+    private const int LineInGainOffset = 76;        // block 0x0004 tail, dB = byte (unit takes 0..80, written 0..40)
     private const int AuxLevelLockOffset = 77;      // block 0x0004 tail (0x04 = locked)
+    private const byte AuxLevelLockMask = 0x04;
+    // Line In's level lock, in the same byte (desk measurement, 2026-10-26):
+    // while it is set the unit ignores Line In gain writes through its ALSA
+    // control, and still takes the ones through this block.
+    private const int LineInLevelLockOffset = 77;
+    private const byte LineInLevelLockMask = 0x08;
     private const int AuxLevelOffset = 79;          // block 0x0004 tail, dB = -byte/4 (0..-60)
     private const int HpVolOffset = 0;     // block 0x0005 (headphones 1)
     private const int Hp2VolOffset = 2;    // block 0x0005 (headphones 2)
-    private const int CrossfadeOffset = 0; // block 0x0001
 
-    // Physical output MIX ASSIGNMENT in block 0x0001 (captures 2-4 + live jack
-    // test): one byte per output, holding a hardware-mix id. 0x1e = the
-    // Personal/monitor mix (feeds the analog outputs; carries USB return pair
-    // 2/3 among others), 0x20 = the aux mix (Wave Link's user-created
-    // "MacBook Mix"), 0x23 = unassigned. A BlockCommit write must follow.
-    private const int OutHp1Offset = 90;
-    private const int OutHp2Offset = 91;
-    private const int OutUsbAuxOffset = 92;
-    private const int OutLineOutOffset = 93;
-    private const byte OutSourceMonitor = 0x1e;
-    private const byte OutSourceAuxMix = 0x20;
-    private const byte OutSourceOff = 0x23;
-    // Headphone-mix membership (issue #8, verified by ear): byte 12 bit 5 =
-    // USB return pair 2/3 in the jacks' mix, byte 13 bit 1 = mic direct path.
-    // The notes' "Personal section" at off16..33 does not affect the jacks.
-    private const int HpMixReturnsOffset = 12;
-    private const byte HpMixMonitorReturnMask = 0x20;
-    private const int HpMixInputsOffset = 13;
-    private const byte HpMixMicDirectMask = 0x02;
-
-    // The aux mix's matrix cell for the Music return channel (USB playback
-    // pair 10/11), decoded from capture 4 where music was confirmed flowing to
-    // the aux port: level byte (quarter-dB attenuation, 0 = 0 dB) and its
-    // membership bit. OpenXLR streams the monitor mix on that pair when the
-    // aux output is enabled.
-    private const int AuxMixMusicLevelOffset = 45;
-    private const int AuxMixMusicMemberOffset = 49;
-    private const byte AuxMixMusicMemberMask = 0x02;
-    // Hardware-direct input cells in the aux mix (off48 bit0 = mic, bit3 =
-    // line-in). Cleared when OpenXLR drives the port: all audio then travels
-    // through the software Aux mix, so nothing arrives twice.
-    private const int AuxMixInputMemberOffset = 48;
-    private const byte AuxMixInputMemberMask = 0x09;
+    // Block 0x0001, the unit's mixes and output selectors, is read and
+    // written through ProMixPlan (today's mode) and decoded for
+    // diagnostics by ProMixSections; the capture taps at bytes 94, 95 and
+    // 97 are the one other write, SetCaptureTap, under the same lock.
 
     // Flag masks in block 0x0004 offset 1 (all confirmed via the logged
     // capture 2 and, for mute, bidirectionally against ALSA).
@@ -133,9 +130,14 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
     // Flag mask in block 0x0005 offset 1.
     private const byte LowZMask = 0x02;      // bit1
 
+    /// <summary>The first firmware whose capture taps OpenXLR writes, the version they were measured on.</summary>
+    public static Version RawCaptureFirmware { get; } = new(1, 0, 14);
+
     public const int GainMaxDb = 80;
+    // The Line In takes 0 to 80 dB like the XLR inputs, but it hisses above
+    // about 20 dB on an owner's unit, so OpenXLR writes no more than 40.
+    public const int LineInGainMaxDb = 40;
     public const int VoiceTuneStrengthMax = 100;
-    public const int CrossfadeMax = 200;
 
     private readonly IUsbTransport _usb;
     private readonly object _lock = new();
@@ -187,6 +189,7 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
     {
         Firmware = null;
         EqSupport = null;
+        DynamicsSupport = null;
         ConnectionNote = null;
         Capabilities = ModelCapabilities;
         _settings = null;
@@ -211,14 +214,25 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
             block = new byte[SettingsLen];
             return Transfer(RtRead, VReq, BlockSettings, block, SettingsLen) == SettingsLen
                 && WaveFxEq.Decodes(EqOf(block, 1)) && WaveFxEq.Decodes(EqOf(block, 2));
-        });
+        }) with { MaxGain = WaveFxEq.DefaultMaxGainDb };
         if (EqSupport.Ready) _settings = block;
         else if (EqSupport.Reason == DeviceEqSupport.UnsupportedBlock) ConnectionNote = WaveFxEq.UnsupportedBlockNote;
-        Capabilities = ModelCapabilities with { HardwareEq = EqSupport.Ready };
+        // Each input's compressor and expander, in the same struct as its EQ.
+        DynamicsSupport = WaveFxDynamics.Gate(Info.Model, EqSupport,
+            () => WaveFxDynamics.Decodes(DynamicsOf(block!, 1)) && WaveFxDynamics.Decodes(DynamicsOf(block!, 2)));
+        Capabilities = ModelCapabilities with
+        {
+            HardwareEq = EqSupport.Ready,
+            HardwareDynamics = DynamicsSupport.Ready,
+            RawCapture = version is not null && version >= RawCaptureFirmware,
+        };
     }
 
     private static DeviceEq? EqOf(byte[] settings, int input)
         => WaveFxEq.Decode(settings.AsSpan(WaveFxEq.InputBase(input), WaveFxEq.StructLength));
+
+    private static DeviceDynamics? DynamicsOf(byte[] settings, int input)
+        => WaveFxDynamics.Decode(settings.AsSpan(WaveFxEq.InputBase(input), WaveFxEq.StructLength));
 
     /// <summary>
     /// All control transfers go through here. A transfer that never returns
@@ -273,9 +287,11 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
         byte[] b4 = Read(BlockSettings, SettingsLen);
         lock (_lock) _settings = b4;
         byte[] b5 = Read(BlockHp, HpLen);
-        // A unit that refuses the ducking block still answers every other control.
+        // A unit that refuses the ducking block still answers every other
+        // control; one whose read hangs throws, as any hung read does.
         try { _ducking = ProDucking.Decode(Read(ProDucking.Block, ProDucking.Length), b1); }
-        catch (IOException) { _ducking = null; }
+        catch (IOException ex) when (ex is not UsbHungException) { _ducking = null; }
+        ProMixHeld mix = ProMixPlan.Read(b1);
         byte f = b4[FlagsOffset];
         byte f2 = b4[Xlr2Base + FlagsOffset];
         return new DeviceState
@@ -288,8 +304,8 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
             VoiceTuneStrength = b4[VoiceTuneStrengthOffset],
             HpVolumeDb = -b5[HpVolOffset] / 4.0,
             Hp2VolumeDb = -b5[Hp2VolOffset] / 4.0,
+            LineOutLevelDb = ProJackLevels.DbOf(b5[ProJackLevels.LineOutOffset]),
             LowImpedance = (b5[FlagsOffset] & LowZMask) != 0,
-            Crossfade = b1[CrossfadeOffset],
             Phantom = (f & PhantomMask) != 0,
             ClipGuard = (b4[ClipGuardOffset] & ClipGuardOffMask) == 0,
             Compressor = (f & CompressorMask) != 0,
@@ -302,18 +318,29 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
             Phantom2 = (f2 & PhantomMask) != 0,
             ClipGuard2 = (b4[Xlr2Base + ClipGuardOffset] & ClipGuardOffMask) == 0,
             Compressor2 = (f2 & CompressorMask) != 0,
-            OutHp1 = b1[OutHp1Offset] != OutSourceOff,
-            OutHp2 = b1[OutHp2Offset] != OutSourceOff,
-            OutUsbAux = b1[OutUsbAuxOffset] != OutSourceOff,
-            OutLineOut = b1[OutLineOutOffset] != OutSourceOff,
-            HpMixMonitorReturn = (b1[HpMixReturnsOffset] & HpMixMonitorReturnMask) != 0,
-            HpMixMicDirect = (b1[HpMixInputsOffset] & HpMixMicDirectMask) != 0,
-            AuxReturnEnabled = b1[AuxMixMusicLevelOffset] == 0x00 &&
-                               (b1[AuxMixMusicMemberOffset] & AuxMixMusicMemberMask) != 0,
+            OutHp1 = mix.Hp1,
+            OutHp2 = mix.Hp2,
+            OutUsbAux = mix.UsbAux,
+            OutLineOut = mix.LineOut,
+            HpMixMonitorReturn = mix.MonitorReturn,
+            HpMixMicDirect = mix.Mic1Direct,
+            HpMixMicLevelDb = mix.Mic1LevelDb,
+            HpMixMic2Direct = mix.Mic2Direct,
+            HpMixMic2LevelDb = mix.Mic2LevelDb,
+            AuxReturnEnabled = mix.AuxReturnEnabled,
+            ProMixBlock = Convert.ToHexString(b1),
             AuxLevelDb = -b4[AuxLevelOffset] / 4.0,
-            AuxLevelLock = (b4[AuxLevelLockOffset] & 0x04) != 0,
+            AuxLevelLock = (b4[AuxLevelLockOffset] & AuxLevelLockMask) != 0,
+            LineInGainDb = b4[LineInGainOffset],
+            LineInLevelLock = (b4[LineInLevelLockOffset] & LineInLevelLockMask) != 0,
+            RawCapture = RawCaptureOf(b1, RawCaptureInput.Xlr1),
+            RawCapture2 = RawCaptureOf(b1, RawCaptureInput.Xlr2),
+            LineInRawCapture = RawCaptureOf(b1, RawCaptureInput.LineIn),
         };
     }
+
+    private bool? RawCaptureOf(byte[] b1, RawCaptureInput input)
+        => Capabilities.RawCapture ? CaptureTap.Field(b1[ProMixSections.CaptureTapOffsetOf(input)]) == CaptureTap.Raw : null;
 
     // --- setters (read-modify-write a single field) ---
 
@@ -333,13 +360,10 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
         Write(BlockSettings, b);
     }
 
-    public void SetCrossfade(int value)
-    {
-        value = Math.Clamp(value, 0, CrossfadeMax);
-        byte[] b = Read(BlockCrossfade, CrossfadeLen);
-        b[CrossfadeOffset] = (byte)value;
-        Write(BlockCrossfade, b);
-    }
+    // The Pro has no crossfade to offer: the byte once driven as one is XLR
+    // 1's level in the jacks' mix, which follows the Monitor send (see
+    // ProMixPlan), and the capabilities leave the control out.
+    public void SetCrossfade(int value) { }
 
     /// <summary>Set HP volume in dB; the hardware byte is -4*dB (0 = loudest).</summary>
     public void SetHpVolumeDb(double db)
@@ -356,6 +380,14 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
         int byte0 = Math.Clamp((int)Math.Round(-db * 4.0), 0, 240);
         byte[] b = Read(BlockHp, HpLen);
         b[Hp2VolOffset] = (byte)byte0;
+        Write(BlockHp, b);
+    }
+
+    /// <summary>Line Out's level (protocol notes, section 19); same -4*dB byte encoding.</summary>
+    public void SetLineOutLevelDb(double db)
+    {
+        byte[] b = Read(BlockHp, HpLen);
+        b[ProJackLevels.LineOutOffset] = ProJackLevels.ByteOf(db);
         Write(BlockHp, b);
     }
 
@@ -407,47 +439,81 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
         WriteCommitted(BlockSettings, b);
     }
 
-    // --- physical output routing (block 0x0001 off90..93 + commit) ---
-
-    public void SetOutHp1(bool on) => SetOutputSelector(OutHp1Offset, on);
-    public void SetOutHp2(bool on) => SetOutputSelector(OutHp2Offset, on);
-    public void SetOutLineOut(bool on) => SetOutputSelector(OutLineOutOffset, on);
+    // --- block 0x0001, the mixes and output selectors (see ProMixPlan) ---
 
     /// <summary>
-    /// The USB Aux port cannot tap the Personal mix (verified: no USB playback
-    /// pair reaches it under 0x1e); it works assigned to the aux mix with the
-    /// Music return cell open, exactly how Wave Link delivers audio there.
+    /// Bring block 0x0001 to a plan under the lock, so no other write lands
+    /// between the reads and the writes: block 0x0008 read first when the
+    /// plan carries ducking, then block 0x0001; the plan's edits made on
+    /// fresh copies; 0x0008 written first when it changed, as Wave Link
+    /// writes ducking, then 0x0001 once when it changed, then the commit
+    /// Wave Link sends when a selector or a membership bit changed (the
+    /// selectors need it; level cells and ducking fields apply without
+    /// one, and Wave Link sends none for them).
     /// </summary>
-    public void SetOutUsbAux(bool on)
+    public ProMixWrite? WriteMix(ProMixPlan plan)
     {
-        byte[] b = Read(BlockCrossfade, CrossfadeLen);
-        b[OutUsbAuxOffset] = on ? OutSourceAuxMix : OutSourceOff;
-        if (on)
+        lock (_lock)
         {
-            b[AuxMixMusicLevelOffset] = 0x00;                 // 0 dB
-            b[AuxMixMusicMemberOffset] |= AuxMixMusicMemberMask;
-            b[AuxMixInputMemberOffset] &= unchecked((byte)~AuxMixInputMemberMask);
+            byte[]? b8 = null, new8 = null;
+            if (plan.Ducking is { } ducking)
+            {
+                if (ProDucking.Valid(ducking) is { } problem) throw new ArgumentException(problem, nameof(plan));
+                b8 = Read(ProDucking.Block, ProDucking.Length);
+                new8 = (byte[])b8.Clone();
+                ProDucking.ApplyEntries(new8, ducking);
+            }
+            byte[] b1 = Read(BlockCrossfade, CrossfadeLen);
+            var new1 = new byte[CrossfadeLen];
+            ProMixChanges changes = plan.Apply(b1, new1);
+            bool wrote8 = b8 is not null && !new8.AsSpan().SequenceEqual(b8);
+            bool wrote1 = !new1.AsSpan().SequenceEqual(b1);
+            // The jacks' levels: every one that goes down before the mixes
+            // change, every one that goes up after, so no source is louder
+            // on a jack for a moment (hardware mixing's ear safety).
+            byte[]? b5 = plan.JackLevels is null ? null : Read(BlockHp, HpLen);
+            byte[]? down5 = b5 is null ? null : plan.JackLevels!.Lowered(b5);
+            if (b5 is not null && !down5.AsSpan().SequenceEqual(b5)) Write(BlockHp, down5!);
+            if (wrote8) Write(ProDucking.Block, new8!);
+            bool committed = wrote1 && changes.Commits();
+            if (committed) WriteCommitted(BlockCrossfade, new1);
+            else if (wrote1) Write(BlockCrossfade, new1);
+            byte[]? new5 = b5 is null ? null : plan.JackLevels!.All(b5);
+            if (new5 is not null && !new5.AsSpan().SequenceEqual(down5)) Write(BlockHp, new5);
+            if (b8 is not null) _ducking = ProDucking.Decode(new8!, new1);
+            return new ProMixWrite(changes, wrote8, b8 is null ? "not read" : ProDucking.Diff(b8, new8!), wrote1, ProDucking.Diff(b1, new1), committed)
+            {
+                Change5 = b5 is null || new5.AsSpan().SequenceEqual(b5) ? "" : ProDucking.Diff(b5, new5!),
+            };
         }
-        WriteCommitted(BlockCrossfade, b);
     }
 
-    private void SetOutputSelector(int offset, bool on)
-    {
-        byte[] b = Read(BlockCrossfade, CrossfadeLen);
-        b[offset] = on ? OutSourceMonitor : OutSourceOff;
-        WriteCommitted(BlockCrossfade, b);
-    }
+    // --- raw capture (block 0x0001 bytes 94, 95 and 97) ---
 
-    // The headphone mix latches membership changes when the host playback
-    // stream (re)starts, like the aux return; the caller bounces the sink.
-    public void SetHpMixMonitorReturn(bool on) => SetBlock1Bit(HpMixReturnsOffset, HpMixMonitorReturnMask, on);
-    public void SetHpMixMicDirect(bool on) => SetBlock1Bit(HpMixInputsOffset, HpMixMicDirectMask, on);
-
-    private void SetBlock1Bit(int offset, byte mask, bool on)
+    /// <summary>
+    /// Set where the unit takes an input's USB capture: one read of block
+    /// 0x0001 and, when the tap changes, one write of the whole block under
+    /// the lock, without the commit (each tap applies live; the commit
+    /// changed nothing on the desk, 2026-11-11). Bits 2 to 7 of the byte and
+    /// every other byte go back as read. Returns the tap held before.
+    /// </summary>
+    public int SetCaptureTap(RawCaptureInput input, int tap)
     {
-        byte[] b = Read(BlockCrossfade, CrossfadeLen);
-        b[offset] = (byte)(on ? b[offset] | mask : b[offset] & ~mask);
-        WriteCommitted(BlockCrossfade, b);
+        if (!Capabilities.RawCapture)
+            throw new InvalidOperationException($"{Info.Model}: raw capture needs firmware {WaveFxEq.Format(RawCaptureFirmware)} or later");
+        int offset = ProMixSections.CaptureTapOffsetOf(input);
+        lock (_lock)
+        {
+            byte[] b1 = Read(BlockCrossfade, CrossfadeLen);
+            int held = CaptureTap.Field(b1[offset]);
+            byte written = CaptureTap.With(b1[offset], tap);
+            if (written != b1[offset])
+            {
+                b1[offset] = written;
+                Write(BlockCrossfade, b1);
+            }
+            return held;
+        }
     }
 
     // --- USB Aux input (block 0x0004 tail) ---
@@ -464,8 +530,50 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
     public void SetAuxLevelLock(bool on)
     {
         byte[] b = Read(BlockSettings, SettingsLen);
-        b[AuxLevelLockOffset] = (byte)(on ? b[AuxLevelLockOffset] | 0x04 : b[AuxLevelLockOffset] & ~0x04);
+        b[AuxLevelLockOffset] = (byte)(on ? b[AuxLevelLockOffset] | AuxLevelLockMask : b[AuxLevelLockOffset] & ~AuxLevelLockMask);
         WriteCommitted(BlockSettings, b);
+    }
+
+    // --- Line In (block 0x0004 tail) ---
+
+    /// <summary>
+    /// The analog Line In's gain in dB, held to 0 to
+    /// <see cref="LineInGainMaxDb"/>, the first byte of the settings block's
+    /// tail, as the XLR gains are written: one read and one write of the
+    /// whole block, no commit, under the lock so no other write lands
+    /// between them. Every other byte goes back as read. Returns the value
+    /// written.
+    /// </summary>
+    public int SetLineInGainDb(int db)
+    {
+        db = Math.Clamp(db, 0, LineInGainMaxDb);
+        lock (_lock)
+        {
+            byte[] b = Read(BlockSettings, SettingsLen);
+            b[LineInGainOffset] = (byte)db;
+            Write(BlockSettings, b);
+        }
+        return db;
+    }
+
+    /// <summary>
+    /// Line In's level lock, block 0x0004 byte 77 bit 3. While it is set the
+    /// unit ignores Line In gain writes through its ALSA control, so the
+    /// desktop mixer and other applications cannot move the gain;
+    /// <see cref="SetLineInGainDb"/> writes this block and still applies. It
+    /// is written as the gain is: one read and one write of the whole block,
+    /// no commit, under the lock, every other byte as read, the USB Aux lock
+    /// beside it included.
+    /// </summary>
+    public void SetLineInLevelLock(bool on)
+    {
+        lock (_lock)
+        {
+            byte[] b = Read(BlockSettings, SettingsLen);
+            b[LineInLevelLockOffset] = (byte)(on ? b[LineInLevelLockOffset] | LineInLevelLockMask
+                                                 : b[LineInLevelLockOffset] & ~LineInLevelLockMask);
+            Write(BlockSettings, b);
+        }
     }
 
     public void SetLowImpedance(bool on)
@@ -494,8 +602,10 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
     /// </summary>
     public bool SetEq(int input, DeviceEq eq)
     {
-        if (input is not (1 or 2) || EqSupport?.Ready != true)
+        if (input is not (1 or 2) || EqSupport is not { Ready: true } support)
             throw new InvalidOperationException($"{Info.Model}: this unit does not run the EQ on input {input}");
+        if (!WaveFxEq.FitsGain(eq, support.MaxGain))
+            throw new ArgumentException($"{Info.Model}: a band gain is beyond the {support.MaxGain} dB this unit is written", nameof(eq));
         lock (_lock)
         {
             byte[] b = Read(BlockSettings, SettingsLen);
@@ -518,56 +628,93 @@ public sealed class WaveXlrProDevice : IAudioDevice, IDisposable
             return input is 1 or 2 && EqSupport?.Ready == true && _settings is { Length: SettingsLen } s ? EqOf(s, input) : null;
     }
 
+    /// <summary>
+    /// Write one input's compressor and expander into its struct, as
+    /// <see cref="SetEq"/> writes its EQ: one read of the settings block and
+    /// one write of the whole block under the lock, no commit, every byte
+    /// they do not own (the other input's struct and the aux tail included)
+    /// as read. False when the unit already held them.
+    /// </summary>
+    public bool SetDynamics(int input, DeviceDynamics dynamics)
+    {
+        if (input is not (1 or 2) || DynamicsSupport?.Ready != true)
+            throw new InvalidOperationException($"{Info.Model}: this unit does not run the compressor and expander on input {input}");
+        lock (_lock)
+        {
+            byte[] b = Read(BlockSettings, SettingsLen);
+            byte[] held = (byte[])b.Clone();
+            WaveFxDynamics.Encode(b.AsSpan(WaveFxEq.InputBase(input), WaveFxEq.StructLength), dynamics);
+            if (b.AsSpan().SequenceEqual(held))
+            {
+                _settings = held;
+                return false;
+            }
+            Write(BlockSettings, b);
+            _settings = b;
+            return true;
+        }
+    }
+
+    public DeviceDynamics? ReadDynamics(int input)
+    {
+        lock (_lock)
+            return input is 1 or 2 && DynamicsSupport?.Ready == true && _settings is { Length: SettingsLen } s ? DynamicsOf(s, input) : null;
+    }
+
     // --- ducking (blocks 0x0008 and 0x0001, see ProDucking) ---
 
     private volatile DuckingReadback? _ducking;
 
     public DuckingReadback? ReadDucking() => _ducking;
 
+    // Written with block 0x0001 through WriteMix, which takes the plan's
+    // ducking target; block 0x0008 stays with ProDucking's codec.
+
     /// <summary>
-    /// Bring the unit's ducking to a target: both blocks read fresh, the
-    /// fields ProDucking owns edited, and each block written back only when
-    /// it changed, 0x0008 first as Wave Link does. No commit: Wave Link sends
-    /// none for ducking and the unit keeps the bits without one.
+    /// Block 0x0002, the unit's meters, read once and decoded. Nothing polls
+    /// it here: the device manager reads it only while a client takes meters
+    /// and the unit runs ducking or builds mixes in hardware mixing. A failed
+    /// read gives null, so a unit that refuses the block still answers every
+    /// control; a hung one throws.
     /// </summary>
-    public DuckingWrite SetDucking(OpenXLR.Core.Mixing.ProDuckingTarget target)
+    public ProMeterReading? ReadMeters()
     {
-        // Under the lock, as SetEq's read-modify-write is, so no other write lands between the reads and the writes.
-        lock (_lock)
-        {
-            byte[] b8 = Read(ProDucking.Block, ProDucking.Length);
-            byte[] b1 = Read(BlockCrossfade, CrossfadeLen);
-            byte[] new8 = (byte[])b8.Clone(), new1 = (byte[])b1.Clone();
-            ProDucking.Apply(new8, new1, target);
-            bool wrote8 = !new8.AsSpan().SequenceEqual(b8), wrote1 = !new1.AsSpan().SequenceEqual(b1);
-            if (wrote8) Write(ProDucking.Block, new8);
-            if (wrote1) Write(BlockCrossfade, new1);
-            _ducking = ProDucking.Decode(new8, new1);
-            return new DuckingWrite(wrote8, ProDucking.Diff(b8, new8), wrote1, ProDucking.Diff(b1, new1));
-        }
+        try { return ProMeters.Decode(Read(ProMeters.Block, ProMeters.Length)); }
+        catch (IOException ex) when (ex is not UsbHungException) { return null; }
     }
 
-    /// <summary>Every readable vendor block as hex, for tester diagnostics, with the firmware and each input's EQ decoded.</summary>
+    /// <summary>Every readable vendor block as hex, for tester diagnostics, with the firmware, the mix sections, the meters and each input's EQ decoded.</summary>
     public IReadOnlyDictionary<string, string> DumpBlocks()
     {
         var blocks = new Dictionary<string, string>();
         foreach ((ushort block, int len) in new (ushort, int)[]
-                 { (BlockIdentity, IdentityLen), (0x0001, 108), (0x0002, 150), (0x0004, 80), (0x0005, 8), (0x0006, 29), (0x0008, 96) })
+                 { (BlockIdentity, IdentityLen), (0x0001, 108), (ProMeters.Block, ProMeters.Length), (0x0004, 80), (0x0005, 8), (0x0006, 29), (0x0008, 96) })
         {
             try
             {
                 byte[] read = Read(block, len);
                 blocks[$"0x{block:X4}"] = Convert.ToHexString(read);
+                if (block == ProMixSections.Block)
+                    foreach ((string key, string value) in ProMixSections.Describe(read)) blocks[key] = value;
+                if (block == ProMeters.Block)
+                    foreach ((string key, string value) in ProMeters.Describe(read)) blocks[key] = value;
                 if (block == BlockSettings)
                     for (int input = 1; input <= 2; input++)
+                    {
                         blocks[$"eq{input}"] = EqOf(read, input) is { } eq
                             ? eq + (WaveFxEq.Decodes(eq) ? "" : " (outside the EQ's ranges)")
                             : "too short to hold the EQ";
+                        blocks[$"dynamics{input}"] = DynamicsOf(read, input) is { } dynamics
+                            ? dynamics + (WaveFxDynamics.Decodes(dynamics) ? "" : " (outside the unit's limits)")
+                            : "too short to hold the compressor and expander";
+                    }
             }
-            catch (IOException ex) { blocks[$"0x{block:X4}"] = $"read failed: {ex.Message}"; }
+            catch (IOException ex) when (ex is not UsbHungException) { blocks[$"0x{block:X4}"] = $"read failed: {ex.Message}"; }
         }
         blocks["firmware"] = Firmware ?? "not read";
         blocks["eqSupport"] = EqSupport is { } support ? support.Ready ? "on the unit" : $"in software: {support.Reason}" : "not decided";
+        blocks["dynamicsSupport"] = DynamicsSupport is { } dynamicsSupport
+            ? dynamicsSupport.Ready ? "on the unit" : $"in software: {dynamicsSupport.Reason}" : "not decided";
         return blocks;
     }
 

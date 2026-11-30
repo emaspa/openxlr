@@ -6,12 +6,8 @@
   },
   "servers": [
     {
-      "url": "http://127.0.0.1:37890"
-    }
-  ],
-  "security": [
-    {
-      "localToken": []
+      "url": "http://localhost",
+      "description": "HTTP over the private Unix socket; this is not a TCP listener."
     }
   ],
   "paths": {
@@ -47,7 +43,7 @@
       "get": {
         "responses": {
           "200": {
-            "description": "Combined state message"
+            "description": "Combined state message, including daemonVersion (release number), daemonBuildId (module identity) and daemonBuildVersion (informational version with source commit when stamped by the build). Older daemons may omit build fields."
           },
           "401": {
             "description": "Credential required"
@@ -57,6 +53,9 @@
           },
           "429": {
             "description": "Request budget exhausted"
+          },
+          "503": {
+            "description": "State could not be built, for example while the audio server is away; the body is an error message"
           }
         }
       }
@@ -75,6 +74,9 @@
           },
           "429": {
             "description": "Request budget exhausted"
+          },
+          "503": {
+            "description": "State could not be built, for example while the audio server is away; the body is an error message"
           }
         }
       }
@@ -93,6 +95,9 @@
           },
           "429": {
             "description": "Request budget exhausted"
+          },
+          "503": {
+            "description": "State could not be built, for example while the audio server is away; the body is an error message"
           }
         }
       }
@@ -113,7 +118,7 @@
             "description": "Request budget exhausted"
           },
           "503": {
-            "description": "Mixer off"
+            "description": "Mixer off or its graph not built, or the state could not be built"
           }
         }
       }
@@ -134,7 +139,7 @@
             "description": "Request budget exhausted"
           },
           "503": {
-            "description": "Mixer off"
+            "description": "Mixer off or its graph not built, or the state could not be built"
           }
         }
       }
@@ -166,7 +171,7 @@
             "description": "Request budget exhausted"
           },
           "503": {
-            "description": "Mixer off"
+            "description": "Mixer off or its graph not built, or the state could not be built"
           },
           "404": {
             "description": "No such id"
@@ -190,7 +195,7 @@
             "description": "Request budget exhausted"
           },
           "503": {
-            "description": "Mixer off"
+            "description": "Mixer off or its graph not built, or the state could not be built"
           }
         }
       }
@@ -222,7 +227,7 @@
             "description": "Request budget exhausted"
           },
           "503": {
-            "description": "Mixer off"
+            "description": "Mixer off or its graph not built, or the state could not be built"
           },
           "404": {
             "description": "No such id"
@@ -246,7 +251,7 @@
             "description": "Request budget exhausted"
           },
           "503": {
-            "description": "Mixer off"
+            "description": "Mixer off or its graph not built, or the state could not be built"
           }
         }
       }
@@ -278,10 +283,38 @@
             "description": "Request budget exhausted"
           },
           "503": {
-            "description": "Mixer off"
+            "description": "Mixer off or its graph not built, or the state could not be built"
           },
           "404": {
             "description": "No such id"
+          }
+        }
+      }
+    },
+    "/api/v1/soundboard": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "The state's mixer.soundboard",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Soundboard"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credential required"
+          },
+          "403": {
+            "description": "Foreign Origin"
+          },
+          "429": {
+            "description": "Request budget exhausted"
+          },
+          "503": {
+            "description": "Mixer off or its graph not built, or the state could not be built"
           }
         }
       }
@@ -501,6 +534,25 @@
                     "value": true
                   }
                 },
+                "setApplicationVolume": {
+                  "summary": "Save a playback level for a known application",
+                  "value": {
+                    "cmd": "setAppVolume",
+                    "identity": "discord",
+                    "value": 0.45
+                  }
+                },
+                "setBrowserTabVolume": {
+                  "summary": "Save a playback level for a routed browser tab's website",
+                  "value": {
+                    "cmd": "setBrowserTabVolume",
+                    "session": "e3b0c44298fc4c14b9afbf4c8996fb92",
+                    "tabId": 42,
+                    "site": "https://teams.microsoft.com",
+                    "value": 0.45,
+                    "remember": true
+                  }
+                },
                 "assignBrowserTab": {
                   "summary": "Remember a connected tab's website on an application channel",
                   "value": {
@@ -532,11 +584,117 @@
                     "remember": true
                   }
                 },
+                "lockActiveOutputVolume": {
+                  "summary": "Hold the active PipeWire output at its current volume",
+                  "value": {
+                    "cmd": "setOutputVolumeLock",
+                    "value": true
+                  }
+                },
                 "includeMicrophonesInMonitoringPause": {
                   "summary": "Include OpenXLR microphone sends in the monitoring pause",
                   "value": {
                     "cmd": "setMonitorMuteMicrophones",
                     "value": true
+                  }
+                },
+                "noiseRemoval": {
+                  "summary": "Switch a microphone's noise removal on with DeepFilterNet, turning noise down by at most 30 dB",
+                  "value": {
+                    "cmd": "setNoiseRemoval",
+                    "channel": "xlr1",
+                    "enabled": true,
+                    "engine": "deepfilternet",
+                    "strength": 30
+                  }
+                },
+                "voiceChanger": {
+                  "summary": "Switch a microphone's voice changer on with the Dracula voice",
+                  "value": {
+                    "cmd": "setVoiceChanger",
+                    "channel": "xlr1",
+                    "enabled": true,
+                    "voice": "dracula"
+                  }
+                },
+                "monitorDry": {
+                  "summary": "Have Monitor A hear the microphones before their effects, while the other mixes keep the processed voice",
+                  "value": {
+                    "cmd": "setMonitorDry",
+                    "mix": "monitor",
+                    "value": true
+                  }
+                },
+                "mixMaximizer": {
+                  "summary": "Set the Wave XLR Pro's maximizer on Monitor A to 50, which runs while hardware mixing builds Monitor A alone on the unit",
+                  "value": {
+                    "cmd": "setMixMaximizer",
+                    "mix": "monitor",
+                    "value": 50
+                  }
+                },
+                "mixEqProfile": {
+                  "summary": "Put the built-in Footsteps curve on the Stream mix's output EQ and switch it on",
+                  "value": {
+                    "cmd": "loadEqProfile",
+                    "mix": "stream",
+                    "profile": "builtin:footsteps"
+                  }
+                },
+                "mixEqBand": {
+                  "summary": "Change one band of the Stream mix's output EQ, live",
+                  "value": {
+                    "cmd": "setEqBand",
+                    "mix": "stream",
+                    "band": 1,
+                    "gain": -4
+                  }
+                },
+                "loadEqProfile": {
+                  "summary": "Put the built-in Warm EQ profile on a microphone and switch its EQ on",
+                  "value": {
+                    "cmd": "loadEqProfile",
+                    "channel": "xlr1",
+                    "profile": "builtin:warm"
+                  }
+                },
+                "compressor": {
+                  "summary": "Switch a microphone's compressor on this computer on at -24 dB",
+                  "value": {
+                    "cmd": "setCompressor",
+                    "channel": "xlr1",
+                    "enabled": true,
+                    "threshold": -24
+                  }
+                },
+                "expander": {
+                  "summary": "Switch a microphone's expander on this computer on at -45 dB",
+                  "value": {
+                    "cmd": "setExpander",
+                    "channel": "xlr1",
+                    "enabled": true,
+                    "threshold": -45
+                  }
+                },
+                "hardwareMixingDryRun": {
+                  "summary": "Ask what hardware mixing on the Wave XLR Pro would do with the current layout, without switching",
+                  "value": {
+                    "cmd": "setMixing",
+                    "value": "hardware",
+                    "check": true
+                  }
+                },
+                "undo": {
+                  "summary": "Put back the values the newest step of the shared undo history changed, only while that step is still step 41",
+                  "value": {
+                    "cmd": "undo",
+                    "step": 41
+                  }
+                },
+                "redo": {
+                  "summary": "Write again the values the newest undone step put back",
+                  "value": {
+                    "cmd": "redo"
                   }
                 }
               }
@@ -587,7 +745,7 @@
     },
     "/api/v1/events": {
       "get": {
-        "description": "WebSocket upgrade with no Authorization header. The socket is authenticated by its first frame, {\"cmd\":\"auth\",\"token\":\"<token>\"}, within five seconds; then the existing state, meters and command protocol apply. The token is the same one the HTTP routes take as a bearer.",
+        "description": "WebSocket upgrade over the private Unix socket, authenticated by Linux peer credentials before HTTP is read. State is sent immediately; there is no auth frame.",
         "responses": {
           "101": {
             "description": "WebSocket connected"
@@ -604,13 +762,6 @@
     }
   },
   "components": {
-    "securitySchemes": {
-      "localToken": {
-        "type": "http",
-        "scheme": "bearer",
-        "description": "Per-session token read from $XDG_RUNTIME_DIR/openxlr/token, or ~/.config/openxlr/token without a runtime directory; 64 hex characters."
-      }
-    },
     "schemas": {
       "CommandResult": {
         "type": "object",
@@ -637,7 +788,170 @@
             }
           }
         }
+      },
+      "Soundboard": {
+        "type": "object",
+        "required": [
+          "channel",
+          "enabled",
+          "available",
+          "error",
+          "formats",
+          "clips",
+          "playing",
+          "auditioning",
+          "pages"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "nullable": true,
+            "description": "sfx while that channel exists, null after it was deleted"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "available": {
+            "type": "boolean",
+            "description": "False without the native plugin host"
+          },
+          "error": {
+            "type": "string",
+            "nullable": true,
+            "description": "Null exactly when the board can play; otherwise why not, in one sentence"
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "wav",
+                "flac",
+                "ogg",
+                "opus",
+                "mp3"
+              ]
+            }
+          },
+          "clips": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/SoundboardClip"
+            }
+          },
+          "playing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of the clips playing now"
+          },
+          "auditioning": {
+            "type": "string",
+            "nullable": true,
+            "description": "The clip auditioned in the monitor mixes now, or null"
+          },
+          "pages": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "description": "Every page a clip is on, in the order clients draw them: the default page, empty, first while it holds a clip, then each named page where its first clip stands"
+          }
+        }
+      },
+      "SoundboardClip": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "seconds",
+          "gain",
+          "mode",
+          "loop",
+          "icon",
+          "colour",
+          "loaded",
+          "error",
+          "playing",
+          "status",
+          "page"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 30
+          },
+          "gain": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "overlap",
+              "restart",
+              "toggle",
+              "hold"
+            ]
+          },
+          "loop": {
+            "type": "boolean"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "colour": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          },
+          "loaded": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "playing": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "loading",
+              "error",
+              "off"
+            ],
+            "description": "ready to play, loading into the player, error with the reason in error, or off while the board cannot play"
+          },
+          "page": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The page the clip is on; empty for the default page"
+          }
+        }
       }
     }
+  },
+  "x-unix-socket": {
+    "path": "$XDG_RUNTIME_DIR/openxlr/control.sock",
+    "fallback": "$XDG_CONFIG_HOME/openxlr/control.sock (default ~/.config)",
+    "authentication": "Linux SO_PEERCRED, same effective user as the daemon. No bearer header or auth frame."
   }
 }

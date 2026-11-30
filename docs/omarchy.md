@@ -45,6 +45,14 @@ The popout and the bar show only the channels the active device can feed,
 which the daemon says per channel, so XLR 2 and Aux In are absent on every
 model but the Wave XLR Pro.
 
+The popout is the full mixer, so it follows the layout editor's hide
+flags. A hidden channel has no strip there, and a hidden mix has no master
+and is skipped by the send arrows. When the first output hears a hidden mix,
+the channel strips start on the next mix it hears, or on the first shown
+mix. With every mix hidden both banks are empty.
+The bar, its tooltip and the output line still name hidden channels and
+mixes, as the UI's feed pickers and Stream Deck keys do.
+
 Click to open the mixer. The arrows choose which mix the channel sends
 control. Channels remain in layout order, with a separate bank of mix
 masters. Each bank fits only whole strips and has previous and next page
@@ -96,9 +104,10 @@ Popout meters use the OpenXLR skin whose id matches the active Omarchy
 theme. The plugin watches
 `$HOME/.local/state/omarchy/current/theme.name`, so a theme switch repaints
 the open mixer without a shell restart. Eleven Omarchy themes have a
-matching skin. `Skins.js` also carries Deck, Broadcast, Nyan Pink and
-Wave, which no Omarchy theme is named after; their rows are meter colours
-only, and the Broadcast and Wave layouts never reach the plugin. An unknown theme, a missing file or an unreadable file uses
+matching skin. `Skins.js` also carries Deck, Broadcast, Broadcast Amber, Broadcast Blue, Compact Desk, Nyan Pink, Wave,
+Hi-Fi, Hi-Fi Amber, Hi-Fi Classic, VFD Amber, VFD Blue and VFD Classic, which no Omarchy theme is named after; their rows
+are meter colours only, and the layouts of the Broadcast, Compact Desk, Wave, Hi-Fi and VFD
+skins never reach the plugin. An unknown theme, a missing file or an unreadable file uses
 the popout foreground shades instead. The old Omarchy 3 configuration
 symlink is not used.
 
@@ -117,11 +126,11 @@ the application's defaults for unset thresholds.
 
 ## Install and enable
 
-This needs Omarchy 4's plugin host, a running OpenXLR daemon in the same
-user session, and Arch's `qt6-websockets` package. It does not need the
-OpenXLR UI. The Arch package installs the plugin under
-`/usr/share/openxlr/omarchy/openxlr.mixer/` and the enable command under
-`/usr/bin/`. Once the package includes them, run inside your Omarchy session:
+This needs Omarchy 4's plugin host and a running OpenXLR daemon in the same
+user session. It does not need the OpenXLR UI. The Arch package installs
+the plugin under `/usr/share/openxlr/omarchy/openxlr.mixer/` and the enable
+command under `/usr/bin/` when it is built on an Omarchy host. Then run
+inside your Omarchy session:
 
 ```sh
 openxlr-omarchy-enable
@@ -163,8 +172,8 @@ command before enabling the packaged copy.
 
 ## Arch package recipe
 
-The AUR `PKGBUILD` is maintained outside this repository. Add these lines
-after its dependency arrays. Omarchy 4 packages live under
+The AUR `PKGBUILD` is maintained outside this repository and carries
+these lines after its dependency arrays. Omarchy 4 packages live under
 `/usr/share/omarchy`; `omarchy-dev` supplies the same shell. This tests the
 build host for that shell rather than treating every Arch machine as Omarchy.
 
@@ -172,7 +181,6 @@ build host for that shell rather than treating every Arch machine as Omarchy.
 _openxlr_omarchy=0
 if [[ -f /usr/share/omarchy/shell/Ui/PluginBarApi.qml ]]; then
     _openxlr_omarchy=1
-    depends+=(qt6-websockets)
 fi
 ```
 
@@ -180,6 +188,8 @@ Add these lines inside `package()`, after it changes into the OpenXLR
 source root:
 
 ```bash
+chmod 755 "$pkgdir/usr/lib/openxlr/daemon/openxlr-control"
+ln -s ../lib/openxlr/daemon/openxlr-control "$pkgdir/usr/bin/openxlr-control"
 if (( _openxlr_omarchy )); then
     install -d "$pkgdir/usr/share/openxlr/omarchy/openxlr.mixer"
     install -m644 packaging/omarchy/openxlr.mixer/{manifest.json,*.qml,*.js} \
@@ -197,20 +207,21 @@ plugin's own and is not tied to the application version.
 
 ## Connection and limits
 
-The plugin reads `$XDG_RUNTIME_DIR/openxlr/token`, or
-`$XDG_CONFIG_HOME/openxlr/token` with `~/.config` as the default when the
-runtime directory is unset. It connects only to
-`ws://127.0.0.1:37890/api/v1/events`, sends `auth` first and `getState`
-next. Authenticated sockets receive state changes and 15 Hz meter frames
-without a subscription command. It uses `setLevel`, `setChannelMuted`,
-`setMixVolume`, `setMixMuted`, `set` for the primary's hardware mute and
-`setWaveControl` for an additional interface's, as documented
-in [api.md](api.md). There is no HTTP or meter polling loop.
+The plugin runs `openxlr-control` from the installed native
+package. This client-only adapter connects to the private Unix socket,
+checks the server's user and forwards JSON lines. It does not start an
+audio service. The plugin sends `getState` after the adapter is connected;
+state changes and 15 Hz meter frames arrive without a subscription command.
+Commands are documented in [api.md](api.md). There is no token file, HTTP
+polling or meter polling loop.
+
+Older packages lack this launcher and must be upgraded with the plugin.
+For a source build, [link it onto PATH](install-from-source.md#6-make-it-permanent).
 
 An unavailable daemon leaves a dim `XLR off` indicator, empty meters and
 disabled controls. Connection attempts wait 1, 2, 4, 8, then at most 10
-seconds apart. Each attempt rereads the token because a daemon restart
-rotates it. Token loading, connection and the initial state have a shared
+seconds apart. Each attempt starts a fresh adapter. Connection and the
+initial state have a shared
 five-second deadline. Meter frames expire after one second of silence.
 An edit with no reply after five seconds reconnects; it is never replayed,
 since the daemon may already have applied it. Unloading the widget closes
@@ -245,7 +256,7 @@ It loads no bar or Quickshell window.
 
 `python3 tools/check-omarchy.py` parses every QML file and runs qmllint with
 no warnings allowed. Its small external type declarations let this run
-without Quickshell; Qt Quick, Controls and WebSockets use real Qt modules.
+without Quickshell; Qt Quick and Controls use real Qt modules.
 This does not load a shell or test the external components. Bare qmllint
 on a machine without Quickshell also reports unresolved imports and the
 type errors caused by those missing modules.
@@ -271,7 +282,7 @@ Before merging, check on an Omarchy machine:
   mutes the interface. Unplug the source and check `OFF` and the tooltip.
 - Drag and release a fader, change it with keys, and change the same value
   from another client. Check rejected commands and rapid edits.
-- With an idle test daemon, stop and restart it, rotate its token, and
+- With an idle test daemon, stop and restart it, and
   reload or disable the widget. Confirm quiet disconnects, fresh state,
   no replayed edits, no leftover sockets and no accumulating timers.
 

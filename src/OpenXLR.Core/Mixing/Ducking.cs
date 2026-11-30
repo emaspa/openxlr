@@ -26,6 +26,12 @@ public sealed partial class Mixer
     private readonly HashSet<string> _duckingFailed = new(StringComparer.Ordinal);
     private DuckingStateSnapshot? _lastDuckingSnapshot;
 
+    /// <summary>The unit that ducks, its port and the mixes only its ducking is heard in; null while the unit runs none.</summary>
+    private sealed record UnitDuckMeter(IDeviceDuckingPort Port, string Unit, IReadOnlyList<string> Mixes);
+
+    // Read by the meter push without the gate.
+    private volatile UnitDuckMeter? _unitDuckMeter;
+
     /// <summary>The maximum wait for verified off. The device side drops a unit whose transfers time out.</summary>
     internal static readonly TimeSpan DuckingReleaseWait = TimeSpan.FromSeconds(1);
 
@@ -68,6 +74,7 @@ public sealed partial class Mixer
             _duckingManaged = port is not null;
             _duckingWriter = null;
             _duckingOnDevice = false;
+            _unitDuckMeter = null;
             _duckingReleaseDeadline = null;
         }
     }
@@ -125,6 +132,7 @@ public sealed partial class Mixer
     {
         DuckingSetup setup = DuckingSetupLocked();
         DuckingView view = DuckingViewLocked();
+        _unitDuckMeter = null;
         if (!view.MixerRunning)
         {
             _duckingWriter = null;
@@ -153,8 +161,27 @@ public sealed partial class Mixer
         view = view with { Failed = unit is not null && _duckingFailed.Contains(unit) };
         DuckingVerdict verdict = DuckingPlacement.Evaluate(setup, view, unit is null ? null : _unitDucking);
         bool wantDevice = verdict.Backend == ProDucking.Device && _duckingWriter is not null;
-        string owner = _config.Channels.FirstOrDefault(c => c.Id == setup.Key)?.Name ?? setup.Key;
-        ProDuckingTarget target = DuckingTarget(setup, verdict.Outputs);
+        IReadOnlyList<string> keys = DuckingScene.KeysOf(setup) ?? [];
+        string owner = string.Join(", ", keys.Select(k => _config.Channels.FirstOrDefault(c => c.Id == k)?.Name ?? k));
+        ProDuckingTarget target = DuckingTarget(setup, verdict);
+        // A custom layout can even lack the fallback xlr1. Pruning keeps
+        // the saved key word but an invalid graph plan must never reach D2.
+        List<string> present = [.. keys.Where(k => _config.Channels.Any(c => c.Id == k && DuckingSetup.CanKey(c)))];
+        DuckingPlan? plan = present.Count > 0 ? SoftwarePlan(setup with { Keys = present }, verdict) : null;
+
+        if (wantDevice && verdict.SoftwareMixes is not null)
+        {
+            // Hardware mixing: the unit ducks the mixes it builds, from the
+            // channels' pairs, and software the computer's mixes, from the
+            // channels' sends. Neither reaches the other's audio, so both run
+            // at once and there is no hand-over to wait for.
+            _duckingReleaseDeadline = null;
+            _duckingWriter!.Apply(target, owner);
+            _duckingOnDevice = true;
+            _unitDuckMeter = UnitDuckMeterOf(setup, verdict, target);
+            if (!SameDuckingPlan(_duckPlan, plan)) SetDuckingPlan(plan);
+            return;
+        }
 
         if (wantDevice)
         {
@@ -164,6 +191,7 @@ public sealed partial class Mixer
             _duckingReleaseDeadline = null;
             _duckingWriter!.Apply(target, owner);
             _duckingOnDevice = true;
+            _unitDuckMeter = UnitDuckMeterOf(setup, verdict, target);
             return;
         }
 
@@ -186,27 +214,69 @@ public sealed partial class Mixer
             if (_duckingWriter?.Status.IsOff != true && NowMs < deadline) return;
             _duckingReleaseDeadline = null;
         }
-        // A custom layout can even lack the fallback xlr1. Pruning keeps
-        // the saved key word but an invalid graph plan must never reach D2.
-        DuckingPlan? plan = _config.Channels.Any(c => c.Id == setup.Key && c.Microphone) ? setup.ToPlan() : null;
         if (!SameDuckingPlan(_duckPlan, plan)) SetDuckingPlan(plan);
     }
 
+    /// <summary>
+    /// Where the unit's reduction is reported while it runs the setup: each
+    /// target mix, less those software ducks too in hardware mixing, whose
+    /// own stage reports.
+    /// </summary>
+    private UnitDuckMeter? UnitDuckMeterOf(DuckingSetup setup, DuckingVerdict verdict, ProDuckingTarget target)
+    {
+        if (!target.Enabled || _duckingPort is not { } port || _duckingWriter is not { } writer) return null;
+        List<string> mixes = [.. setup.Mixes.Where(mix => verdict.SoftwareMixes?.Contains(mix) != true)];
+        return mixes.Count == 0 ? null : new(port, writer.Unit, mixes);
+    }
+
+    /// <summary>
+    /// The unit's reduction under <c>duck:&lt;mix&gt;</c> for each mix only its
+    /// ducking is heard in, while it runs the setup and its meters have
+    /// been read; a mix a software stage already reports keeps that reading.
+    /// </summary>
+    private static void AddUnitDuckReduction(Dictionary<string, double[]> meters, UnitDuckMeter? unit)
+    {
+        if (unit?.Port.Reduction(unit.Unit) is not { } db) return;
+        foreach (string mix in unit.Mixes) meters.TryAdd(DuckKey(mix), [db]);
+    }
+
+    /// <summary>
+    /// The software stages' plan: the setup's, less the cells of mixes only
+    /// the unit's copy of is heard in hardware mixing (the verdict's
+    /// <see cref="DuckingVerdict.SoftwareMixes"/>).
+    /// </summary>
+    private static DuckingPlan SoftwarePlan(DuckingSetup setup, DuckingVerdict verdict)
+    {
+        DuckingPlan plan = setup.ToPlan();
+        if (verdict.SoftwareMixes is not { } mixes) return plan;
+        return plan with
+        {
+            Cells = plan.Cells.Where(cell => mixes.Contains(cell[(cell.IndexOf('|') + 1)..])).ToFrozenSet(StringComparer.Ordinal),
+        };
+    }
+
     private static bool SameDuckingPlan(DuckingPlan? left, DuckingPlan? right)
-        => left is null ? right is null : right is not null && left.Key == right.Key && left.Enabled == right.Enabled
+        => left is null ? right is null : right is not null && left.Keys.SequenceEqual(right.Keys) && left.Enabled == right.Enabled
             && left.ThresholdDb == right.ThresholdDb && left.DepthDb == right.DepthDb
             && left.AttackMs == right.AttackMs && left.ReleaseMs == right.ReleaseMs && left.Cells.SetEquals(right.Cells);
 
-    private static ProDuckingTarget DuckingTarget(DuckingSetup setup, IReadOnlyList<string> outputs)
+    /// <summary>What the unit is posted for a setup: the verdict's pairs, sections, keys and inputs.</summary>
+    private static ProDuckingTarget DuckingTarget(DuckingSetup setup, DuckingVerdict verdict)
         => new(setup.Enabled && setup.Channels.Count > 0 && setup.Mixes.Count > 0,
-            setup.Sensitivity, setup.Amount, setup.Speed, outputs.Select(ProDucking.PairOf).ToFrozenSet());
+            setup.Sensitivity, setup.Amount, setup.Speed, verdict.Pairs.ToFrozenSet())
+        {
+            Sections = verdict.Sections,
+            Keys = verdict.Keys,
+            Inputs = verdict.Inputs.ToFrozenSet(),
+        };
 
     private DuckingView DuckingViewLocked()
     {
         DuckingSetup setup = DuckingSetupLocked();
-        bool carrier = UnitInputsLocked().TryGetValue(setup.Key, out UnitInputStatus? input)
-            && input.Primary && input.Input == 1 && input.Unit == _duckingUnit;
-        IReadOnlyList<string> feed = MonitorFeed.Parts(JackFeedLocked());
+        IReadOnlyList<string> keys = DuckingScene.KeysOf(setup) ?? [];
+        List<JackFeed> jackFeeds = JackFeedsLocked();
+        IReadOnlyList<string> feed = jackFeeds.Count == 0 ? MonitorFeed.Parts(JackFeedLocked())
+            : [.. jackFeeds.SelectMany(f => MonitorFeed.Parts(f.Feed)).Distinct()];
         var mixes = new List<DuckingMixView>();
         foreach (MixDefinition mix in _config.Mixes)
         {
@@ -228,14 +298,56 @@ public sealed partial class Mixer
                     && !_mixMuted.Contains(mix.Id) && _mixVolume.GetValueOrDefault(mix.Id, mix.Volume) > 0)
                     open[channel.Id] = ChannelNameLocked(channel);
             }
-            bool keyInSoftware = open.ContainsKey(setup.Key)
-                && !(_hardwareMicChannel == setup.Key && mix.Kind == MixKind.Monitor && feed.Contains(mix.Id));
+            List<string> keysInSoftware = [.. keys.Where(key => open.ContainsKey(key)
+                && !(IsHardwareMicLocked(key) && mix.Kind == MixKind.Monitor && feed.Contains(mix.Id)))];
             mixes.Add(new(mix.Id, mix.Name, mix.Kind, jacks,
                 mix.Kind == MixKind.AuxPort && _auxPortEnabled && _hardwareOutputRouting,
-                consumers, open, keyInSoftware));
+                consumers, open, keysInSoftware));
         }
-        return new(_built || _duckingPort is not null, carrier, mixes, feed,
-            DuckingStatus.RunningMixes.Count > 0, _duckingUnit is not null && _duckingFailed.Contains(_duckingUnit));
+        bool unitBuilds = UnitBuildsJacksLocked && _hardwarePlan is { Active: true };
+        return new(_built || _duckingPort is not null, mixes, feed,
+            DuckingStatus.RunningMixes.Count > 0, _duckingUnit is not null && _duckingFailed.Contains(_duckingUnit))
+        {
+            UnitSources = DuckingUnitSourcesLocked(),
+            ReturnPairs = unitBuilds ? _hardwarePlan!.ReturnPairs : new Dictionary<string, int>(),
+            HardwareMixing = UnitBuildsJacksLocked,
+            JackFeeds = jackFeeds.Count == 0 ? null
+                : [.. jackFeeds.Select((f, slot) => new DuckingJackFeed(ProJackFeeds.Pairs[slot], MonitorFeed.Parts(f.Feed)))],
+            UnitMixSections = unitBuilds ? UnitMixSectionsOf(_hardwarePlan!) : new Dictionary<string, IReadOnlyList<int>>(),
+            ChannelPairs = unitBuilds ? _hardwarePlan!.Pairs : new Dictionary<string, int>(),
+            ChannelNames = _config.Channels.ToDictionary(c => c.Id, ChannelNameLocked, StringComparer.Ordinal),
+        };
+    }
+
+    /// <summary>
+    /// The channels that carry an input of the primary unit with hardware
+    /// ducking, to the input's source number: XLR 1 and XLR 2 on whatever
+    /// strip carries them, and the unbound Aux In and Line In strips while
+    /// the unit has those inputs. Empty while no such unit is driven.
+    /// </summary>
+    private Dictionary<string, int> DuckingUnitSourcesLocked()
+    {
+        var sources = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (_duckingUnit is null || _duckingUnit != _drivenUnit) return sources;
+        foreach ((string channel, UnitInputStatus input) in UnitInputsLocked())
+            if (input.Primary && input.Unit == _duckingUnit) sources.TryAdd(channel, input.Input - 1);
+        foreach (ChannelDefinition c in _config.Channels)
+            if (c.InputPair is ProMixSections.UsbAux or ProMixSections.LineIn && !_bindings.ContainsKey(c.Id) && ChannelPresentLocked(c))
+                sources.TryAdd(c.Id, c.InputPair.Value);
+        return sources;
+    }
+
+    /// <summary>Each mix a running hardware mixing plan builds, to the sections of the feeds that hold it.</summary>
+    private static Dictionary<string, IReadOnlyList<int>> UnitMixSectionsOf(HardwareMixingPlan plan)
+    {
+        var sections = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        foreach ((string feed, int section) in plan.Sections)
+            foreach (string mix in MonitorFeed.Parts(feed))
+            {
+                if (!sections.TryGetValue(mix, out List<int>? list)) sections[mix] = list = [];
+                if (!list.Contains(section)) list.Add(section);
+            }
+        return sections.ToDictionary(p => p.Key, p => (IReadOnlyList<int>)[.. p.Value.Order()], StringComparer.Ordinal);
     }
 
     /// <summary>A detached snapshot. Device is null without hardware ducking on the primary driven unit.</summary>

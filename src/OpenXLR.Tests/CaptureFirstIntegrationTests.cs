@@ -21,7 +21,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         using var links = new LinkLog();
         var pw = new PipeWireAdapter(); using var registry = pw.WatchGraph(); using var mixer = new Mixer(pw);
         pw.CreateNullSink(Wave3Sink, "Wave 3 test output");
-        WaitForInputPorts(Wave3Sink, 2);
+        WaitForInputPorts(pw, Wave3Sink, 2);
         WaveSource(pw, "test_wave3_parent", Wave3Source);
         mixer.SetInputDeviceHint(Wave3Hints, hardwareOutputRouting: false, modelFallback: false);
 
@@ -43,7 +43,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         // The card's sink is published before its capture source, as after a
         // replug or a profile switch.
         pw.CreateNullSink(Wave3Sink, "Wave 3 test output");
-        WaitForInputPorts(Wave3Sink, 2);
+        WaitForInputPorts(pw, Wave3Sink, 2);
         mixer.SetInputDeviceHint(Wave3Hints, hardwareOutputRouting: false, modelFallback: false);
         links.Start();
         mixer.Build(HardwareInputConfig, monitorOutputSink: Wave3Sink);
@@ -71,7 +71,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         var pw = new PipeWireAdapter(); using var registry = pw.WatchGraph();
         using var mixer = new Mixer(pw) { Clock = () => Volatile.Read(ref now), InputNote = notes.Add };
         pw.CreateNullSink(Wave3Sink, "Wave 3 test output");
-        WaitForInputPorts(Wave3Sink, 2);
+        WaitForInputPorts(pw, Wave3Sink, 2);
         mixer.SetInputDeviceHint(Wave3Hints, hardwareOutputRouting: false, modelFallback: false);
         mixer.Build(HardwareInputConfig);
         // The user picks the interface as the monitor output.
@@ -103,7 +103,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         using var links = new LinkLog();
         var pw = new PipeWireAdapter(); using var registry = pw.WatchGraph(); using var mixer = new Mixer(pw) { Clock = () => 0 };
         pw.CreateNullSink(sink, "Bound Wave 3 output");
-        WaitForInputPorts(sink, 2);
+        WaitForInputPorts(pw, sink, 2);
         // The primary is another unit, absent here; XLR 1 is bound to the Wave:3.
         mixer.SetInputDeviceHint(["Wave_XLR_PRIMARYTEST-"], hardwareOutputRouting: false, modelFallback: false);
         mixer.SetInputBindings(new Dictionary<string, SourceBinding> { ["xlr1"] = new(source, 0, 0) { Unit = "0fd9:0070@00000000000000b0" } });
@@ -121,6 +121,205 @@ public sealed partial class MonitorVolumeIntegrationTests
             return IncomingRouteLinks(Xlr1).Length == 2 && GraphLinksInto(sink).Length == 2;
         });
         links.AssertCaptureFirst(source, sink);
+    }
+
+    /// <summary>
+    /// A capture that is linked is not yet running: the Wave:3 MK.2 kept its
+    /// PipeWire source running while the kernel left its capture stopped. The
+    /// route into the unit waits until the kernel says the capture runs.
+    /// </summary>
+    [MonitorPipeWireFact]
+    public void ALinkedCaptureTheKernelHasNotStartedKeepsTheRouteWaiting()
+    {
+        using var links = new LinkLog();
+        bool kernel = false;
+        var pw = new PipeWireAdapter(); using var registry = pw.WatchGraph();
+        using var mixer = new Mixer(pw)
+        {
+            Clock = () => 0,
+            CaptureProbe = name => name == Wave3Source ? new CaptureRun(1, Alsa: true, NodeRunning: true, Volatile.Read(ref kernel)) : pw.CaptureRunOf(name),
+        };
+        pw.CreateNullSink(Wave3Sink, "Wave 3 test output");
+        WaitForInputPorts(pw, Wave3Sink, 2);
+        WaveSource(pw, "test_wave3_stopped_parent", Wave3Source);
+        mixer.SetInputDeviceHint(Wave3Hints, hardwareOutputRouting: false, modelFallback: false);
+        links.Start();
+        mixer.Build(HardwareInputConfig, monitorOutputSink: Wave3Sink);
+        mixer.EnsureInputFeeds();
+        mixer.EnsureMonitorRoutes();
+        Assert.Equal(2, IncomingRouteLinks(Xlr1).Length);
+        Assert.Empty(GraphLinksInto(Wave3Sink));
+        Assert.Null(mixer.DrivenUnitPlayback());
+
+        Volatile.Write(ref kernel, true);
+        WaitForRecovery(() => { mixer.EnsureMonitorRoutes(); return GraphLinksInto(Wave3Sink).Length == 2; });
+        links.AssertCaptureFirst();
+        Assert.Equal(new UnitPlayback(Wave3Source, Wave3Sink), mixer.DrivenUnitPlayback());
+    }
+
+    /// <summary>
+    /// A unit that re-enumerates brings its sink back under the port names
+    /// the route remembers, often before its capture. The route is not
+    /// relinked until the capture runs again.
+    /// </summary>
+    [MonitorPipeWireFact]
+    public void ARouteThatLostItsLinksWaitsForTheCaptureAgain()
+    {
+        bool kernel = true;
+        var pw = new PipeWireAdapter(); using var registry = pw.WatchGraph();
+        using var mixer = new Mixer(pw)
+        {
+            Clock = () => 0,
+            CaptureProbe = name => name == Wave3Source ? new CaptureRun(1, Alsa: true, NodeRunning: true, Volatile.Read(ref kernel)) : pw.CaptureRunOf(name),
+        };
+        pw.CreateNullSink(Wave3Sink, "Wave 3 test output");
+        WaitForInputPorts(pw, Wave3Sink, 2);
+        WaveSource(pw, "test_wave3_relink_parent", Wave3Source);
+        mixer.SetInputDeviceHint(Wave3Hints, hardwareOutputRouting: false, modelFallback: false);
+        mixer.Build(HardwareInputConfig, monitorOutputSink: Wave3Sink);
+        WaitForRecovery(() => { mixer.EnsureInputFeeds(); mixer.EnsureMonitorRoutes(); return GraphLinksInto(Wave3Sink).Length == 2; });
+
+        // The unit drops off and comes back: its links are gone and its
+        // capture has not started yet.
+        Volatile.Write(ref kernel, false);
+        pw.Unlink(new PortLink([.. GraphLinksInto(Wave3Sink)]));
+        WaitForRecovery(() => GraphLinksInto(Wave3Sink).Length == 0);
+        mixer.EnsureMonitorRoutes();
+        mixer.EnsureMonitorRoutes();
+        Assert.Empty(GraphLinksInto(Wave3Sink));
+
+        Volatile.Write(ref kernel, true);
+        WaitForRecovery(() => { mixer.EnsureMonitorRoutes(); return GraphLinksInto(Wave3Sink).Length == 2; });
+    }
+
+    /// <summary>
+    /// The way back from a stalled capture: every mix comes off the unit's
+    /// sink, the daemon resets the unit, and the mixes return only once the
+    /// re-enumerated card's capture runs, under a new node.
+    /// </summary>
+    [MonitorPipeWireFact]
+    public void ACaptureRecoveryKeepsThePlaybackOffUntilTheResetCardsCaptureRuns()
+    {
+        long now = 0;
+        int node = 1;
+        var notes = new List<string>();
+        var pw = new PipeWireAdapter(); using var registry = pw.WatchGraph();
+        using var mixer = new Mixer(pw)
+        {
+            Clock = () => Volatile.Read(ref now),
+            InputNote = note => { lock (notes) notes.Add(note); },
+            CaptureProbe = name => name == Wave3Source ? new CaptureRun(Volatile.Read(ref node), true, true, true) : pw.CaptureRunOf(name),
+        };
+        pw.CreateNullSink(Wave3Sink, "Wave 3 test output");
+        WaitForInputPorts(pw, Wave3Sink, 2);
+        WaveSource(pw, "test_wave3_recovery_parent", Wave3Source);
+        mixer.SetInputDeviceHint(Wave3Hints, hardwareOutputRouting: false, modelFallback: false);
+        mixer.Build(HardwareInputConfig, monitorOutputSink: Wave3Sink);
+        WaitForRecovery(() => { mixer.EnsureInputFeeds(); mixer.EnsureMonitorRoutes(); return GraphLinksInto(Wave3Sink).Length == 2; });
+
+        Assert.Equal(1, mixer.BeginCaptureRecovery());
+        Assert.True(mixer.CaptureRecoveryActive);
+        WaitForRecovery(() => GraphLinksInto(Wave3Sink).Length == 0);
+        Assert.Null(mixer.DrivenUnitPlayback());
+        // The old card's capture running is not the way back: the reset has
+        // not happened yet, or has not reached the graph.
+        mixer.EnsureInputFeeds();
+        mixer.EnsureMonitorRoutes();
+        Assert.Empty(GraphLinksInto(Wave3Sink));
+        Assert.Equal(2, IncomingRouteLinks(Xlr1).Length);
+
+        Volatile.Write(ref node, 2);
+        WaitForRecovery(() => { mixer.EnsureInputFeeds(); mixer.EnsureMonitorRoutes(); return GraphLinksInto(Wave3Sink).Length == 2; });
+        Assert.False(mixer.CaptureRecoveryActive);
+        lock (notes) Assert.Contains(notes, note => note.Contains("runs again", StringComparison.Ordinal));
+
+        // A capture that never comes back stops holding the mixes after the limit.
+        Assert.Equal(1, mixer.BeginCaptureRecovery());
+        WaitForRecovery(() => GraphLinksInto(Wave3Sink).Length == 0);
+        mixer.EnsureMonitorRoutes();
+        Assert.Empty(GraphLinksInto(Wave3Sink));
+        Volatile.Write(ref now, (long)Mixer.CaptureRecoveryLimit.TotalMilliseconds);
+        WaitForRecovery(() => { mixer.EnsureMonitorRoutes(); return GraphLinksInto(Wave3Sink).Length == 2; });
+        Assert.False(mixer.CaptureRecoveryActive);
+        lock (notes) Assert.Contains(notes, note => note.Contains("did not run again", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The first step of a recovery asked for by a client: the links out of
+    /// the unit's capture are dropped and made again, and the mix playing
+    /// into the unit's own sink is left where it is.
+    /// </summary>
+    [MonitorPipeWireFact]
+    public void ARelinkMakesTheCaptureLinksAgainAndLeavesThePlayback()
+    {
+        using var links = new LinkLog();
+        var pw = new PipeWireAdapter(); using var registry = pw.WatchGraph();
+        using var mixer = new Mixer(pw) { Clock = () => 0 };
+        pw.CreateNullSink(Wave3Sink, "Wave 3 test output");
+        WaitForInputPorts(pw, Wave3Sink, 2);
+        WaveSource(pw, "test_wave3_relink_parent", Wave3Source);
+        mixer.SetInputDeviceHint(Wave3Hints, hardwareOutputRouting: false, modelFallback: false);
+        mixer.Build(HardwareInputConfig, monitorOutputSink: Wave3Sink);
+        WaitForRecovery(() => { mixer.EnsureInputFeeds(); mixer.EnsureMonitorRoutes(); return GraphLinksInto(Wave3Sink).Length == 2; });
+
+        links.Start();
+        UnitRelink? relink = mixer.RelinkDrivenUnitCapture();
+        Assert.Equal(new UnitRelink(Wave3Source, 2), relink);
+        string[] made = links.Made();
+        Assert.Equal(2, made.Length);
+        Assert.All(made, l => Assert.StartsWith(Wave3Source + ":", l, StringComparison.Ordinal));
+        Assert.Equal(2, IncomingRouteLinks(Xlr1).Length);
+        Assert.Equal(2, GraphLinksInto(Wave3Sink).Length);
+        Assert.False(mixer.CaptureRecoveryActive);
+    }
+
+    [MonitorPipeWireFact]
+    public void AReopenRechecksTheCursorAndOnlyTouchesTheSelectedSource()
+    {
+        const string parent = "test_reopen_capture_parent";
+        const string otherOutput = "test_reopen_capture_output";
+        string root = Directory.CreateTempSubdirectory("openxlr-capture-pcm-").FullName;
+        string capture = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "card7", "pcm0c", "sub0")).FullName, "status");
+        string playback = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "card7", "pcm0p", "sub0")).FullName, "status");
+        var pw = new PipeWireAdapter { AsoundRoot = root };
+        using var registry = pw.WatchGraph();
+        using var mixer = new Mixer(pw);
+        pw.CreateNullSink(parent, "Reopen fixture");
+        pw.CreateNullSink(otherOutput, "Independent monitor");
+        WaitForRecovery(() => pw.Run("pactl", "list", "sources", "short").Contains(parent + ".monitor", StringComparison.Ordinal));
+        string module = pw.Run("pactl", "load-module", "module-remap-source", $"source_name={Wave3Source}", $"master={parent}.monitor",
+            "source_properties=" + PipeWireAdapter.PropList("api.alsa.pcm.card=7 api.alsa.pcm.stream=capture alsa.device=0 alsa.subdevice=0")).Trim();
+        try
+        {
+            File.WriteAllText(capture, "state: RUNNING\ntrigger_time: 10.000000000\nhw_ptr: 100\n");
+            File.WriteAllText(playback, "closed\n");
+            mixer.SetInputDeviceHint(Wave3Hints, hardwareOutputRouting: false, modelFallback: false);
+            mixer.Build(HardwareInputConfig, monitorOutputSink: otherOutput);
+            WaitForRecovery(() => { mixer.EnsureMonitorRoutes(); return GraphLinksInto(otherOutput).Length == 2; });
+            UnitCaptureProgress? seen = null;
+            WaitForRecovery(() =>
+            {
+                mixer.EnsureInputFeeds();
+                seen = mixer.DrivenCaptureProgress();
+                return seen is not null;
+            });
+            var stale = Assert.IsType<UnitCaptureProgress>(seen);
+            File.WriteAllText(capture, "state: RUNNING\ntrigger_time: 10.000000000\nhw_ptr: 200\n");
+            Assert.Null(mixer.ReopenDrivenCapture(stale));
+            var current = Assert.IsType<UnitCaptureProgress>(mixer.DrivenCaptureProgress());
+            Assert.Equal(Wave3Source, current.Source);
+            File.WriteAllText(playback, "state: RUNNING\n");
+            Assert.Null(mixer.ReopenDrivenCapture(current));
+            File.WriteAllText(playback, "closed\n");
+            Assert.True(mixer.ReopenDrivenCapture(current));
+            Assert.Equal(2, GraphLinksInto(otherOutput).Length);
+            WaitForRecovery(() => { mixer.EnsureInputFeeds(); return IncomingRouteLinks(Xlr1).Length == 2; });
+        }
+        finally
+        {
+            pw.Run("pactl", "unload-module", module);
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     /// <summary>
@@ -151,9 +350,12 @@ public sealed partial class MonitorVolumeIntegrationTests
         /// <summary>Record from now on; links made by the fixture setup are left out.</summary>
         public void Start() => File.WriteAllText(Log + ".on", "");
 
+        /// <summary>Every link made since <see cref="Start"/>, "output input".</summary>
+        public string[] Made() => File.Exists(Log) ? File.ReadAllLines(Log) : [];
+
         public void AssertCaptureFirst(string source = Wave3Source, string sink = Wave3Sink)
         {
-            string[] made = File.Exists(Log) ? File.ReadAllLines(Log) : [];
+            string[] made = Made();
             int capture = Array.FindIndex(made, l => l.StartsWith(source + ":", StringComparison.Ordinal)
                 && l.Contains(" " + Xlr1 + ":", StringComparison.Ordinal));
             int playback = Array.FindIndex(made, l => l.Contains(" " + sink + ":", StringComparison.Ordinal));

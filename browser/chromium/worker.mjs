@@ -1,4 +1,4 @@
-import { HOST, MAX_TABS, deviceFor, errorText, notInvoked, siteOf, tabRecords } from './routing.mjs';
+import { HOST, MAX_TABS, deviceFor, errorText, notInvoked, playbackVolume, siteOf, tabRecords } from './routing.mjs';
 import { t } from './text.mjs';
 
 const ASSIGNMENT_PENDING = t('assignmentPending');
@@ -13,6 +13,8 @@ let creating = null;
 let refreshing = null;
 let refreshAgain = false;
 let lastTabs = '';
+let reportedTabs = new Map();
+let badgeText;
 let refreshTimer;
 let bindingOperation = Promise.resolve();
 let recovering = true;
@@ -24,6 +26,38 @@ const starts = new Map();
 const stops = new Map();
 const assignments = new Map();
 const requests = new Map();
+// Tabs the user activated in the popup in this browser session, by tab id,
+// with the origin they were on. Only these may start from OpenXLR's request.
+const activated = new Map();
+let activationWrite = Promise.resolve();
+const activationsLoaded = (async () => {
+  try {
+    const { activatedTabs: saved } = await chrome.storage.session.get('activatedTabs');
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
+    for (const [key, site] of Object.entries(saved)) {
+      const id = Number(key);
+      if (Number.isSafeInteger(id) && typeof site === 'string' && siteOf(site) === site) activated.set(id, site);
+    }
+  } catch { /* Without session storage only this worker's own activations count. */ }
+})();
+
+function updateBadge() {
+  const count = [...captures.values()].filter(capture => capture.capturing).length;
+  const text = count ? String(count) : '';
+  if (text === badgeText) return;
+  badgeText = text;
+  void chrome.action.setBadgeText({ text }).catch(() => { if (badgeText === text) badgeText = undefined; });
+}
+
+function activeRoutes() {
+  return [...captures].flatMap(([id, capture]) => {
+    const tab = reportedTabs.get(id);
+    if (!capture.capturing || !tab) return [];
+    const selected = state?.tabs.find(candidate => candidate.id === id && candidate.site === tab.site);
+    const channel = state?.channels.find(candidate => candidate.id === (capture.channelId ?? selected?.channelId));
+    return [{ id, site: tab.site, title: tab.title, channel: channel?.name ?? channel?.label ?? null }];
+  });
+}
 
 function clearAssignment(id) {
   const pending = assignments.get(id);
@@ -46,6 +80,32 @@ function clearRequest(id) {
 
 function clearRequests() {
   for (const id of [...requests.keys()]) clearRequest(id);
+}
+
+function saveActivations() {
+  const activatedTabs = Object.fromEntries(activated);
+  const task = activationWrite.catch(() => {}).then(() => chrome.storage.session.set({ activatedTabs }));
+  activationWrite = task;
+  return task.catch(() => {});
+}
+
+/** Record the user's Activate this tab press for the tab on this origin. */
+async function markActivated(id, site) {
+  await activationsLoaded;
+  if (activated.get(id) === site) return;
+  activated.set(id, site);
+  await saveActivations();
+}
+
+/** Forget a press: the tab closed, left its origin, or the user stopped it in the popup. */
+async function forgetActivation(id) {
+  await activationsLoaded;
+  if (activated.delete(id)) await saveActivations();
+}
+
+async function wasActivated(id, site) {
+  await activationsLoaded;
+  return activated.get(id) === site;
 }
 
 function connect() {
@@ -80,7 +140,7 @@ function connect() {
       clearRequests();
       void stopAll(bridgeError);
     });
-    void refreshTabs();
+    void refreshTabs().catch(error => { if (native === port) bridgeError = errorText(error); });
   } catch {
     native = null;
     clearAssignments();
@@ -93,9 +153,15 @@ function post(message) {
   native.postMessage(message);
 }
 
+async function hasOffscreen() {
+  const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'],
+    documentUrls: [chrome.runtime.getURL('offscreen.html')] });
+  return contexts.length !== 0;
+}
+
 async function ensureOffscreen() {
   creating ??= (async () => {
-    if (await chrome.offscreen.hasDocument()) return;
+    if (await hasOffscreen()) return;
     await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['USER_MEDIA'],
       justification: 'Route user-activated tab audio to its selected OpenXLR output without recording it.' });
   })();
@@ -105,7 +171,7 @@ async function ensureOffscreen() {
 
 async function audio(message, create = false, validate = () => true) {
   if (create) await ensureOffscreen();
-  else if (!await chrome.offscreen.hasDocument()) return null;
+  else if (!await hasOffscreen()) return null;
   if (validate() !== true) return null;
   const reply = await chrome.runtime.sendMessage({ ...message, target: 'offscreen' });
   if (reply?.error) throw new Error(reply.error);
@@ -128,7 +194,9 @@ function cancelStart(id) {
 
 function stopTab(id, error = null) {
   cancelStart(id);
+  clearRequest(id);
   if (captures.has(id)) captures.set(id, { capturing: false, error });
+  updateBadge();
   const task = (stops.get(id) ?? Promise.resolve()).catch(() => {}).then(() => audio({ type: 'stop', id, error }));
   stops.set(id, task);
   void task.finally(() => { if (stops.get(id) === task) stops.delete(id); }).catch(() => {});
@@ -137,6 +205,7 @@ function stopTab(id, error = null) {
 }
 
 function stopAll(error = null) {
+  clearRequests();
   for (const pending of starts.values()) pending.cancelled = true;
   starts.clear();
   const task = (stopping ?? Promise.resolve()).then(async () => {
@@ -148,7 +217,8 @@ function stopAll(error = null) {
     catch (failure) { bridgeError = errorText(failure); }
     finally {
       for (const [id] of captures) captures.set(id, { capturing: false, error });
-      try { if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument(); }
+      updateBadge();
+      try { if (await hasOffscreen()) await chrome.offscreen.closeDocument(); }
       catch (failure) { bridgeError = errorText(failure); }
       scheduleRefresh();
     }
@@ -169,22 +239,26 @@ async function refreshTabs() {
     do {
       refreshAgain = false;
       const tabs = await chrome.tabs.query({});
-      const alive = new Set(tabs.map(tab => tab.id));
-      for (const id of captures.keys()) if (!alive.has(id)) captures.delete(id);
+      const liveSites = new Map(tabs.map(tab => [tab.id, siteOf(tab.url)]));
+      for (const id of captures.keys()) if (!liveSites.has(id)) captures.delete(id);
       for (const [id, pending] of assignments)
-        if (!alive.has(id) || siteOf(tabs.find(tab => tab.id === id)?.url) !== pending.site) clearAssignment(id);
+        if (liveSites.get(id) !== pending.site) clearAssignment(id);
       for (const [id, request] of requests)
-        if (!alive.has(id) || siteOf(tabs.find(tab => tab.id === id)?.url) !== request.site) clearRequest(id);
+        if (liveSites.get(id) !== request.site) clearRequest(id);
+      await activationsLoaded;
+      for (const [id, site] of activated)
+        if (liveSites.get(id) !== site) await forgetActivation(id);
       for (const [id, previous] of sites) {
-        const tab = tabs.find(candidate => candidate.id === id);
-        if (!alive.has(id) || siteOf(tab?.url) !== previous) {
+        if (liveSites.get(id) !== previous) {
           await stopTab(id);
           captures.delete(id);
           sites.delete(id);
         }
       }
       const records = tabRecords(tabs, captures, requests);
+      reportedTabs = new Map(records.map(tab => [tab.id, tab]));
       for (const tab of records) sites.set(tab.id, tab.site);
+      updateBadge();
       const encoded = JSON.stringify(records);
       if (native && encoded !== lastTabs) { post({ type: 'tabs', tabs: records }); lastTabs = encoded; }
     } while (refreshAgain);
@@ -222,55 +296,92 @@ async function reconcile() {
     }
   }
   for (const [id, current] of captures) {
-    if (!current.capturing || assignments.has(id)) continue;
+    if (!current.capturing || assignments.has(id) || starts.has(id)) continue;
     await serial(id, async () => {
-      if (captures.get(id) !== current || !current.capturing || !state?.preserveBrowserOutputs || assignments.has(id)) return;
+      if (captures.get(id) !== current || !current.capturing || !state?.preserveBrowserOutputs
+        || assignments.has(id) || starts.has(id)) return;
       const tab = state?.tabs.find(candidate => candidate.id === id);
       const channel = state?.channels.find(candidate => candidate.id === tab?.channelId);
-      if (!channel) { await stopTab(id); return; }
-      if (current.channelId === channel.id) return;
+      if (!channel || (current.site && current.site !== tab.site)) { await stopTab(id); return; }
+      const selected = () => state?.tabs.find(candidate => candidate.id === id);
       const unchanged = () => captures.get(id) === current && state?.preserveBrowserOutputs === true
-        && !assignments.has(id) && state.tabs.find(candidate => candidate.id === id)?.channelId === channel.id;
-      try {
-        const deviceId = await outputFor(channel);
-        await audio({ type: 'route', id, deviceId }, false, unchanged);
-        if (unchanged()) current.channelId = channel.id;
+        && !assignments.has(id) && selected()?.site === tab.site && selected()?.channelId === channel.id;
+      if (current.channelId !== channel.id) {
+        try {
+          const deviceId = await outputFor(channel);
+          let dispatched = false;
+          await audio({ type: 'route', id, deviceId }, false, () => {
+            dispatched = unchanged();
+            return dispatched;
+          });
+          if (dispatched && captures.get(id) === current) current.channelId = channel.id;
+        }
+        catch (error) { if (unchanged()) await stopTab(id, errorText(error)); return; }
       }
-      catch (error) { if (unchanged()) await stopTab(id, errorText(error)); }
+      if (!unchanged()) return;
+      const volume = playbackVolume(selected()?.volume);
+      if (current.volume === volume) return;
+      let dispatched = false;
+      await audio({ type: 'volume', id, volume, site: tab.site }, false, () => {
+        dispatched = unchanged() && playbackVolume(selected()?.volume) === volume;
+        return dispatched;
+      });
+      // Cache the applied gain even if a newer edit arrived during the send.
+      // The queued reconciliation needs to compare against what is playing.
+      if (dispatched && captures.get(id) === current) current.volume = volume;
     });
   }
 }
 
 /** Start routing a tab that is active in its window. Chrome decides whether it may be captured. */
-async function startCapture(active) {
-  if (assignments.has(active.id)) throw new Error(ASSIGNMENT_PENDING);
-  const selected = state?.tabs.find(tab => tab.id === active.id && tab.site === siteOf(active.url));
-  const channel = state?.channels.find(channel => channel.id === selected?.channelId);
+async function startCapture(id, site, active = null) {
+  if (assignments.has(id)) throw new Error(ASSIGNMENT_PENDING);
   if (!state?.preserveBrowserOutputs) throw new Error(t('enableOutputsFirst'));
+  const selected = state.tabs.find(tab => tab.id === id);
+  if (!selected || !site) throw new Error(t('activateFromTab'));
+  if (selected.site !== site) throw new Error(t('siteChangedReopen'));
+  const channel = state.channels.find(channel => channel.id === selected.channelId);
   if (!channel) throw new Error(t('chooseChannelFirst'));
-  if (starts.has(active.id)) throw new Error(t('alreadyStarting'));
-  const pending = { site: selected.site, channel: channel.id, cancelled: false };
-  starts.set(active.id, pending);
+  if (starts.has(id)) throw new Error(t('alreadyStarting'));
+  if (captures.get(id)?.capturing) return null;
+  // The popup's tab lookup is part of the activation and must be cancellable.
+  const pending = { site, channel: channel.id, cancelled: false };
+  starts.set(id, pending);
   const check = () => {
-    const latest = state?.tabs.find(candidate => candidate.id === active.id);
-    if (assignments.has(active.id)) throw new Error(ASSIGNMENT_PENDING);
-    if (pending.cancelled || !state?.preserveBrowserOutputs || latest?.site !== pending.site || latest?.channelId !== pending.channel)
+    const latest = state?.tabs.find(candidate => candidate.id === id);
+    if (assignments.has(id)) throw new Error(ASSIGNMENT_PENDING);
+    if (pending.cancelled || !state?.preserveBrowserOutputs || latest?.site !== site || latest?.channelId !== pending.channel)
       throw new Error(t('changedWhileStarting'));
     return true;
   };
   try {
+    active ??= (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+    check();
+    if (!active || active.id !== id || active.incognito || siteOf(active.url) !== site) throw new Error(t('activateFromTab'));
     await stopping;
-    await stops.get(active.id);
+    await stops.get(id);
     check();
     const deviceId = await outputFor(channel);
     check();
     // The browser grants this only for a user-activated tab. Never reuse ids.
-    const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: active.id });
+    const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: id });
     check();
-    await audio({ type: 'start', id: active.id, streamId, deviceId }, true, check);
-    if (!pending.cancelled && captures.get(active.id)?.capturing) captures.get(active.id).channelId = channel.id;
+    const volume = playbackVolume(state.tabs.find(tab => tab.id === id)?.volume);
+    await audio({ type: 'start', id, streamId, deviceId, volume, site }, true, check);
+    const captured = captures.get(id);
+    if (!pending.cancelled && captured?.capturing) {
+      captured.channelId = channel.id;
+      captured.site = site;
+      captured.volume = volume;
+    }
     return null;
-  } finally { if (starts.get(active.id) === pending) starts.delete(active.id); }
+  } finally {
+    if (starts.get(id) === pending) {
+      starts.delete(id);
+      // A volume edit during getUserMedia need not cancel the start.
+      if (captures.get(id)?.capturing) void reconcile().catch(error => { bridgeError = errorText(error); });
+    }
+  }
 }
 
 async function openPopup(windowId) {
@@ -279,12 +390,16 @@ async function openPopup(windowId) {
   try { await chrome.action.openPopup({ windowId }); return true; } catch { return false; }
 }
 
+const NOT_ACTIVATED = Symbol('not activated in the popup');
+
 /**
  * OpenXLR's Activate for one tab: bring it forward and start it as the
- * popup's Activate would. Chrome captures only a tab the user invoked the
- * extension on, so without that grant the popup opens on the tab, or the
- * row in OpenXLR says what to do in the browser. The tab list reports the
- * stage as activation: starting, popup or browser.
+ * popup's Activate would, but only for a tab the user activated in the
+ * popup in this browser session, on the same origin. Chrome would capture
+ * any tab the user merely opened the popup on, so its grant alone is not
+ * enough. For any other tab the popup opens on the tab, or the row in
+ * OpenXLR says what to do in the browser. The tab list reports the stage
+ * as activation: starting, popup or browser.
  */
 async function activateRequest(message) {
   const id = message.tabId;
@@ -292,9 +407,8 @@ async function activateRequest(message) {
   // Only a tab this browser registered, on the origin OpenXLR showed.
   if (!Number.isSafeInteger(id) || !listed || listed.site !== message.site || !state.preserveBrowserOutputs || !listed.channelId) return;
   if (requests.has(id) || starts.has(id) || assignments.has(id) || captures.get(id)?.capturing) return;
-  let tab;
-  try { tab = await chrome.tabs.get(id); } catch { return; }
-  if (!tab || tab.incognito || siteOf(tab.url) !== message.site || requests.has(id)) return;
+  // Register before the first asynchronous tab lookup so a Stop can cancel
+  // even a request that has not yet focused its tab.
   const request = { site: message.site, stage: 'starting', timer: null };
   requests.set(id, request);
   request.timer = setTimeout(() => { if (requests.get(id) === request && clearRequest(id)) scheduleRefresh(); }, REQUEST_TIMEOUT);
@@ -302,16 +416,30 @@ async function activateRequest(message) {
   if (captures.get(id)?.error) captures.set(id, { ...captures.get(id), error: null });
   scheduleRefresh();
   const current = () => requests.get(id) === request;
+  let tab;
+  try { tab = await chrome.tabs.get(id); } catch { /* The tab may have closed. */ }
+  if (!current()) return;
+  if (!tab || tab.incognito || siteOf(tab.url) !== request.site) {
+    clearRequest(id);
+    scheduleRefresh();
+    return;
+  }
   try {
     await chrome.windows.update(tab.windowId, { focused: true });
+    if (!current()) return;
     await chrome.tabs.update(id, { active: true });
     const shown = await chrome.tabs.get(id);
     if (!current()) return;
     if (!shown?.active || shown.incognito || siteOf(shown.url) !== request.site) throw new Error(t('changedWhileStarting'));
-    await startCapture(shown);
+    // The popup may have picked up this request while Chrome was focusing the tab.
+    if (starts.has(id)) return;
+    const pressed = await wasActivated(id, request.site);
+    if (!current() || starts.has(id)) return;
+    if (!pressed) throw NOT_ACTIVATED;
+    await startCapture(id, request.site, shown);
   } catch (error) {
     if (!current()) return;
-    if (notInvoked(error)) {
+    if (error === NOT_ACTIVATED || notInvoked(error)) {
       const opened = await openPopup(tab.windowId);
       if (current()) request.stage = opened ? 'popup' : 'browser';
     } else {
@@ -325,7 +453,7 @@ async function activateRequest(message) {
 async function handle(message) {
   switch (message.type) {
     case 'snapshot': return { state, error: bridgeError, startingTabs: [...starts.keys()], pendingTabs: [...assignments.keys()],
-      requestedTabs: [...requests.keys()] };
+      requestedTabs: [...requests.keys()], activeRoutes: activeRoutes() };
     case 'retry': connect(); await refreshTabs(); return { state, error: bridgeError };
     case 'enable': post({ type: 'enable', value: message.value === true }); return null;
     case 'assign': {
@@ -350,30 +478,54 @@ async function handle(message) {
       return null;
     }
     case 'start': {
-      if (assignments.has(message.id)) throw new Error(ASSIGNMENT_PENDING);
-      const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!active || active.id !== message.id || active.incognito || !siteOf(active.url)) throw new Error(t('activateFromTab'));
-      try { return await startCapture(active); }
+      const id = message.id;
+      const request = requests.get(id);
+      try {
+        const result = await startCapture(id, message.site);
+        // This is the user's own press in the popup. It lets OpenXLR start
+        // this tab again until it closes, leaves the origin or is stopped here.
+        if (captures.get(id)?.capturing) await markActivated(id, message.site);
+        return result;
+      }
       catch (error) {
-        // An activation OpenXLR asked for: tell its row what happened.
-        if (requests.has(active.id) && !starts.has(active.id)) {
-          if (notInvoked(error)) requests.get(active.id).stage = 'browser';
+        // An activation OpenXLR asked for: tell its row what happened. A
+        // popup still showing an earlier website leaves the request alone.
+        if (request && request.site === message.site && requests.get(id) === request && !starts.has(id)) {
+          if (notInvoked(error)) request.stage = 'browser';
           else {
-            clearRequest(active.id);
-            if (!captures.get(active.id)?.capturing) captures.set(active.id, { capturing: false, error: errorText(error) });
+            clearRequest(id);
+            if (!captures.get(id)?.capturing) captures.set(id, { capturing: false, error: errorText(error) });
           }
           scheduleRefresh();
         }
         throw error;
       }
     }
-    case 'stop': {
-      return stopTab(message.id);
+    case 'stop':
+      if (Number.isSafeInteger(message.id)) await Promise.all([stopTab(message.id), forgetActivation(message.id)]);
+      return null;
+    case 'stopAll': {
+      await activationsLoaded;
+      const forgotten = [...activated.keys()].map(id => forgetActivation(id));
+      await Promise.all([stopAll(), ...forgotten]);
+      return null;
+    }
+    case 'showTab': {
+      const route = reportedTabs.get(message.id);
+      if (!route || route.site !== message.site || !captures.get(message.id)?.capturing)
+        throw new Error(t('tabUnregistered'));
+      const tab = await chrome.tabs.get(route.id);
+      if (tab.incognito || siteOf(tab.url) !== route.site || !captures.get(route.id)?.capturing)
+        throw new Error(t('siteChangedReopen'));
+      await chrome.tabs.update(tab.id, { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true });
+      return null;
     }
     case 'audioStatus':
       if (!Number.isSafeInteger(message.id)) return null;
       captures.set(message.id, { capturing: message.capturing === true, error: message.error ? errorText(message.error) : null });
       if (message.capturing === true) clearRequest(message.id);
+      updateBadge();
       scheduleRefresh();
       return null;
     case 'devicesChanged': await reconcile(); return null;
@@ -389,21 +541,30 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 });
 
 chrome.tabs.onCreated.addListener(scheduleRefresh);
+chrome.tabs.onActivated.addListener(scheduleRefresh);
 chrome.tabs.onUpdated.addListener((id, changes) => {
   const previous = assignments.get(id)?.site ?? starts.get(id)?.site ?? requests.get(id)?.site ?? sites.get(id);
+  // Chrome keeps its grant across same-origin pages, and so does the press.
+  if (changes.url) void activationsLoaded.then(async () => {
+    if (activated.has(id) && siteOf(changes.url) !== activated.get(id)) await forgetActivation(id);
+  }).catch(error => { bridgeError = errorText(error); });
   if (changes.url && previous && siteOf(changes.url) !== previous) {
     clearAssignment(id);
     clearRequest(id);
     void stopTab(id).catch(error => { bridgeError = errorText(error); });
   }
-  scheduleRefresh();
+  if ('url' in changes || 'title' in changes || 'audible' in changes) scheduleRefresh();
 });
-chrome.tabs.onRemoved.addListener(id => {
+function removeTab(id) {
+  void forgetActivation(id).catch(error => { bridgeError = errorText(error); });
   clearAssignment(id);
   clearRequest(id);
-  void stopTab(id).catch(error => { bridgeError = errorText(error); });
+  if (captures.get(id)?.capturing || starts.has(id))
+    void stopTab(id).catch(error => { bridgeError = errorText(error); });
   scheduleRefresh();
-});
+}
+chrome.tabs.onRemoved.addListener(removeTab);
+chrome.tabs.onReplaced.addListener((_, removed) => removeTab(removed));
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(details => {
   connect();
@@ -416,11 +577,23 @@ chrome.runtime.onInstalled.addListener(details => {
 void (async () => {
   try {
     const existing = await audio({ type: 'snapshot' });
-    for (const tab of existing ?? []) captures.set(tab.id, { capturing: tab.capturing, error: null });
+    if (existing?.length) {
+      const liveSites = new Map((await chrome.tabs.query({}))
+        .filter(tab => !tab.incognito).map(tab => [tab.id, siteOf(tab.url)]));
+      for (const { id, site, volume, capturing } of existing) {
+        if (!capturing || !site || liveSites.get(id) !== site) {
+          await stopTab(id);
+          continue;
+        }
+        sites.set(id, site);
+        captures.set(id, { capturing, site, volume: playbackVolume(volume), error: null });
+      }
+    }
   } catch (error) {
     await stopAll(errorText(error));
   } finally {
     recovering = false;
+    updateBadge();
     connect();
   }
 })().catch(error => { bridgeError = errorText(error); });

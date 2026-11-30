@@ -6,6 +6,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -37,6 +38,8 @@ public sealed partial class SkinWindowTests
         {
             SkinsReachOpenWindowsAndTheDefaultComesBackExactly(main, options, flow);
             AnInstalledSkinIsFoundAndItsImageIsUsed(main);
+            ABuiltInSkinPaintsItsOwnImagesUnderTheSameLimits(main);
+            ARoundedSkinShapesTheWindowOnlyWhereItCanBeDrawn(main);
             ALayoutSkinTurnsTheSectionsWithoutRebuildingThem(main);
             ASwitchToMixBanksKeepsEveryViewModelAndSendsNothing(main);
             AStructuralSwitchKeepsFocusFoldsAndScrollAndLeavesNothingBehind(main);
@@ -45,24 +48,36 @@ public sealed partial class SkinWindowTests
             NeitherShippedAppearanceBreaksTheLayoutOrTheLabels(main, options, flow);
             EveryBuiltInSkinKeepsTheMainLabelsReadable(main);
             ChannelTileAlignmentWindowTests.CheckSkins();
+            HeadphoneAlignmentWindowTests.CheckSkins();
             EveryWindowWearsTheSkin(main);
+            ClipStatusAndGainLockAreVisibleInEveryBuiltInSkin();
             ACheckBoxLabelTakesItsOwnToken(options);
             IndicatorsAndMetersDrawInsideTheBoxTheyAreGiven();
             AMeterIsColouredByPositionAndNotByItsReading();
             AContinuousBarIsWholeWhereItsZonesMeet();
             AnUprightMeterFillsFromTheBottomOnTheSameScale();
+            AFixedCellWidthKeepsEveryGapTheSame();
             ButtonsCarryTheirStateInTheirLettering(main);
             EveryRectangularControlWearsTheSameFace(main, options);
             EveryKeyIsDrawnLikeTheMuteKey();
             TheApplicationsWindowKeepsItsBottomControlsReachable();
             ThePluginBypassKeyIsLegibleInBothAppearances();
-            TheOptionsColumnsCarryABalancedShareOfTheCards(options);
+            LampKeysAndCheckKeysWearTheSkinsFaces();
+            TheHiFiSkinsLetterInTheirBundledTypeface();
+            TheVfdSkinsLetterInTheirBundledSegmentFace();
+            ASkinOpensTheUIAtItsOwnSize(main);
+            TheOptionsTabsWearTheSkin(options);
             TheWindowActuallyRepaintsWhenTheSkinChanges(main);
             ASkinCanLeaveTheBindingOut();
+            TheInputReadoutsWearTheSkin();
             CaptureChainsUseTheRackAndMatrixParts();
+            SoundboardWindowTests.CheckSkins();
+            VoiceChangerWindowTests.CheckSkins();
+            DynamicsWindowTests.CheckSkins();
             AnAdditionalUnitsControlsFollowTheStripsOwnParts();
             AppearanceModeWindowTests.Check(main, options, flow);
             TouchControlsWindowTests.Check(main, options, flow);
+            AudioClockWindowTests.Check(main, options, flow);
         });
     }
 
@@ -166,6 +181,196 @@ public sealed partial class SkinWindowTests
             Environment.SetEnvironmentVariable("XDG_DATA_HOME", oldHome);
             Environment.SetEnvironmentVariable("XDG_DATA_DIRS", oldDirs);
             Directory.Delete(data, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// A built-in skin's images, compiled in beside its document (the test
+    /// assembly's fixtures, under the application's names): the image is
+    /// decoded from its resource, and the limits an installed skin is held to
+    /// hold here too. The megapixel budget is counted per token that uses an
+    /// image, so one 4 megapixel file named five times fits four times.
+    /// </summary>
+    private static void ABuiltInSkinPaintsItsOwnImagesUnderTheSameLimits(MainWindow main)
+    {
+        SkinEntry[] fixtures = [.. SkinCatalog.BuiltIn(typeof(SkinWindowTests).Assembly)];
+        try
+        {
+            Assert.Empty(SkinService.Apply(Assert.Single(fixtures, e => e.Id == "embedded-art")));
+            Pump(main);
+            Border tile = main.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("tile"));
+            var brush = Assert.IsType<ImageBrush>(tile.Background);
+            Assert.Equal(new Size(16, 12), ((IImage)brush.Source!).Size);
+            Assert.Equal(Stretch.Fill, brush.Stretch);
+
+            SkinEntry limits = Assert.Single(fixtures, e => e.Id == "embedded-limits");
+            IReadOnlyList<string> errors = SkinService.Apply(limits);
+            Pump(main);
+            string[] big = ["Ox.Window.Background", "Ox.Card.Background", "Ox.Tile.Background", "Ox.Dialog.Background", "Ox.Badge.Background"];
+            Assert.Equal(4, big.Count(name => Application.Current!.Resources[name] is ImageBrush));
+            Assert.Contains(errors, e => e.EndsWith("the skin's images together are over the 16 megapixel budget.", StringComparison.Ordinal));
+            Assert.Contains(errors, e => e == "Ox.Divider: \"art/huge.png\" is 5000 by 5000; a skin image is at most 4096 pixels a side.");
+            Assert.Contains(errors, e => e == "Ox.Danger.Background: \"art/fake.png\" is not a PNG or JPEG image.");
+            Assert.Contains(errors, e => e == "Ox.Danger.Foreground: \"art/missing.png\" is missing, or it is a link out of the skin's folder.");
+            // Each refused image leaves its token at the default.
+            Assert.IsNotType<ImageBrush>(Application.Current!.Resources["Ox.Divider"]);
+            Assert.IsNotType<ImageBrush>(Application.Current.Resources["Ox.Danger.Background"]);
+        }
+        finally
+        {
+            SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+            Pump(main);
+        }
+    }
+
+    /// <summary>
+    /// A skin asking for the rounded outline. Xvfb has no compositor, so the
+    /// platform reports no transparency and the window must stay exactly the
+    /// rectangle it was, with nothing reported. The shaped path is then
+    /// reached through the frame's transparency seam: the content moves into
+    /// the frame unchanged, the platform's decorations go, the corners are
+    /// transparent, the caption and edges are there, a maximised window goes
+    /// square, and taking the skin off gives the window back as it was.
+    /// </summary>
+    private static void ARoundedSkinShapesTheWindowOnlyWhereItCanBeDrawn(MainWindow main)
+    {
+        SkinReadResult read = SkinReader.Read("rounded-test", """
+            {"schema":1,"name":"Rounded","window":{"shape":"rounded"},"tokens":{
+              "Ox.Window.Background":"#203040",
+              "Ox.Window.CornerRadius":20,
+              "Ox.Window.BorderBrush":"#ff0000",
+              "Ox.Window.BorderThickness":1
+            }}
+            """, SkinOrigin.User, null);
+        Assert.True(read.Ok, string.Join("; ", read.Errors));
+        var rounded = new SkinEntry(read.Package!, []);
+
+        object? content = main.Content;
+        IBrush? background = main.Background;
+        Assert.Equal(WindowOutline.System, main.Frame.Outline);
+        Assert.False(main.IsSet(Window.TransparencyLevelHintProperty));
+        try
+        {
+            // The fallback: no compositor here, so the rectangle, silently.
+            Assert.NotEqual(WindowTransparencyLevel.Transparent, main.ActualTransparencyLevel);
+            Assert.Empty(SkinService.Apply(rounded));
+            Pump(main);
+            Assert.Equal(WindowOutline.System, main.Frame.Outline);
+            Assert.Same(content, main.Content);
+            Assert.Equal(WindowDecorations.Full, main.WindowDecorations);
+            Assert.False(main.IsSet(Window.WindowDecorationsProperty));
+            Assert.Null(main.Frame.Frame);
+            Assert.Empty(SkinService.Errors);
+
+            // Where the platform can draw it.
+            WindowFrame.TransparencyProbe = _ => true;
+            main.Frame.Update();
+            Pump(main);
+            Assert.Equal(WindowOutline.Rounded, main.Frame.Outline);
+            Border frame = Assert.IsType<Border>(main.Content);
+            Assert.Same(frame, main.Frame.Frame);
+            Assert.Contains(frame, ((Visual)content!).GetVisualAncestors());
+            Assert.Equal(WindowDecorations.None, main.WindowDecorations);
+            Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(main.Background).Color);
+            Assert.Equal(new CornerRadius(20), frame.CornerRadius);
+            Assert.Equal(new Thickness(1), frame.BorderThickness);
+            Assert.True(frame.ClipToBounds);
+            // The caption keeps clear of the corners, and the content of the curve.
+            Assert.Equal(20, main.Frame.Caption!.Margin.Left);
+            Assert.Equal(20, main.Frame.Caption.Margin.Right);
+
+            Button Caption(string name) => main.Frame.Caption!.Children.OfType<Button>().Single(b => b.Name == name);
+            Assert.Equal(Localizer.Text("MinimizeWindow"), Avalonia.Automation.AutomationProperties.GetName(Caption("WindowMinimize")));
+            Assert.Equal(Localizer.Text("MaximizeWindow"), Avalonia.Automation.AutomationProperties.GetName(Caption("WindowMaximize")));
+            Assert.Equal(Localizer.Text("Close"), Avalonia.Automation.AutomationProperties.GetName(Caption("WindowClose")));
+            Panel edges = main.Frame.Edges!;
+            Assert.True(edges.IsVisible);
+            Assert.Equal(8, edges.Children.Count);
+            Assert.Equal(Enum.GetValues<WindowEdge>().Order(), edges.Children.Select(c => (WindowEdge)c.Tag!).Order());
+            Assert.All(edges.Children, c => Assert.NotNull(c.Cursor));
+            // The header and every section are still where they were, inside the frame.
+            Assert.Contains(frame, main.HeaderCard.GetVisualAncestors());
+
+            // Outside the curve the desktop shows through; inside it, the
+            // window's own ground.
+            var size = new PixelSize((int)frame.Bounds.Width, (int)frame.Bounds.Height);
+            byte[] pixels = Read(frame, size);
+            // BGRA, so the alpha is the fourth byte of a pixel.
+            byte Alpha(int x, int y) => pixels[(y * size.Width + x) * 4 + 3];
+            Assert.Equal(0, Alpha(0, 0));
+            Assert.Equal(0, Alpha(size.Width - 1, 0));
+            Assert.Equal(0, Alpha(0, size.Height - 1));
+            Assert.Equal(0, Alpha(size.Width - 1, size.Height - 1));
+            int middle = (12 * size.Width + size.Width / 2) * 4;
+            Assert.Equal(Color.Parse("#203040"),
+                Color.FromArgb(pixels[middle + 3], pixels[middle + 2], pixels[middle + 1], pixels[middle]));
+
+            // Maximised or full screen: square corners, no resize edges, and
+            // the button restores. Xvfb has no window manager, so the platform
+            // keeps every window normal; the state reaches the frame through
+            // its seam instead.
+            foreach (WindowState full in new[] { WindowState.Maximized, WindowState.FullScreen })
+            {
+                WindowFrame.StateProbe = _ => full;
+                main.Frame.Update();
+                Pump(main);
+                Assert.Equal(WindowOutline.Square, main.Frame.Outline);
+                Assert.Equal(default, frame.CornerRadius);
+                Assert.Equal(default, frame.BorderThickness);
+                Assert.False(edges.IsVisible);
+                Assert.Same(frame, main.Content);
+            }
+            WindowFrame.StateProbe = _ => WindowState.Maximized;
+            main.Frame.Update();
+            Assert.Equal(Localizer.Text("RestoreWindow"), Avalonia.Automation.AutomationProperties.GetName(Caption("WindowMaximize")));
+            // And back: the corners, the edges and the button's name return.
+            WindowFrame.StateProbe = null;
+            main.Frame.Update();
+            Pump(main);
+            Assert.Equal(WindowOutline.Rounded, main.Frame.Outline);
+            Assert.Equal(new CornerRadius(20), frame.CornerRadius);
+            Assert.True(edges.IsVisible);
+            Assert.Equal(Localizer.Text("MaximizeWindow"), Avalonia.Automation.AutomationProperties.GetName(Caption("WindowMaximize")));
+            // The buttons ask the platform; here it answers normal, and the
+            // frame stays as it is.
+            Caption("WindowMaximize").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump(main);
+            Assert.Equal(WindowOutline.Rounded, main.Frame.Outline);
+
+            // Close is the window's own, on a window of its own so the mixer
+            // stays open for the rest of the run.
+            var other = new Window { Width = 320, Height = 200, Content = new TextBlock { Text = "x" } };
+            using (var otherFrame = new WindowFrame(other))
+            {
+                other.Show();
+                Pump(other);
+                Assert.Equal(WindowOutline.Rounded, otherFrame.Outline);
+                Button Other(string name) => otherFrame.Caption!.Children.OfType<Button>().Single(b => b.Name == name);
+                Other("WindowMinimize").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Pump(other);
+                bool closed = false;
+                other.Closed += (_, _) => closed = true;
+                Other("WindowClose").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Pump(main);
+                Assert.True(closed, "the caption's close did not close the window");
+            }
+
+            // Another skin gives the window back exactly as it was.
+            SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+            Pump(main);
+            Assert.Equal(WindowOutline.System, main.Frame.Outline);
+            Assert.Same(content, main.Content);
+            Assert.Null(frame.Child is Panel p ? p.Children.OfType<DockPanel>().Single().Children.OfType<Decorator>().Single().Child : null);
+            Assert.False(main.IsSet(Window.WindowDecorationsProperty));
+            Assert.False(main.IsSet(Window.TransparencyLevelHintProperty));
+            Assert.Equal(background?.ToString(), main.Background?.ToString());
+        }
+        finally
+        {
+            WindowFrame.TransparencyProbe = null;
+            WindowFrame.StateProbe = null;
+            SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+            Pump(main);
         }
     }
 
@@ -336,7 +541,7 @@ public sealed partial class SkinWindowTests
             while (!stop.IsCancellationRequested)
             {
                 JsonNode command = await SocketTestServer.Receive(socket, stop);
-                if (command["cmd"]?.GetValue<string>() != "auth") commands.Enqueue(command["cmd"]!.GetValue<string>());
+                commands.Enqueue(command["cmd"]!.GetValue<string>());
                 if (command["requestId"] is { } requestId)
                     await SocketTestServer.Send(socket, new { type = "commandResult", requestId = requestId.GetValue<string>() }, stop);
             }
@@ -497,6 +702,52 @@ public sealed partial class SkinWindowTests
     }
 
     /// <summary>
+    /// A meter with a fixed cell width holds as many cells as fit, all one
+    /// width, with every gap the skin's gap: the pixels left over go to the
+    /// ends, never into a gap, where a wider one reads as a dead cell.
+    /// </summary>
+    private static void AFixedCellWidthKeepsEveryGapTheSame()
+    {
+        var meter = new LevelMeter
+        {
+            Presentation = MeterPresentation.Segmented, Segments = 32, SegmentGap = 2, SegmentWidth = 3, Level = 1,
+            Width = 105, Height = 6, CornerRadius = new CornerRadius(0),
+            Track = new SolidColorBrush(Color.FromRgb(0x10, 0x10, 0x10)),
+            Fill = new SolidColorBrush(Color.FromRgb(0x3e, 0xcf, 0x7a)),
+            Warning = new SolidColorBrush(Color.FromRgb(0x3e, 0xcf, 0x7a)),
+            Hot = new SolidColorBrush(Color.FromRgb(0x3e, 0xcf, 0x7a)),
+        };
+        var host = new Border { Background = new SolidColorBrush(Color.FromRgb(0, 0, 0)), Child = meter };
+        var probe = new Window { Content = host, Width = 105, Height = 6, WindowDecorations = WindowDecorations.None };
+        probe.Show();
+        Layout(probe, 105, 6);
+        try
+        {
+            var size = new PixelSize((int)host.Bounds.Width, (int)host.Bounds.Height);
+            byte[] pixels = Read(host, size);
+            int row = size.Height / 2;
+            var runs = new List<(int Start, int End)>();
+            bool inRun = false;
+            for (int x = 0; x < size.Width; x++)
+            {
+                int i = (row * size.Width + x) * 4;
+                bool lit = pixels[i + 1] > 0x60;
+                if (lit && !inRun) { runs.Add((x, x)); inRun = true; }
+                else if (lit) runs[^1] = (runs[^1].Start, x);
+                else inRun = false;
+            }
+            // 105 pixels hold 21 cells of 3 with 20 gaps of 2, one pixel over.
+            Assert.Equal(21, runs.Count);
+            Assert.All(runs, r => Assert.Equal(3, r.End - r.Start + 1));
+            int[] gaps = [.. runs.Zip(runs.Skip(1), (a, b) => b.Start - a.End - 1)];
+            Assert.True(gaps.All(g => g == 2), $"gaps came out uneven: {string.Join(",", gaps)}");
+            Assert.InRange(runs[0].Start, 0, 1);
+            Assert.InRange(size.Width - 1 - runs[^1].End, 0, 1);
+        }
+        finally { probe.Close(); }
+    }
+
+    /// <summary>
     /// An upright meter reads the scale a flat one does, turned: cells of whole
     /// pixels from the bottom edge up, the top cell of a full meter in the hot
     /// colour, and a continuous bar lit from the bottom to its level.
@@ -536,7 +787,7 @@ public sealed partial class SkinWindowTests
             Assert.Equal(size.Height - 1, runs[0].Start);     // the bottom cell is not shaved
             Assert.True(runs[^1].End > size.Height / 2 - 8, "the lit cells run up from the bottom, not down from the top");
             int[] heights = [.. runs.Select(r => r.Start - r.End + 1)];
-            Assert.True(heights.Max() - heights.Min() <= 1, $"cells came out uneven: {string.Join(",", heights)}");
+            Assert.True(heights.Max() == heights.Min(), $"cells came out uneven: {string.Join(",", heights)}");
 
             meter.Level = 1;
             Layout(probe, 7, 140);
@@ -669,7 +920,12 @@ public sealed partial class SkinWindowTests
                 Assert.True(focusable.IsFocused, $"focus was refused in {id}");
 
                 Capture(main, $"mixer-{id}");
-                Capture(options, $"options-{id}");
+                foreach (OptionsTab tab in Enum.GetValues<OptionsTab>())
+                {
+                    OptionsTabsWindowTests.Show(options, tab);
+                    Pump(options);
+                    Capture(options, $"options-{id}-{tab.ToString().ToLowerInvariant()}");
+                }
                 Capture(flow, $"flow-{id}");
             }
             SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
@@ -693,22 +949,38 @@ public sealed partial class SkinWindowTests
     /// </summary>
     private static void EveryBuiltInSkinKeepsTheMainLabelsReadable(MainWindow main)
     {
-        foreach (SkinEntry entry in new[] { new SkinEntry(SkinPackage.Default, []) }.Concat(SkinCatalog.BuiltIn()))
+        try
         {
-            SkinEntry skin = entry.Package.Layout is null
-                ? entry
-                : entry with { Package = entry.Package with { Id = entry.Id + "-palette", Layout = null } };
-            Assert.Empty(SkinService.Apply(skin));
-            foreach (double width in new[] { 640d, 1040 })
+            foreach (SkinEntry entry in new[] { new SkinEntry(SkinPackage.Default, []) }.Concat(SkinCatalog.BuiltIn()))
             {
-                Layout(main, width, 900);
+                SkinEntry skin = entry.Package.Layout is null
+                    ? entry
+                    : entry with { Package = entry.Package with { Id = entry.Id + "-palette", Layout = null } };
+                SkinService.ApplyTextSize(100);
+                Assert.Empty(SkinService.Apply(skin));
+                double normal = (double)main.FindResource("Ox.Label.FontSize")!;
+                foreach (double width in new[] { 640d, 1040, 2560 })
+                {
+                    Layout(main, width, 900);
+                    MainWindowLabelTests.Check(main);
+                    WindowLayoutTests.AssertMonitorMute(main);
+                    if (width == 640) MainWindowLabelTests.CheckLongDeviceLabels(main);
+                    Capture(main, $"labels-{skin.Id}-{width}");
+                }
+                SkinService.ApplyTextSize(80);
+                Assert.Equal(normal * .8, (double)main.FindResource("Ox.Label.FontSize")!, .01);
+                SkinService.ApplyTextSize(120);
+                Layout(main, 640, 900);
+                Assert.Equal(normal * 1.2, (double)main.FindResource("Ox.Label.FontSize")!, .01);
                 MainWindowLabelTests.Check(main);
                 WindowLayoutTests.AssertMonitorMute(main);
-                if (width == 640) MainWindowLabelTests.CheckLongDeviceLabels(main);
-                Capture(main, $"labels-{skin.Id}-{width}");
             }
         }
-        SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+        finally
+        {
+            SkinService.ApplyTextSize(100);
+            SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+        }
     }
 
     /// <summary>Keep the smallest measurement of one kind of control per skin.</summary>
@@ -820,6 +1092,84 @@ public sealed partial class SkinWindowTests
         Assert.True(fader.Value < restored, "the keyboard stopped working after the skin was taken off");
     }
 
+    private static void ClipStatusAndGainLockAreVisibleInEveryBuiltInSkin()
+    {
+        var client = new DaemonClient();
+        var vm = new MainViewModel(client);
+        JsonNode state = CaptureInputWindowTests.State();
+        state["state"] ??= new JsonObject();
+        state["state"]!["gainLocked"] = true;
+        CaptureInputWindowTests.Apply(vm, state);
+        var setup = new MicSetupViewModel(client, "xlr1") { Unit = vm.UnitInput1, Step = MicSetupStep.Level };
+        var window = new MicSetupWindow { DataContext = setup };
+        window.Show();
+        try
+        {
+            var status = window.FindControl<TextBlock>("MicSetupClipStatus")!;
+            var reset = window.FindControl<Button>("MicSetupClip")!;
+            var led = window.FindControl<StatusLed>("MicSetupClipLed")!;
+            var gainLock = window.FindControl<CheckBox>("MicSetupGainLock")!;
+            foreach (SkinEntry skin in SkinCatalog.BuiltIn())
+            {
+                Assert.Empty(SkinService.Apply(skin));
+                setup.ApplyInputLevel(new JsonArray(.5, .8, 1));
+                Pump(window);
+                Assert.Equal(Localizer.Text("MicSetupClipLit"), status.Text);
+                Assert.True(reset.IsEnabled && led.IsOn, skin.Id);
+                Assert.True(gainLock.IsEffectivelyVisible && gainLock.IsChecked == true, skin.Id);
+                Assert.False(window.FindControl<Slider>("MicSetupUnitGain")!.IsEnabled);
+                AssertInside(status, window, skin.Id);
+                AssertInside(reset, window, skin.Id);
+
+                reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump(window);
+                Assert.Equal(Localizer.Text("MicSetupClipDark"), status.Text);
+                Assert.False(reset.IsEnabled || led.IsOn, skin.Id);
+            }
+        }
+        finally
+        {
+            window.Close();
+            client.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+        }
+    }
+
+    /// <summary>A Mic setup on its Listen step with a session, a take and every note showing, so the skin reaches them all.</summary>
+    private static MicSetupViewModel ListeningSetup(DaemonClient client)
+    {
+        var check = new MicSetupViewModel(client, "xlr1") { Step = MicSetupStep.Listen, ProDirect = true };
+        check.Apply(JsonNode.Parse("""{"channel":"xlr1","mode":"looping","seconds":1.5,"error":"A refusal","raw":true,"take":1,"monitorLatencyMs":42}"""));
+        check.ApplyTake(JsonNode.Parse("""{"type":"soundCheckTake","channel":"xlr1","take":1,"seconds":1.5,"peaks":[0.1,0.5,0.9,0.3]}"""));
+        check.ApplyPosition(new JsonArray(0.4));
+        return check;
+    }
+
+    /// <summary>
+    /// A Mic setup on its Shape step with the unit's filters, XLR 1's software
+    /// ones, an EQ, a preset status and the chain's plugins showing.
+    /// </summary>
+    private static MicSetupViewModel ShapingSetup(MainViewModel vm, DaemonClient client, MicEqViewModel eq)
+    {
+        var noise = new MicNoiseViewModel(client, "xlr1", "XLR 1");
+        noise.Apply(System.Text.Json.Nodes.JsonNode.Parse("""
+            {"enabled":true,"engine":"rnnoise","strength":30,"engines":["rnnoise","deepfilternet"],
+             "active":"rnnoise","latencyMs":30,"available":true,"error":null}
+            """));
+        var check = new MicSetupViewModel(client, "xlr1", vm.Inserts) { Unit = vm.UnitInput1, Software = vm, Eq = eq, Noise = noise };
+        check.Place(MicSetupUnitKind.XlrJack, "Elgato Wave XLR Pro", 1);
+        check.Step = MicSetupStep.Shape;
+        return check;
+    }
+
+    /// <summary>A Mic setup on its Position step for a microphone on an XLR jack, with phantom power to switch.</summary>
+    private static MicSetupViewModel PlacingSetup(MainViewModel vm, DaemonClient client)
+    {
+        var check = new MicSetupViewModel(client, "xlr1") { Unit = vm.UnitInput1 };
+        check.Place(MicSetupUnitKind.XlrJack, "Elgato Wave XLR Pro", 1);
+        return check;
+    }
+
     /// <summary>
     /// The windows the mixer opens on demand, each built and checked: no
     /// surface is left with the shipped colour, and no text is left with no
@@ -829,6 +1179,7 @@ public sealed partial class SkinWindowTests
     {
         var vm = (MainViewModel)main.DataContext!;
         var client = new DaemonClient();
+        using var eq = new MicEqViewModel(client, "xlr1", "XLR 1");
         vm.ApplyWaveInterfaces(JsonNode.Parse("""
             [{"id":"0fd9:00b4@0123456789abcdef","name":"Elgato Wave XLR Pro (1-2)","active":false,"enabled":true,"connected":true,
               "captureHint":"Wave_XLR_Pro_A1-","captureModelHint":"","warning":"A unit warning",
@@ -845,6 +1196,10 @@ public sealed partial class SkinWindowTests
             ("layout", new MixerSetupWindow { DataContext = vm }),
             ("exclusive-groups", new ExclusiveGroupsWindow(vm)),
             ("ducking", new DuckingWindow { DataContext = vm.Ducking }),
+            ("soundboard", new SoundboardWindow { DataContext = vm.Soundboard }),
+            ("voice-changer", new VoiceChangerWindow { DataContext = vm.VoiceChanger }),
+            ("compressor", new DynamicsWindow { DataContext = new MicDynamicsViewModel(client, MicDynamicsViewModel.CompressorKind, "xlr1", "XLR 1") }),
+            ("expander", new DynamicsWindow { DataContext = new MicDynamicsViewModel(client, MicDynamicsViewModel.ExpanderKind, "xlr1", "XLR 1") }),
             ("mix-inserts", new MixInsertsWindow { DataContext = vm.Mixes[0].Inserts }),
             ("insert-controls", new InsertControlsWindow { DataContext = vm.Inserts.Items[0] }),
             ("plugin-picker", new PluginPickerWindow { DataContext = vm.Inserts }),
@@ -852,9 +1207,14 @@ public sealed partial class SkinWindowTests
             ("effect-workflow", new EffectWorkflowWindow { DataContext = vm.Inserts }),
             ("native-editors", new NativeEditorRulesWindow()),
             ("plugin-folders", new PluginFoldersWindow()),
-            ("sound-check", new SoundCheckWindow { DataContext = vm.Inserts.SoundCheck }),
+            ("mic-setup", new MicSetupWindow { DataContext = vm.Inserts.MicSetup }),
+            ("mic-setup-listen", new MicSetupWindow { DataContext = ListeningSetup(client) }),
+            ("mic-setup-position", new MicSetupWindow { DataContext = PlacingSetup(vm, client) }),
+            ("mic-setup-shape", new MicSetupWindow { DataContext = ShapingSetup(vm, client, eq) }),
             ("updates", new UpdatesWindow { DataContext = vm.Updates }),
             ("wave-interfaces", new WaveInterfacesWindow(vm)),
+            ("hardware-mixing", new HardwareMixingWindow(new HardwareMixingConfirmViewModel(vm.HardwareMixing))),
+            ("led-ring", new LedRingWindow(vm.LedRing)),
         ];
         try
         {
@@ -895,6 +1255,7 @@ public sealed partial class SkinWindowTests
     /// </summary>
     private static void ACheckBoxLabelTakesItsOwnToken(OptionsWindow options)
     {
+        OptionsTabsWindowTests.Show(options, OptionsTab.General);
         CheckBox box = options.GetVisualDescendants().OfType<CheckBox>().First();
         Color shipped = ((ISolidColorBrush)box.Foreground!).Color;
         try
@@ -961,44 +1322,47 @@ public sealed partial class SkinWindowTests
         SkinService.Apply(SkinCatalog.Find("opendeck")!);
         var ground = new SolidColorBrush(Color.FromRgb(0, 0, 0));
 
-        // The lamp, with the widest halo a skin may ask for, inside a host that
-        // leaves a margin all round. Anything painted in that margin is a part
-        // of the indicator a real window would have cut off.
-        var led = new StatusLed
+        // The lamp and the lens, with the widest halo a skin may ask for, inside
+        // a host that leaves a margin all round. Anything painted in that margin
+        // is a part of the indicator a real window would have cut off.
+        foreach (LedPresentation presentation in new[] { LedPresentation.Lamp, LedPresentation.Lens })
         {
-            IsOn = true, Presentation = LedPresentation.Lamp, Width = 11, Height = 11,
-            OnBrush = new SolidColorBrush(Color.FromRgb(0x3e, 0xcf, 0x7a)),
-            Bezel = new SolidColorBrush(Color.FromRgb(0x0a, 0x0b, 0x0d)),
-            BezelThickness = 1.5, Glow = 1, CoreScale = 0.55,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-        };
-        const int margin = 8;
-        var host = new Border { Background = ground, Padding = new Thickness(margin), Child = led };
-        var probe = new Window { Content = host, Width = 11 + margin * 2, Height = 11 + margin * 2, WindowDecorations = WindowDecorations.None };
-        probe.Show();
-        Layout(probe, 11 + margin * 2, 11 + margin * 2);
-        try
-        {
-            var size = new PixelSize((int)host.Bounds.Width, (int)host.Bounds.Height);
-            byte[] pixels = Read(host, size);
-            Rect box = new(led.TranslatePoint(default, host)!.Value, led.Bounds.Size);
-            var outside = new List<string>();
-            for (int y = 0; y < size.Height; y++)
-                for (int x = 0; x < size.Width; x++)
-                {
-                    int i = (y * size.Width + x) * 4;
-                    if (pixels[i] == 0 && pixels[i + 1] == 0 && pixels[i + 2] == 0) continue;
-                    if (x + 1 <= box.X || x >= box.Right || y + 1 <= box.Y || y >= box.Bottom)
-                        outside.Add($"({x},{y})");
-                }
-            Assert.True(outside.Count == 0,
-                $"the lamp painted {outside.Count} pixels outside its {box} box: {string.Join(" ", outside.Take(8))}");
-            // And it did paint something, so the check above is not vacuous.
-            Assert.Contains(Enumerable.Range(0, size.Width * size.Height),
-                i => pixels[i * 4] != 0 || pixels[i * 4 + 1] != 0 || pixels[i * 4 + 2] != 0);
+            var led = new StatusLed
+            {
+                IsOn = true, Presentation = presentation, Width = 11, Height = 11,
+                OnBrush = new SolidColorBrush(Color.FromRgb(0x3e, 0xcf, 0x7a)),
+                Bezel = new SolidColorBrush(Color.FromRgb(0x0a, 0x0b, 0x0d)),
+                BezelThickness = 1.5, Glow = 1, CoreScale = 0.55,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            };
+            const int margin = 8;
+            var host = new Border { Background = ground, Padding = new Thickness(margin), Child = led };
+            var probe = new Window { Content = host, Width = 11 + margin * 2, Height = 11 + margin * 2, WindowDecorations = WindowDecorations.None };
+            probe.Show();
+            Layout(probe, 11 + margin * 2, 11 + margin * 2);
+            try
+            {
+                var size = new PixelSize((int)host.Bounds.Width, (int)host.Bounds.Height);
+                byte[] pixels = Read(host, size);
+                Rect box = new(led.TranslatePoint(default, host)!.Value, led.Bounds.Size);
+                var outside = new List<string>();
+                for (int y = 0; y < size.Height; y++)
+                    for (int x = 0; x < size.Width; x++)
+                    {
+                        int i = (y * size.Width + x) * 4;
+                        if (pixels[i] == 0 && pixels[i + 1] == 0 && pixels[i + 2] == 0) continue;
+                        if (x + 1 <= box.X || x >= box.Right || y + 1 <= box.Y || y >= box.Bottom)
+                            outside.Add($"({x},{y})");
+                    }
+                Assert.True(outside.Count == 0,
+                    $"the {presentation} painted {outside.Count} pixels outside its {box} box: {string.Join(" ", outside.Take(8))}");
+                // And it did paint something, so the check above is not vacuous.
+                Assert.Contains(Enumerable.Range(0, size.Width * size.Height),
+                    i => pixels[i * 4] != 0 || pixels[i * 4 + 1] != 0 || pixels[i * 4 + 2] != 0);
+            }
+            finally { probe.Close(); }
         }
-        finally { probe.Close(); }
 
         // The meter's cells: every one a whole number of pixels, the first
         // starting at the left edge, the last reaching the right one.
@@ -1033,7 +1397,7 @@ public sealed partial class SkinWindowTests
             Assert.Equal(10, runs.Count);                    // half of twenty cells
             Assert.Equal(0, runs[0].Start);                  // the first cell is not shaved
             int[] widths = [.. runs.Select(r => r.End - r.Start + 1)];
-            Assert.True(widths.Max() - widths.Min() <= 1,
+            Assert.True(widths.Max() == widths.Min(),
                 $"cells came out uneven: {string.Join(",", widths)}");
 
             // With the meter full, the last cell has to reach the right edge,
@@ -1329,27 +1693,29 @@ public sealed partial class SkinWindowTests
                 .Where(c => c is Button or ToggleButton or DropDownButton
                             && c is not RepeatButton and not CheckBox and not RadioButton
                             && c.IsEffectivelyVisible
+                            // Its own template's presenter: a header strip holds
+                            // a hidden handle whose template may be applied too.
                             && c.GetVisualDescendants().OfType<ContentPresenter>()
-                                .Any(p => p.Name == "PART_ContentPresenter"))];
+                                .Any(p => p.Name == "PART_ContentPresenter" && p.TemplatedParent == c))];
 
         static IBrush? Gloss(Control c) => c.GetVisualDescendants().OfType<Border>()
             .FirstOrDefault(b => b.Name == "Bevel")?.Background;
 
         SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
         Layout(main, 1040, 900);
-        Layout(options, 980, options.Height);
-        foreach (Control control in Rectangular(main).Concat(Rectangular(options)))
+        Layout(options, OptionsWindow.DesignWidth, options.Height);
+        foreach (Control control in Rectangular(main).Concat(OptionsTabsWindowTests.InEveryTab(options, Rectangular)))
             Assert.True(Gloss(control) is null,
                 $"the shipped appearance gave a {control.GetType().Name} a raised face");
 
         SkinService.Apply(SkinCatalog.Find("opendeck")!);
         Layout(main, 1040, 900);
-        Layout(options, 980, options.Height);
+        Layout(options, OptionsWindow.DesignWidth, options.Height);
 
         var kinds = new HashSet<string>();
         var flat = new List<string>();
         IBrush? shared = null;
-        foreach (Control control in Rectangular(main).Concat(Rectangular(options)))
+        foreach (Control control in Rectangular(main).Concat(OptionsTabsWindowTests.InEveryTab(options, Rectangular)))
         {
             string what = $"{control.GetType().Name} \"{(control as ContentControl)?.Content}\"";
             IBrush? gloss = Gloss(control);
@@ -1542,6 +1908,7 @@ public sealed partial class SkinWindowTests
     private static void TheApplicationsWindowKeepsItsBottomControlsReachable()
     {
         var vm = new MainViewModel(new DaemonClient());
+        AppRoutingViewModelTests.Report(vm, true);
         // More applications than could ever fit, with labels long enough to
         // push the rows wide as well as deep.
         for (int i = 0; i < 60; i++)
@@ -1576,6 +1943,10 @@ public sealed partial class SkinWindowTests
                         .First(b => (b.Content as string) == Localizer.Text("Close"));
                     ComboBox picker = window.FindControl<ComboBox>("InstalledPicker")!;
                     ScrollViewer list = window.FindControl<ScrollViewer>("KnownApps")!;
+                    CheckBox automatic = window.FindControl<CheckBox>("RouteAppsByDefault")!;
+                    Assert.True(automatic.IsEffectivelyVisible);
+                    Assert.True(automatic.IsChecked);
+                    Assert.Contains(list, automatic.GetVisualAncestors());
 
                     foreach (Control control in new Control[] { add, close, picker })
                     {
@@ -1602,6 +1973,282 @@ public sealed partial class SkinWindowTests
             finally { window.Close(); }
         }
         SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+    }
+
+    /// <summary>
+    /// The Hi-Fi skins name Fira Sans Condensed, which the UI carries
+    /// itself: the name reaches the bundled copy, so the skins letter the same
+    /// on a machine without the font installed, as the test machines are.
+    /// </summary>
+    private static void TheHiFiSkinsLetterInTheirBundledTypeface()
+    {
+        foreach (string id in new[] { "hifi", "hifi-amber", "hifi-classic" })
+        {
+            SkinEntry skin = SkinCatalog.Find(id)!;
+            Assert.Empty(skin.Errors);
+            Assert.Empty(SkinService.Apply(skin));
+            var family = (FontFamily)Application.Current!.FindResource("Ox.Font.Family")!;
+            Assert.True(FontManager.Current.TryGetGlyphTypeface(new Typeface(family, FontStyle.Normal, FontWeight.SemiBold), out GlyphTypeface? face),
+                $"{id}: no typeface for {family}");
+            // The bundled copy, whether or not the machine has the font
+            // installed: the family names the collection's key, which resolves
+            // there or nowhere. A face past the four classic styles keeps its
+            // weight in the font's own family name.
+            Assert.Equal(BundledFonts.CollectionKey, family.Key?.Source.OriginalString);
+            Assert.StartsWith("Fira Sans Condensed", face!.FamilyName, StringComparison.Ordinal);
+            Assert.Equal(FontWeight.SemiBold, face.Weight);
+        }
+        SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+    }
+
+    /// <summary>
+    /// The VFD skins letter in OpenXLR Segment 14, which the UI carries
+    /// itself, with a space as wide as a cell so words stay apart, a point
+    /// narrower than a cell and an ellipsis of its own for cut lettering.
+    /// </summary>
+    private static void TheVfdSkinsLetterInTheirBundledSegmentFace()
+    {
+        foreach (string id in new[] { "vfd-amber", "vfd-blue", "vfd-classic" })
+        {
+            SkinEntry skin = SkinCatalog.Find(id)!;
+            Assert.Empty(skin.Errors);
+            Assert.Empty(SkinService.Apply(skin));
+            var family = (FontFamily)Application.Current!.FindResource("Ox.Font.Family")!;
+            Assert.True(FontManager.Current.TryGetGlyphTypeface(new Typeface(family), out GlyphTypeface? face),
+                $"{id}: no typeface for {family}");
+            // No machine has the face installed, so a face of that name is the bundled copy.
+            Assert.StartsWith("OpenXLR Segment 14", face!.FamilyName, StringComparison.Ordinal);
+            ushort Advance(char c)
+            {
+                Assert.True(face.CharacterToGlyphMap.TryGetGlyph(c, out ushort glyph) && glyph != 0, $"{id}: no glyph for '{c}'");
+                Assert.True(face.TryGetHorizontalGlyphAdvance(glyph, out ushort advance));
+                return advance;
+            }
+            ushort cell = Advance('~');
+            Assert.Equal(cell, Advance('8'));
+            Assert.Equal(cell, Advance(' '));
+            Assert.Equal(cell, Advance('\u2026'));
+            Assert.InRange(Advance('.'), 1, cell - 1);
+        }
+        SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+    }
+
+    /// <summary>
+    /// A skin that names a size puts the UI at it when it is put on, fitted
+    /// to the screen. Leaving it for a skin without one brings back the usual
+    /// size; between two skins without one, and on a change that is not a
+    /// change of skin, the user's own size stays.
+    /// </summary>
+    private static void ASkinOpensTheUIAtItsOwnSize(MainWindow main)
+    {
+        double width = main.Width, height = main.Height;
+        try
+        {
+            MainWindow.WorkingAreaProbe = _ => new Rect(0, 0, 2560, 1440);
+            Assert.Empty(SkinService.Apply(new SkinEntry(SkinPackage.Default, [])));
+            main.Width = 1300;
+            main.Height = 800;
+
+            Assert.Empty(SkinService.Apply(SkinCatalog.Find("hifi")!));
+            Assert.Equal((1668d, 1174d), (main.Width, main.Height));
+
+            // Resizing stands while the skin stays on, through a change of text size.
+            main.Width = 1500;
+            SkinService.ApplyTextSize(110);
+            SkinService.ApplyTextSize(SkinService.NormalTextSize);
+            Assert.Equal(1500d, main.Width);
+
+            // A change to another skin with a size takes that skin's.
+            Assert.Empty(SkinService.Apply(SkinCatalog.Find("hifi-amber")!));
+            Assert.Equal((1668d, 1174d), (main.Width, main.Height));
+
+            Assert.Empty(SkinService.Apply(new SkinEntry(SkinPackage.Default, [])));
+            Assert.Equal(((double)SkinWindowSize.Default.Width, (double)SkinWindowSize.Default.Height), (main.Width, main.Height));
+
+            main.Width = 1200;
+            Assert.Empty(SkinService.Apply(SkinCatalog.Find("nord")!));
+            Assert.Equal(1200d, main.Width);
+
+            // Broadcast, the skin a fresh install starts with, has a size of its own.
+            Assert.Empty(SkinService.Apply(SkinCatalog.Find(SkinPackage.StartingId)!));
+            Assert.Equal((1224d, 1141d), (main.Width, main.Height));
+
+            // A screen smaller than the skin's size gets the UI as large as it allows.
+            MainWindow.WorkingAreaProbe = _ => new Rect(0, 0, 1280, 720);
+            Assert.Empty(SkinService.Apply(SkinCatalog.Find("hifi")!));
+            Assert.InRange(main.Width, SkinWindowSize.MinWidth, 1280);
+            Assert.InRange(main.Height, SkinWindowSize.MinHeight, 720);
+            Assert.True(main.Width > 1200 && main.Height > 640, $"{main.Width} by {main.Height} on a 1280 by 720 screen");
+        }
+        finally
+        {
+            MainWindow.WorkingAreaProbe = null;
+            SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+            main.Width = width;
+            main.Height = height;
+        }
+    }
+
+    /// <summary>
+    /// A key the UI letters in a lamp colour wears the skin's lit or alert face
+    /// and ring when the skin sets them, and the ordinary face when it does not,
+    /// so no other appearance changes. Under <c>check: key</c> a check box is a
+    /// key with the bevel, lettered and lit as a toggle is. Under <c>chip: badge</c>
+    /// a source chip is a flat badge lettered in the information colour, and a
+    /// skin that sets <c>Ox.Value.Foreground</c> letters the readouts in it. A
+    /// plugin's name in an insert list becomes the same badge, without its lamp.
+    /// A strip's name and icon take <c>Ox.Strip.Foreground</c> and the halo of
+    /// <c>Ox.Strip.Glow</c>, as an application's name does, a muted icon <c>Ox.Strip.IconMuted</c>, and a
+    /// channel the layout colours keeps its colour and no halo.
+    /// </summary>
+    private static void LampKeysAndCheckKeysWearTheSkinsFaces()
+    {
+        var off = new Button { Content = "Inserts", Classes = { "fx", "fxOff" } };
+        var on = new Button { Content = "EQ", Classes = { "fx", "fxOn", "chip" } };
+        var plain = new Button { Content = "Inserts", Classes = { "fx" } };
+        var bypass = new ToggleButton { Content = "B", Classes = { "insertmini", "bypass" }, IsChecked = true };
+        var mute = new ToggleButton { Content = "M", Classes = { "mute" }, IsChecked = true };
+        var danger = new Button { Content = "Delete", Classes = { "danger" } };
+        var check = new CheckBox { Content = "Own clock" };
+        var chipText = new TextBlock { Name = "ChipText", Text = "XLR 1 jack", Classes = { "body" } };
+        var chipLamp = new StatusLed { IsOn = true, Margin = new Thickness(0, 0, 6, 0) };
+        var chip = new Button
+        {
+            Content = new Grid { ColumnDefinitions = new("Auto,*"), Children = { chipLamp, chipText } },
+            Classes = { "bindingChip" },
+        };
+        Grid.SetColumn(chipText, 1);
+        var readout = new TextBlock { Text = "52 dB", Classes = { "val" } };
+        var insertLamp = new StatusLed { IsOn = false, Kind = LedKind.Insert, Classes = { "insertLamp" } };
+        var insertName = new TextBlock { Text = "Voice Focus", Classes = { "insertName", "body" } };
+        var insertChip = new Border { Child = insertName, Classes = { "insertChip", "off" } };
+        var masterLamps = new Panel { Classes = { "insertLamps" } };
+        var stripName = new TextBlock { Text = "Music", Classes = { "strip" } };
+        var appName = new TextBlock { Text = "Cider", Classes = { "body", "appName" } };
+        var stripIcon = new TextBlock { Text = "*", Classes = { "strip", "muted" } };
+        var colouredIcon = new TextBlock { Text = "*", Classes = { "strip", "muted", "layoutAccent" }, Foreground = Brushes.Lime };
+        var probe = new Window
+        {
+            Content = new StackPanel { Children = { off, on, plain, bypass, mute, danger, check, chip, readout, insertLamp, insertChip, masterLamps, stripName, appName, stripIcon, colouredIcon } },
+            Width = 300, Height = 480, WindowDecorations = WindowDecorations.None,
+        };
+        probe.Show();
+        try
+        {
+            ContentPresenter Face(Control c)
+            {
+                Layout(probe, 300, 480);
+                return c.GetVisualDescendants().OfType<ContentPresenter>().First(p => p.Name == "PART_ContentPresenter");
+            }
+            Color Fill(Control c) => ((ISolidColorBrush)Face(c).Background!).Color;
+            Color Ring(Control c) => ((ISolidColorBrush)Face(c).BorderBrush!).Color;
+            Color Letters(Control c) => ((ISolidColorBrush)Face(c).Foreground!).Color;
+            bool Bevelled(Control c) => c.GetVisualDescendants().OfType<Border>().Any(b => b.Name == "Bevel");
+
+            // Without the tokens a key lettered in a lamp colour keeps the ordinary face.
+            foreach (SkinEntry plainSkin in new[] { new SkinEntry(SkinPackage.Default, []), SkinCatalog.Find("opendeck")! })
+            {
+                SkinService.Apply(plainSkin);
+                Assert.Same(Face(plain).Background, Face(off).Background);
+                Assert.Same(Face(plain).Background, Face(on).Background);
+                Assert.Equal(new Thickness(0), on.BorderThickness);
+                Assert.False(Bevelled(check), $"{plainSkin.Id} drew a check box as a key");
+                // The chip wears the skin's button, and the readout the primary text.
+                Assert.Same(chip.Theme, plain.Theme);
+                Assert.True(chipLamp.IsVisible);
+                Assert.True(insertLamp.IsVisible);
+                Assert.True(masterLamps.IsVisible);
+                Assert.Null(insertChip.Background);
+                Assert.Equal(((ISolidColorBrush)Application.Current!.FindResource("Ox.Text.Primary")!).Color,
+                    ((ISolidColorBrush)readout.Foreground!).Color);
+                Assert.Null(stripName.Effect);
+                Assert.Equal(((ISolidColorBrush)stripName.Foreground!).Color, ((ISolidColorBrush)stripIcon.Foreground!).Color);
+            }
+
+            SkinReadResult read = SkinReader.Read("lamps", """
+                {"schema":1,"name":"Lamps","controls":{"button":"cap","mute":"cap","check":"key","chip":"badge"},"tokens":{
+                  "Ox.Alert.Background":"#400000","Ox.Alert.BackgroundPointerOver":"#500000","Ox.Alert.BorderBrush":"#ff0000",
+                  "Ox.Lit.Background":"#003040","Ox.Lit.BackgroundPointerOver":"#004050","Ox.Lit.BorderBrush":"#00ffff",
+                  "Ox.Chip.BorderThickness":1,"Ox.Danger.BorderBrush":"#ff8000","Ox.Mute.BorderBrushChecked":"#ff00ff",
+                  "Ox.Control.Background":"#101010","Ox.Control.BackgroundChecked":"#002030",
+                  "Ox.Toggle.Foreground":"#008090","Ox.Toggle.ForegroundChecked":"#00e0ff",
+                  "Ox.Badge.Background":"#061418","Ox.Text.Info":"#40e0ff","Ox.Value.Foreground":"#30d0f0",
+                  "Ox.Strip.Foreground":"#20c0e0","Ox.Strip.IconMuted":"#ff5040","Ox.Strip.Glow":0.5}}
+                """, SkinOrigin.BuiltIn, null);
+            Assert.Empty(read.Errors);
+            Assert.Empty(SkinService.Apply(new SkinEntry(read.Package!, read.Errors)));
+            Assert.Equal(Color.Parse("#400000"), Fill(off));
+            Assert.Equal(Color.Parse("#ff0000"), Ring(off));
+            Assert.Equal(Color.Parse("#003040"), Fill(on));
+            Assert.Equal(Color.Parse("#00ffff"), Ring(on));
+            Assert.Equal(new Thickness(1), on.BorderThickness);
+            Assert.Equal(Color.Parse("#101010"), Fill(plain));
+            // A bypassed plugin's key is the alert key; a processing one is a plain key.
+            Assert.Equal(Color.Parse("#400000"), Fill(bypass));
+            bypass.IsChecked = false;
+            Assert.NotEqual(Color.Parse("#400000"), Fill(bypass));
+            Assert.Equal(Color.Parse("#ff00ff"), Ring(mute));
+            Assert.Equal(Color.Parse("#ff8000"), Ring(danger));
+            // The check box is a key: the bevel, the toggle's lettering, lit while ticked.
+            Assert.True(Bevelled(check), "check: key drew no key");
+            Assert.Equal(Color.Parse("#008090"), Letters(check));
+            check.IsChecked = true;
+            Assert.Equal(Color.Parse("#002030"), Fill(check));
+            Assert.Equal(Color.Parse("#00e0ff"), Letters(check));
+            // The chip is the badge: flat, the badge colour, lettered in the information colour.
+            Assert.False(Bevelled(chip), "chip: badge drew a key");
+            Assert.Equal(Color.Parse("#061418"), Fill(chip));
+            Assert.Equal(Color.Parse("#40e0ff"), ((ISolidColorBrush)chipText.Foreground!).Color);
+            // A badge has no lamp; a source that is not linked is lettered in the alert colour.
+            Assert.False(chipLamp.IsVisible, "chip: badge kept its lamp");
+            chip.Classes.Add("unlinked");
+            Layout(probe, 300, 480);
+            Assert.Equal(Color.Parse("#ff3c4e"), ((ISolidColorBrush)chipText.Foreground!).Color);
+            chip.Classes.Remove("unlinked");
+            // A plugin's name is the same badge, without its lamp, red while bypassed.
+            Assert.False(insertLamp.IsVisible, "chip: badge kept the insert's lamp");
+            Assert.False(masterLamps.IsVisible, "chip: badge kept a master strip's plugin lamps");
+            Assert.Equal(Color.Parse("#061418"), ((ISolidColorBrush)insertChip.Background!).Color);
+            Assert.Equal(Color.Parse("#ff3c4e"), ((ISolidColorBrush)insertName.Foreground!).Color);
+            insertChip.Classes.Remove("off");
+            Layout(probe, 300, 480);
+            Assert.Equal(Color.Parse("#40e0ff"), ((ISolidColorBrush)insertName.Foreground!).Color);
+            Assert.Equal(Color.Parse("#30d0f0"), ((ISolidColorBrush)readout.Foreground!).Color);
+            // The strip name is backlit in its colour; a muted icon is red with a red halo.
+            Assert.Equal(Color.Parse("#20c0e0"), ((ISolidColorBrush)stripName.Foreground!).Color);
+            Assert.Equal(Color.Parse("#20c0e0"), Assert.IsType<DropShadowEffect>(stripName.Effect).Color);
+            Assert.Equal(0, ((DropShadowEffect)stripName.Effect!).OffsetY);
+            // An application's name under Applications is lettered the same way.
+            Assert.Equal(Color.Parse("#20c0e0"), ((ISolidColorBrush)appName.Foreground!).Color);
+            Assert.Equal(Color.Parse("#20c0e0"), Assert.IsType<DropShadowEffect>(appName.Effect).Color);
+            Assert.Equal(Color.Parse("#ff5040"), ((ISolidColorBrush)stripIcon.Foreground!).Color);
+            Assert.Equal(Color.Parse("#ff5040"), Assert.IsType<DropShadowEffect>(stripIcon.Effect).Color);
+            stripIcon.Classes.Remove("muted");
+            Layout(probe, 300, 480);
+            Assert.Equal(Color.Parse("#20c0e0"), ((ISolidColorBrush)stripIcon.Foreground!).Color);
+            stripIcon.Classes.Add("muted");
+            // A colour the layout gives a channel is its own: no skin colour, no halo.
+            Assert.Equal(Colors.Lime, ((ISolidColorBrush)colouredIcon.Foreground!).Color);
+            Assert.Null(colouredIcon.Effect);
+            Capture(probe, "lamp-keys");
+
+            // And back: the plain faces and the tick box return.
+            SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+            bypass.IsChecked = true;
+            Assert.Same(Face(plain).Background, Face(off).Background);
+            Assert.Equal(new Thickness(0), on.BorderThickness);
+            Assert.False(Bevelled(check));
+            Assert.Same(chip.Theme, plain.Theme);
+            Assert.True(chipLamp.IsVisible);
+            Assert.True(insertLamp.IsVisible);
+            Assert.Null(insertChip.Background);
+            Assert.NotEqual(Color.Parse("#30d0f0"), ((ISolidColorBrush)readout.Foreground!).Color);
+            Assert.Null(stripName.Effect);
+            Assert.Null(appName.Effect);
+            Assert.Null(stripIcon.Effect);
+            Assert.NotEqual(Color.Parse("#ff5040"), ((ISolidColorBrush)stripIcon.Foreground!).Color);
+        }
+        finally { probe.Close(); }
     }
 
     /// <summary>
@@ -1670,47 +2317,55 @@ public sealed partial class SkinWindowTests
     }
 
     /// <summary>
-    /// Options lays its cards out in two columns. One column running half a
-    /// screen longer than the other is what the appearance card caused when it
-    /// was added to the left, so the split is checked rather than eyeballed.
+    /// The tabs Options is split into are the application's own drawing, so
+    /// they follow the skin: the labels in the heading and readout colours,
+    /// the bar under the chosen tab in the accent or the skin's own
+    /// Ox.Tab.Indicator, and the label at Ox.Tab.FontSize. Each tab keeps its
+    /// cards whichever skin is worn.
     /// </summary>
-    private static void TheOptionsColumnsCarryABalancedShareOfTheCards(OptionsWindow options)
+    private static void TheOptionsTabsWearTheSkin(OptionsWindow options)
     {
-        foreach (string id in new[] { "default", "opendeck" })
+        try
         {
-            // Options is a fixed width that cannot be resized and sizes its
-            // height to its content, so the width it has is the width to check.
-            // Resizing it here put the window and its own sizing against each
-            // other, and a machine slow enough to let the platform's resize
-            // land mid-pass then arranged a card the pass had not measured.
-            SkinService.Apply(SkinCatalog.Find(id)!);
+            foreach (string id in new[] { "default", "opendeck", "catppuccin-latte" })
+            {
+                SkinService.Apply(SkinCatalog.Find(id)!);
+                Pump(options);
+                OptionsTabsWindowTests.CheckAppearance(options, id);
+                foreach (var (tab, headings) in OptionsTabsWindowTests.Cards)
+                {
+                    OptionsTabsWindowTests.Show(options, tab);
+                    Pump(options);
+                    Assert.Equal(headings.Select(Localizer.Text), Cards(options)
+                        .Select(card => card.GetLogicalDescendants().OfType<TextBlock>().First(t => t.Classes.Contains("h")).Text));
+                    foreach (Border card in Cards(options).Where(c => c.IsEffectivelyVisible))
+                        AssertInside(card, options, $"{id}, {tab}");
+                }
+            }
+
+            // A skin that names the tab's own values.
+            SkinReadResult read = SkinReader.Read("probe",
+                """{"schema":1,"name":"Probe","tokens":{"Ox.Tab.Indicator":"#ff00ff","Ox.Tab.FontSize":20,"Ox.Text.Secondary":"#00ff00"}}""",
+                SkinOrigin.BuiltIn, null);
+            Assert.Empty(read.Errors);
+            SkinService.Apply(new SkinEntry(read.Package!, []));
             Pump(options);
-            options.UpdateLayout();
-
-            StackPanel[] columns = [.. options.GetVisualDescendants().OfType<Grid>()
-                .Where(g => g.ColumnDefinitions.Count == 3)
-                .SelectMany(g => g.Children.OfType<StackPanel>())];
-            Assert.Equal(2, columns.Length);
-
-            string[] Headings(StackPanel column) =>
-                [.. column.GetVisualDescendants().OfType<TextBlock>()
-                    .Where(t => t.Classes.Contains("h") && t.Text is { Length: > 0 } s
-                                && s == s.ToUpperInvariant())
-                    .Select(t => t.Text!)];
-
-            // The appearance card sits with the plugin card, not on the long
-            // side with the startup and device cards.
-            Assert.Equal(new[] { "ATLOGIN", "WINDOW", "AUDIO", "SYSTEMDEFAULTDEVICES", "DESKTOP", "INTERFACE" }
-                .Select(Localizer.Text), Headings(columns[0]));
-            Assert.Equal(new[] { "PLUGINS", "APPEARANCE", "UPDATES", "SUPPORT" }.Select(Localizer.Text), Headings(columns[1]));
-
-            double tall = Math.Max(columns[0].Bounds.Height, columns[1].Bounds.Height);
-            double shortSide = Math.Min(columns[0].Bounds.Height, columns[1].Bounds.Height);
-            Assert.True(tall - shortSide <= tall * 0.25,
-                $"{id}: the columns are {columns[0].Bounds.Height} and "
-                + $"{columns[1].Bounds.Height} tall, which is not a balanced split");
+            OptionsTabsWindowTests.CheckAppearance(options, "probe");
+            TabItem chosen = OptionsTabsWindowTests.Tabs(options)[(int)OptionsTab.Audio];
+            Assert.Equal(20, chosen.FontSize);
+            Assert.Equal(Color.Parse("#ff00ff"), ((ISolidColorBrush)chosen.GetVisualDescendants().OfType<Border>()
+                .Single(b => b.Name == "PART_SelectedPipe").Background!).Color);
+            Assert.Equal(Color.Parse("#00ff00"),
+                ((ISolidColorBrush)OptionsTabsWindowTests.Tabs(options)[(int)OptionsTab.General].Foreground!).Color);
         }
-        SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+        finally
+        {
+            SkinService.Apply(new SkinEntry(SkinPackage.Default, []));
+            Pump(options);
+        }
+        // And the shipped appearance comes back.
+        OptionsTabsWindowTests.CheckAppearance(options, "default again");
+        Assert.Equal(14, OptionsTabsWindowTests.Tabs(options)[0].FontSize);
     }
 
     // --- fixture ---
@@ -1781,7 +2436,8 @@ public sealed partial class SkinWindowTests
                 Environment.SetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
                 Environment.SetEnvironmentVariable("OPENXLR_SKIN", null);
                 WindowLayoutTests.PinMaterial();
-                AppBuilder.Configure<App>().UseSkia().UseHarfBuzz().UseX11().SetupWithoutStarting();
+                AppBuilder.Configure<App>().UseSkia().UseHarfBuzz().UseX11()
+                    .ConfigureFonts(BundledFonts.Register).SetupWithoutStarting();
                 Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
 
                 var main = new MainWindow();

@@ -3,7 +3,7 @@
   "schema": 1,
   "id": "wave",
   "name": "Wave",
-  "description": "A dark mixer: blue faders, green meters and each input against every mix.",
+  "description": "A dark mixer: grey faders, green meters and each input against every mix.",
   "author": "OpenXLR",
   "controls": {
     "button": "flat",
@@ -130,7 +130,11 @@
     "Ox.Matrix.MutedOpacity": 0.3,
     "Ox.Label.FontSize": 12,
     "Ox.Label.FontWeight": "SemiBold",
-    "Ox.Title.FontSize": 18
+    "Ox.Title.FontSize": 18,
+    "Ox.Main.FaderMaxWidth": 640,
+    "Ox.Mixer.TileMaxWidth": 420,
+    "Ox.Matrix.CellMaxWidth": 800,
+    "Ox.AppColumns.TileMaxWidth": 720
   },
   "layout": {
     "version": 1,
@@ -192,6 +196,7 @@
       "header": {
         "actions": [
           "profiles",
+          "history",
           "flow",
           "arrange",
           "restart-daemon",
@@ -251,7 +256,7 @@
       },
       "applications": {
         "template": "application-columns",
-        "perColumn": 6
+        "perColumn": 4
       }
     }
   }

@@ -45,13 +45,18 @@ internal static partial class SkinLayoutWindowTests
         Assert.True(readout.IsEffectivelyVisible);
         Assert.Equal(model.GainText, readout.Text);
         Slider volume = RowHead(window, "xlr1").GetVisualDescendants().OfType<Slider>().Single(s => s.Name == "MatrixVolume");
+        var hold = new ManualHold();
+        xlr1.Channel.StartReadoutHold = hold.Start;
         FaderInput.SetIsAdjusting(volume, true);
         Assert.True(xlr1.VolumeAdjusting);
         Assert.Equal(xlr1.Channel.VolumeText, readout.Text);
+        // It keeps the volume for the hold after the fader stops, then reads the gain again.
         FaderInput.SetIsAdjusting(volume, false);
+        Assert.Equal(xlr1.Channel.VolumeText, readout.Text);
+        Assert.Single(hold.Handles).Elapse();
         Assert.Equal(model.GainText, readout.Text);
-        // The interface has phantom power, so its lamp is there, dark.
-        Assert.True(Phantom(button).IsEffectivelyVisible);
+        // Phantom power is off, so the lamp is not drawn and the button keeps its room.
+        Assert.False(Phantom(button).IsEffectivelyVisible);
         Assert.False(Phantom(button).IsOn);
 
         // The flyout holds the classic set beside the mute, and no mute: the head has its own.
@@ -98,6 +103,7 @@ internal static partial class SkinLayoutWindowTests
         button.Flyout!.Hide();
         Layout(window, 1040, 1400);
         Assert.True(Phantom(button).IsOn);
+        Assert.True(Phantom(button).IsEffectivelyVisible);
         Assert.Equal(((ISolidColorBrush)window.FindResource("Ox.Led.Alert")!).Color, ((ISolidColorBrush)Phantom(button).OnBrush!).Color);
         Assert.Equal(Localizer.Format("MatrixProcessingPhantomName", "XLR 1"), AutomationProperties.GetName(button));
 
@@ -134,6 +140,7 @@ internal static partial class SkinLayoutWindowTests
         button = ProcessingButton(window, "xlr1")!;
         Assert.DoesNotContain("fxOn", button.Classes);
         Assert.False(Phantom(button).IsOn);
+        Assert.False(Phantom(button).IsEffectivelyVisible);
         // Settling phantom power lights it too.
         model.PhantomSettling = true;
         Layout(window, 1040, 1400);
@@ -175,7 +182,9 @@ internal static partial class SkinLayoutWindowTests
     /// </summary>
     internal static void CheckProcessingPlace(Border head, MatrixRowViewModel model, string where)
     {
-        Button? button = head.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => b.Name == "MatrixProcessing" && b.IsEffectivelyVisible);
+        // The Mic button, or the lone switch that stands in its place: a capture input's Own clock or Line In's Raw Capture.
+        Button? button = head.GetVisualDescendants().OfType<Button>()
+            .SingleOrDefault(b => b.Name is "MatrixProcessing" or "MatrixOwnClockButton" or "MatrixLineInRaw" && b.IsEffectivelyVisible);
         Assert.True(model.ShowsProcessing == button is not null, $"{model.Channel.Id}: processing {model.ShowsProcessing}, drawn {button is not null} {where}");
         Border name = head.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "MatrixRowName");
         // The readout under the button: inside the name column and the head, below the button.

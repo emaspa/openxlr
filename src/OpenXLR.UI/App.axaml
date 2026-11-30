@@ -142,6 +142,9 @@
         <Style Selector="DropDownButton">
             <Setter Property="Theme" Value="{DynamicResource Ox.DropDownButton.Theme}"/>
         </Style>
+        <Style Selector="CheckBox">
+            <Setter Property="Theme" Value="{DynamicResource Ox.CheckBox.Theme}"/>
+        </Style>
 
         <!-- Mute buttons: lit while audio passes, red when muted. -->
         <Style Selector="ToggleButton.mute">
@@ -240,6 +243,82 @@
             <Setter Property="Foreground" Value="{DynamicResource Ox.Danger.Foreground}"/>
         </Style>
 
+        <!-- A monitor mix's dry switch in the matrix head, and a channel's link
+             chip before its sends: a chip the size of the volume chip, in the
+             control colours while off and in the lamp green of a processing
+             chain (text and border) while on. -->
+        <Style Selector="ToggleButton.dryChip, ToggleButton.linkChip">
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Background" Value="{DynamicResource Ox.Control.Background}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ox.Text.Secondary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Control.BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="{DynamicResource Ox.Control.BorderThickness}"/>
+            <Setter Property="CornerRadius" Value="{DynamicResource Ox.Control.CornerRadius}"/>
+        </Style>
+        <Style Selector="ToggleButton.dryChip /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.linkChip /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Ox.Control.Background}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ox.Text.Secondary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Control.BorderBrush}"/>
+        </Style>
+        <Style Selector="ToggleButton.dryChip:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.linkChip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Ox.Control.BackgroundPointerOver}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Control.BorderBrushPointerOver}"/>
+        </Style>
+        <Style Selector="ToggleButton.dryChip:checked, ToggleButton.linkChip:checked">
+            <Setter Property="Foreground" Value="{DynamicResource Ox.Led.On}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Led.On}"/>
+        </Style>
+        <Style Selector="ToggleButton.dryChip:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.linkChip:checked /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Ox.Control.Background}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ox.Led.On}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Led.On}"/>
+        </Style>
+        <Style Selector="ToggleButton.dryChip:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.linkChip:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Ox.Control.BackgroundPointerOver}"/>
+        </Style>
+        <!-- While it shows the volume the chip is the plain volume chip, grey whether dry or not. -->
+        <Style Selector="ToggleButton.dryChip.showsVolume:checked">
+            <Setter Property="Foreground" Value="{DynamicResource Ox.Control.Foreground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Control.BorderBrush}"/>
+        </Style>
+        <Style Selector="ToggleButton.dryChip.showsVolume /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Foreground" Value="{DynamicResource Ox.Control.Foreground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Control.BorderBrush}"/>
+        </Style>
+
+        <!-- The maximizer's chip in a matrix head, beside the dry switch: the dry
+             switch's face, grey while off and lamp green while on. -->
+        <Style Selector="Button.maxChip">
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Background" Value="{DynamicResource Ox.Control.Background}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ox.Text.Secondary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Control.BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="{DynamicResource Ox.Control.BorderThickness}"/>
+            <Setter Property="CornerRadius" Value="{DynamicResource Ox.Control.CornerRadius}"/>
+        </Style>
+        <Style Selector="Button.maxChip /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Ox.Control.Background}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ox.Text.Secondary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Control.BorderBrush}"/>
+        </Style>
+        <Style Selector="Button.maxChip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Ox.Control.BackgroundPointerOver}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Control.BorderBrushPointerOver}"/>
+        </Style>
+        <Style Selector="Button.maxChip.on">
+            <Setter Property="Foreground" Value="{DynamicResource Ox.Led.On}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Led.On}"/>
+        </Style>
+        <Style Selector="Button.maxChip.on /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Foreground" Value="{DynamicResource Ox.Led.On}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Led.On}"/>
+        </Style>
+        <Style Selector="Button.maxChip:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Foreground" Value="{DynamicResource Ox.Control.ForegroundDisabled}"/>
+        </Style>
+
         <!-- The button that opens a plugin chain wears the chain's state in the
              lamp colours: green while a plugin is processing, red when the chain
              has plugins and none is. An empty chain keeps the plain button. -->
@@ -254,6 +333,31 @@
         </Style>
         <Style Selector="Button.fx.fxOff /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Foreground" Value="{DynamicResource Ox.Led.Alert}"/>
+        </Style>
+
+        <!-- A lock key, for an input's gain or a capture input's level: the
+             plain button face, lettered in the lamp green of a processing
+             chain while the lock is on, the way the EQ key shows its EQ is on. -->
+        <Style Selector="ToggleButton.lock:checked">
+            <Setter Property="Foreground" Value="{DynamicResource Ox.Led.On}"/>
+        </Style>
+        <Style Selector="ToggleButton.lock:checked /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Ox.Control.Background}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ox.Led.On}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Control.BorderBrush}"/>
+        </Style>
+        <Style Selector="ToggleButton.lock:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Ox.Control.BackgroundPointerOver}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ox.Control.BorderBrushPointerOver}"/>
+        </Style>
+        <Style Selector="ToggleButton.lock:checked:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Ox.Control.BackgroundPointerOver}"/>
+        </Style>
+
+        <!-- The small keys beside an input's binding chip: EQ, noise removal
+             and dynamics. They draw no ring unless the skin gives chips one. -->
+        <Style Selector="Button.chip">
+            <Setter Property="BorderThickness" Value="{DynamicResource Ox.Chip.BorderThickness}"/>
         </Style>
     </Application.Styles>
 </Application>

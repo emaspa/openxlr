@@ -119,6 +119,9 @@
   "siteChanged": {
     "message": "Веб-сајт ове картице се променио. Поново отвори избор канала пре доделе."
   },
+  "siteChangedReopen": {
+    "message": "Веб-сајт ове картице се променио. Поново отвори OpenXLR на картици."
+  },
   "channelUnavailable": {
     "message": "Овај OpenXLR канал није доступан."
   },
@@ -166,5 +169,17 @@
   },
   "outputGone": {
     "message": "Изабрани OpenXLR излаз је нестао. Картица поново нормално репродукује звук."
+  },
+  "popupActiveRoutes": {
+    "message": "Активна усмеравања"
+  },
+  "popupStopAll": {
+    "message": "Заустави сва усмеравања"
+  },
+  "popupShowRoute": {
+    "message": "Прикажи картицу $1"
+  },
+  "popupStopRoute": {
+    "message": "Заустави усмеравање за $1"
   }
 }

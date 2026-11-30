@@ -57,12 +57,18 @@ public sealed record DeviceState
     public bool OutLineOut { get; init; }
 
     // The Pro's headphone ("Personal", selector 0x1e) mix membership, block
-    // 0x0001 bytes 12 and 13, decoded by ear on hardware (issue #8): bit 5
-    // of byte 12 sums USB return pair 2/3 (where the Monitor mix streams)
-    // into the jacks; bit 1 of byte 13 is the mic's direct, zero-latency
-    // path into them. Wave Link on Windows may leave either state behind.
+    // 0x0001 byte 12: bit 5 sums USB return pair 2/3 (where the Monitor mix
+    // streams) into the jacks; bit 0 is XLR 1, the mic's direct,
+    // zero-latency path into them, at the level in byte 0, and bit 1 XLR 2's
+    // at the level in byte 1. Wave Link on Windows may leave any of them
+    // behind. The return reads as on only at unity, with the Line In jack's
+    // own path and every other USB playback pair (the Aux mix's stream among
+    // them) out of the mix, which is how OpenXLR sets it.
     public bool HpMixMonitorReturn { get; init; }
     public bool HpMixMicDirect { get; init; }
+    public double HpMixMicLevelDb { get; init; }
+    public bool HpMixMic2Direct { get; init; }
+    public double HpMixMic2LevelDb { get; init; }
 
     /// <summary>
     /// Whether the aux mix's Music-return matrix cell is open (level 0 dB +
@@ -72,9 +78,91 @@ public sealed record DeviceState
     /// </summary>
     public bool AuxReturnEnabled { get; init; }
 
+    /// <summary>
+    /// The Wave XLR Pro's block 0x0001 as the poll read it, hex, so the
+    /// device manager can tell whether the unit holds a mix plan without a
+    /// transfer. Not published and not saved; null on every other model.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ProMixBlock { get; init; }
+
+    /// <summary>The Wave XLR Pro's Line Out level, block 0x0005 byte 4, dB = -byte/4; 0 on every other model.</summary>
+    public double LineOutLevelDb { get; init; }
+
     // USB Aux input stage (block 0x0004 tail): level -60..0 dB and level lock.
     public double AuxLevelDb { get; init; }
     public bool AuxLevelLock { get; init; }
+
+    /// <summary>
+    /// The Wave XLR Pro's analog Line In gain in dB, block 0x0004 byte 76
+    /// (0..80), the centre pair of the ALSA capture volume. OpenXLR writes
+    /// it up to <see cref="DeviceCapabilities.LineInGainMaxDb"/>, and a unit
+    /// set higher elsewhere reads back its own value. Null on every
+    /// other model and in a snapshot saved before the field existed, so a
+    /// recall of one leaves the unit's gain where it is.
+    /// </summary>
+    public int? LineInGainDb { get; init; }
+
+    /// <summary>
+    /// The Wave XLR Pro's Line In level lock, block 0x0004 byte 77 bit 3.
+    /// While it is on the unit ignores Line In gain writes through its ALSA
+    /// control (the desktop mixer, other applications); OpenXLR's own writes
+    /// still apply. Null on every other model and in a snapshot saved before
+    /// the field existed, so a recall of one leaves the lock where it is.
+    /// </summary>
+    public bool? LineInLevelLock { get; init; }
+
+    /// <summary>
+    /// True when ClipGuard and the crossfade were read from the original
+    /// Wave XLR's config block (bytes 5 and 12). Null on every other model
+    /// and in an MK.1 snapshot or profile saved before OpenXLR read them,
+    /// whose two values are placeholders (ClipGuard off, the crossfade at the
+    /// centre), so a recall of one leaves the unit's as they are.
+    /// </summary>
+    public bool? ClipGuardAndMixRead { get; init; }
+
+    /// <summary>
+    /// The unit's own gain lock as the unit reads it back, block 0x0004
+    /// byte 2 bit 0x04 on a unit with
+    /// <see cref="DeviceCapabilities.HardwareGainLock"/>: while it is on the
+    /// unit ignores gain written through its USB volume control. The daemon
+    /// holds it with <see cref="GainLocked"/>. Null on every other unit.
+    /// </summary>
+    public bool? UnitGainLock { get; init; }
+
+    /// <summary>
+    /// Whether a microphone is plugged into the unit, block 0x0006 byte 0
+    /// bit 0, read with each poll on the Wave XLR MK.2 from firmware 1.0.15.
+    /// Read only. Null on every other unit and when the block was not read,
+    /// and left out of saved settings and profiles.
+    /// </summary>
+    public bool? MicConnected { get; init; }
+
+    /// <summary>
+    /// Whether headphones are plugged into the unit, block 0x0006 byte 0
+    /// bit 1, read with <see cref="MicConnected"/> and under the same rule.
+    /// </summary>
+    public bool? HeadphonesConnected { get; init; }
+
+    /// <summary>
+    /// The unit's LEDs as it reads them back, block 0x0016 on a unit with
+    /// <see cref="DeviceCapabilities.LedRing"/>. Kept by the daemon in a file
+    /// of its own and left out of saved settings and profiles. Null on every
+    /// other unit.
+    /// </summary>
+    public DeviceLed? Led { get; init; }
+
+    /// <summary>
+    /// Raw capture as the unit reads it back, on a unit with
+    /// <see cref="DeviceCapabilities.RawCapture"/>: true while the computer
+    /// receives the input before the unit's processing (its capture tap reads
+    /// 0, <see cref="CaptureTap"/>). XLR 1, XLR 2 and Line In; null on a unit
+    /// or an input without it. The daemon holds what the user chose at every
+    /// connect; left out of saved settings and profiles.
+    /// </summary>
+    public bool? RawCapture { get; init; }
+    public bool? RawCapture2 { get; init; }
+    public bool? LineInRawCapture { get; init; }
 
     /// <summary>
     /// Daemon-enforced software gain lock (Wave Link's Gain Lock for devices

@@ -3,10 +3,6 @@ function clamp(value, ceiling) {
     return typeof value === "number" && isFinite(value) ? Math.max(0, Math.min(ceiling, value)) : 0;
 }
 
-function tokenPath(runtime, config, home) {
-    return (runtime || config || home + "/.config") + "/openxlr/token";
-}
-
 function mono(channel) {
     return typeof channel.microphone === "boolean" ? channel.microphone : channel.id === "xlr1" || channel.id === "xlr2";
 }
@@ -43,8 +39,12 @@ function themePalette(palettes, name) {
 function outputName(snapshot, output) {
     var devices = snapshot && Array.isArray(snapshot.devices) ? snapshot.devices : [];
     var device = devices.filter(function (entry) { return entry && entry.name === output; })[0];
-    return device && typeof device.description === "string" && device.description.trim()
-        ? device.description.trim() : output;
+    if (device && typeof device.description === "string" && device.description.trim())
+        return device.description.trim();
+    // A selected output that is away keeps the name the daemon last saw.
+    var labels = snapshot && snapshot.mixer && snapshot.mixer.monitorOutputLabels;
+    var label = labels && Object.prototype.hasOwnProperty.call(labels, output) ? labels[output] : null;
+    return typeof label === "string" && label.trim() ? label.trim() : output;
 }
 
 // The interface's gain, mute and phantom power belong to its input stage,
@@ -199,6 +199,30 @@ function shownChannels(channels) {
     return (channels || []).filter(function (channel) { return channel.present !== false; });
 }
 
+// The layout editor's hide flag. The popout is the full mixer, so it leaves
+// out a hidden channel's strip and a hidden mix's master and the sends into
+// it. The bar, its tooltip and the monitor feeds still name them, as Stream
+// Deck keys and the UI's feed pickers do, and nothing about their audio
+// changes. An older daemon sends no appearance, so nothing is hidden.
+function hidden(entry) {
+    return !!entry && !!entry.appearance && entry.appearance.hidden === true;
+}
+function mixerEntries(entries) {
+    return (entries || []).filter(function (entry) { return !!entry && !hidden(entry); });
+}
+// The mix the popout's channel strips send to: the one chosen with the
+// arrows while it is shown, else the first shown mix the first output hears,
+// else the first shown mix. "" when every mix is hidden, which leaves the
+// popout with no send strips.
+function sendMix(shown, selected, feeds) {
+    var ids = (shown || []).map(function (mix) { return mix.id; });
+    if (selected && ids.indexOf(selected) >= 0)
+        return selected;
+    var heard = feeds && feeds.length ? feeds[0].ids : [];
+    var first = heard.filter(function (id) { return ids.indexOf(id) >= 0; })[0];
+    return first || ids[0] || "";
+}
+
 function monitorFeeds(mixer) {
     var mixes = mixer.mixes || [];
     var monitors = mixes.filter(function (mix) { return mix.kind === "monitor"; });
@@ -237,6 +261,8 @@ function Session(io) {
     this.snapshot = null;
     this.levels = {};
     this.error = "";
+    // Why the adapter could not connect, shown while offline; empty when unknown.
+    this.offline = "";
     this.pending = "";
     this.serial = 0;
     this.backoff = 1000;
@@ -244,22 +270,21 @@ function Session(io) {
 }
 Session.prototype.start = function () {
     if (this.phase !== "idle" && this.phase !== "waiting") return;
-    this.phase = "token";
-    this.io.deadline(5000);
-    this.io.readToken();
-};
-Session.prototype.token = function (text) {
-    if (this.phase !== "token") return;
-    var token = String(text || "").trim();
-    if (!token) { this.lost(); return; }
+    this.offline = "";
     this.phase = "connecting";
-    this.io.connect(token);
+    this.io.deadline(5000);
+    this.io.connect();
 };
-Session.prototype.opened = function (token) {
+Session.prototype.opened = function () {
     if (this.phase !== "connecting") return;
-    this.phase = "auth";
-    this.io.send({ cmd: "auth", token: token });
+    this.phase = "state";
     this.io.send({ cmd: "getState" });
+};
+// The adapter's controlError line: a daemon from before the update, or none.
+Session.prototype.refused = function (message) {
+    if (this.phase !== "connecting") return;
+    this.offline = String(message || "");
+    this.lost();
 };
 Session.prototype.lost = function () {
     if (this.phase === "waiting" || this.phase === "stopped") return;
@@ -275,7 +300,7 @@ Session.prototype.lost = function () {
     this.backoff = Math.min(this.backoff * 2, 10000);
 };
 Session.prototype.receive = function (raw) {
-    if (this.phase !== "auth" && this.phase !== "ready") return;
+    if (this.phase !== "state" && this.phase !== "ready") return;
     var message;
     try { message = JSON.parse(raw); } catch (_) { return; }
     if (!message || typeof message !== "object") return;

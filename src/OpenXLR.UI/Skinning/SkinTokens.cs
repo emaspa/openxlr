@@ -104,6 +104,8 @@ public static class SkinTokens
         ["Ox.Matrix.NameWidth"] = 132,
         ["Ox.Matrix.CellWidth"] = 200,
         ["Ox.Matrix.RowHeight"] = 52,
+        ["Ox.Soundboard.PadWidth"] = 176,
+        ["Ox.Soundboard.PadHeight"] = 120,
     };
 
     /// <summary>Corner radii and border widths are bounded so a skin cannot swallow a control.</summary>
@@ -115,6 +117,11 @@ public static class SkinTokens
     [
         // Surfaces.
         Brush("Ox.Window.Background", "#16181d"),
+        // Read only while the skin's window section asks for the rounded
+        // outline and the platform can draw it (OpenXLR.UI.WindowFrame).
+        Radius("Ox.Window.CornerRadius", 12),
+        Brush("Ox.Window.BorderBrush", "#00000000"),
+        Thick("Ox.Window.BorderThickness", 0),
         Brush("Ox.Card.Background", "#1d2027"),
         Brush("Ox.Card.BorderBrush", "#00000000"),
         Thick("Ox.Card.BorderThickness", 0),
@@ -126,6 +133,8 @@ public static class SkinTokens
         Brush("Ox.Dialog.Background", "#1d2027"),
         Brush("Ox.Danger.Background", "#a03434"),
         Brush("Ox.Danger.Foreground", "#f6dede"),
+        // The ring of that button. Unset, it keeps the ordinary button's ring.
+        Brush("Ox.Danger.BorderBrush", null),
 
         // Text.
         Brush("Ox.Text.Primary", "#e6e9f0"),
@@ -147,9 +156,26 @@ public static class SkinTokens
         Weight("Ox.Label.FontWeight", FontWeight.SemiBold),
         Number("Ox.Title.FontSize", 20, 10, 40),
         Weight("Ox.Title.FontWeight", FontWeight.Bold),
+        Brush("Ox.Title.Foreground", null),
+        Number("Ox.Title.Glow", 0, 0, 1),
+        Family("Ox.Title.FontFamily", null),
+        // The version number's size where the header stands it beside the title;
+        // unset, it keeps the small size of the header's other lettering.
+        Number("Ox.Title.VersionFontSize", null, 8, 40),
         Weight("Ox.Strip.FontWeight", FontWeight.SemiBold),
+        Brush("Ox.Strip.Foreground", null),
+        Brush("Ox.Strip.IconMuted", null),
+        Number("Ox.Strip.Glow", 0, 0, 1),
+        Family("Ox.Strip.FontFamily", null),
         Family("Ox.Value.FontFamily", "monospace"),
+        Brush("Ox.Value.Foreground", null),
+        Number("Ox.Value.Glow", 0, 0, 1),
+        Brush("Ox.Value.Ghost", null),
+        Brush("Ox.Text.Ghost", "#00000000"),
+        // Extra room between the lines of wrapped text, in pixels.
+        Number("Ox.Text.LineSpacing", 0, 0, 16),
         Family("Ox.Font.Family", null, new SkinBridge("ContentControlThemeFontFamily")),
+        Number("Ox.Font.Scale", 1, 0.5, 1.5),
 
         // Indicators. These reach the views through value converters as well as
         // through resources, so they are held as one live brush each and must
@@ -177,6 +203,10 @@ public static class SkinTokens
         // Read by the segmented meter only; the continuous one ignores them.
         Number("Ox.Meter.Segments", 16, 2, 64),
         Number("Ox.Meter.SegmentGap", 2, 0, 8),
+        // A fixed cell width instead of a fixed count: the meter holds as many
+        // cells as fit, every gap the same. 0 shares the length between Segments.
+        Number("Ox.Meter.SegmentWidth", 0, 0, 16),
+        Number("Ox.Meter.Glow", 0, 0, 1),
         // Read by the lamp indicator only. The defaults draw no ring and no
         // halo, which is the flat dot the window has always shown.
         Number("Ox.Led.Size", 9, 4, 40),
@@ -194,12 +224,15 @@ public static class SkinTokens
         Brush("Ox.Mute.BackgroundChecked", "#a03434"),
         Brush("Ox.Mute.ForegroundChecked", "#f6dede"),
         Brush("Ox.Mute.BorderBrush", "#00000000"),
+        // The ring while muted. Unset, the ring stays Ox.Mute.BorderBrush.
+        Brush("Ox.Mute.BorderBrushChecked", null),
         Thick("Ox.Mute.BorderThickness", 0),
 
 
         // Faders. The window has always sized the Fluent thumb through these
         // three theme keys; the rest is applied only when a skin asks for it,
         // so an unskinned slider is the stock Fluent one.
+        Number("Ox.Main.FaderMaxWidth", null, 150, 1600),
         Number("Ox.Fader.Thumb.Width", 22, 4, 64,
             new SkinBridge("SliderHorizontalThumbWidth"), new SkinBridge("SliderVerticalThumbHeight")),
         Number("Ox.Fader.Thumb.Height", 10, 4, 64,
@@ -290,6 +323,23 @@ public static class SkinTokens
         // readable in an appearance that does not colour by state.
         Brush("Ox.Bypass.Foreground", "#ffffff"),
         Brush("Ox.Bypass.ForegroundBypassed", "#ffffff"),
+        // The face of a key the window letters in the lamp colour of something
+        // running: a plugin chain that is processing, a microphone EQ, noise
+        // removal or dynamics that is on. Unset, those keys keep the ordinary
+        // face and only their lettering lights.
+        Brush("Ox.Lit.Background", null),
+        Brush("Ox.Lit.BackgroundPointerOver", null),
+        Brush("Ox.Lit.BorderBrush", null),
+        // The ring of the small keys beside an input's binding chip, and of the
+        // chip itself. None by default, which is how they have always looked.
+        Thick("Ox.Chip.BorderThickness", 0),
+        // The face of a key the window letters in the alert colour: a plugin
+        // chain with nothing processing, a microphone EQ that cannot run and a
+        // bypassed plugin. Unset, those keys keep the ordinary face and only
+        // their lettering turns, as it always has.
+        Brush("Ox.Alert.Background", null),
+        Brush("Ox.Alert.BackgroundPointerOver", null),
+        Brush("Ox.Alert.BorderBrush", null),
         // The label beside a checkbox is running text, not a lit legend, so it
         // defaults to the colour the rest of the running text has.
         Brush("Ox.Check.Foreground", "#e6e9f0",
@@ -323,6 +373,14 @@ public static class SkinTokens
             new SkinBridge("CheckBoxCheckBackgroundFillChecked"),
         ], SolidOnly: true),
 
+        // The tabs Options is split into. Their labels take the heading and
+        // readout colours, Ox.Text.Secondary and Ox.Text.Primary, so a skin
+        // that colours its text has coloured its tabs. The bar under the
+        // chosen tab is the framework's pipe, which follows the accent until
+        // a skin names a brush of its own.
+        Number("Ox.Tab.FontSize", 14, 8, 32),
+        Brush("Ox.Tab.Indicator", null, new SkinBridge("TabItemHeaderSelectedPipeFill")),
+
         // An application's icon in APPLICATIONS: the size it is drawn at,
         // and the badge with the name's initial that stands in for an icon
         // the desktop does not have, at the same size so the rows line up.
@@ -336,6 +394,7 @@ public static class SkinTokens
         // characters of the body text, "Telegram Desktop" or "VLC media
         // player"; a longer name scrolls while the pointer is on its tile.
         Number("Ox.AppColumns.NameWidth", 128, 64, 400),
+        Number("Ox.AppColumns.TileMaxWidth", 0, 0, 1000),
 
         // The audio flow window.
         Brush("Ox.Flow.Background", "#242624"),
@@ -373,6 +432,15 @@ public static class SkinTokens
         Number("Ox.Eq.LabelFontSize", 10, 8, 24),
         Radius("Ox.Eq.CornerRadius", 6),
 
+        // The compressor's and expander's windows. Their graphs draw in code
+        // on the EQ graph's ground, grid, labels and corners, so these are
+        // flat too; the reduction meters take theirs through markup.
+        SolidBrush("Ox.Dynamics.Level", "#5ba8f5"),
+        SolidBrush("Ox.Dynamics.LevelFill", "#b35ba8f5"),
+        SolidBrush("Ox.Dynamics.Threshold", "#e6e9f0"),
+        SolidBrush("Ox.Dynamics.Reduction", "#e0a05a"),
+        Number("Ox.Dynamics.LineThickness", 1.5, 0.5, 6),
+
         // Mixer control sizing. Touch sizing raises these to TouchMinimums.
         Number("Ox.Mixer.ControlMinSize", null, 0, 64),
         Number("Ox.Mixer.SliderMinHeight", null, 0, 96),
@@ -385,6 +453,7 @@ public static class SkinTokens
         // bank, the length of an upright fader, and the gap between banks. An
         // input rack and a submixer of banks reckon their narrowest width
         // from the strip width.
+        Number("Ox.Mixer.TileMaxWidth", 0, 0, 1000),
         Number("Ox.Mixer.StripWidth", 76, 56, 200),
         Number("Ox.Mixer.VerticalFaderLength", 160, 80, 480),
         Number("Ox.Mixer.BankSpacing", 12, 0, 64),
@@ -399,7 +468,10 @@ public static class SkinTokens
         // rows across it. Touch sizing raises the three to TouchMinimums.
         Number("Ox.Matrix.NameWidth", 140, 56, 400),
         Number("Ox.Matrix.CellWidth", 168, 120, 400),
+        Number("Ox.Matrix.CellMaxWidth", 0, 0, 1000),
         Number("Ox.Matrix.RowHeight", 40, 28, 120),
+        // 0 hides the phantom power lamp on a row's microphone switches button.
+        Number("Ox.Matrix.PhantomLamp", 1, 0, 1),
         // A muted send's cell: its background, and the lettering of its mute.
         // The background is translucent by default, so the cell's own surface
         // shows through as a red tint.
@@ -408,6 +480,36 @@ public static class SkinTokens
         // How far a muted send's fader and level fade where the matrix dims
         // muted cells instead of tinting them. The mute keeps its own colour.
         Number("Ox.Matrix.MutedOpacity", 0.5, 0.1, 1),
+
+        // The Soundboard window's pads. A pad is a key in the skin's button
+        // face; these size it and draw what it shows while its clip plays: a
+        // ring round the face and a bar for how far along the clip is.
+        Number("Ox.Soundboard.PadWidth", 152, 96, 400),
+        Number("Ox.Soundboard.PadHeight", 100, 72, 400),
+        Radius("Ox.Soundboard.PadCornerRadius", 8),
+        Brush("Ox.Soundboard.Playing", "#3ecf7a"),
+        Thick("Ox.Soundboard.PlayingThickness", 2),
+        Brush("Ox.Soundboard.Progress", "#3ecf7a"),
+        Number("Ox.Soundboard.ProgressHeight", 4, 2, 16),
+        // A pad whose clip has a colour is filled with it while it can play.
+        // Its lettering is dark on a light colour and light on a dark one, so
+        // it reads on any colour the user picks. Translucent layers over the
+        // fill answer the pointer and a press, since the fill hides the
+        // face's own.
+        Brush("Ox.Soundboard.ForegroundOnLight", "#16181d"),
+        Brush("Ox.Soundboard.ForegroundOnDark", "#ffffff"),
+        Brush("Ox.Soundboard.FillPointerOver", "#1fffffff"),
+        Brush("Ox.Soundboard.FillPressed", "#33000000"),
+        Brush("Ox.Soundboard.MenuBackground", "#00000000"),
+
+        // The colour swatches beside a colour field: the clip editor's and
+        // the Appearance dialog's. The colours are the palette's; these size
+        // a swatch and draw its outline and the ring round the chosen one,
+        // which take the secondary and primary text colours.
+        Number("Ox.Swatch.Size", 28, 16, 64),
+        Radius("Ox.Swatch.CornerRadius", 4),
+        Thick("Ox.Swatch.BorderThickness", 1),
+        Thick("Ox.Swatch.SelectedThickness", 2),
     ];
 
     private static readonly Dictionary<string, SkinToken> ByName =

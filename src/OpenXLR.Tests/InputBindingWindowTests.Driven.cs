@@ -102,8 +102,8 @@ internal static partial class InputBindingWindowTests
     }
 
     /// <summary>The state with XLR 2 bound to the Wave:3, driven as an additional interface.</summary>
-    internal static string DrivenState(bool enabled = true, bool withMix = true)
-        => new DrivenDaemon { Bound = true, Kept = true, Enabled = enabled, WithMix = withMix }.State().ToJsonString();
+    internal static string DrivenState(bool enabled = true, bool withMix = true, bool captureCarried = false)
+        => new DrivenDaemon { Bound = true, Kept = true, Enabled = enabled, WithMix = withMix, CaptureCarried = captureCarried }.State().ToJsonString();
 
     internal static void CheckDrivenUnit()
     {
@@ -237,7 +237,9 @@ internal static partial class InputBindingWindowTests
             foreach ((string row, string classic) in new[] { ("xlr1", "InputControls"), ("promic2", "Input2Controls") })
             {
                 Button processing = SkinLayoutWindowTests.ProcessingButton(surface, row)!;
-                Assert.True(processing.GetVisualDescendants().OfType<StatusLed>().Single().IsEffectivelyVisible, row);
+                // The phantom power lamp is the unit's, drawn while its phantom power is on.
+                Assert.Equal(matrix.Rows.Single(r => r.Channel.Id == row).PhantomOn,
+                    processing.GetVisualDescendants().OfType<StatusLed>().Single().IsEffectivelyVisible);
                 ToggleButton[] switches = SkinLayoutWindowTests.OpenSwitches(surface, processing);
                 Assert.Equal(SkinLayoutWindowTests.ClassicSwitches(window, classic), switches.Select(SkinLayoutWindowTests.Lettering));
                 Assert.Equal(6, switches.Length);

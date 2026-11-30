@@ -10,11 +10,23 @@ using Avalonia.Threading;
 namespace OpenXLR.UI;
 
 /// <summary>A plugin the picker offers at this chain's width.</summary>
+/// <param name="Bridged">A Windows plugin in the catalogue through the wrapper yabridge made for it.</param>
 public sealed record PluginChoice(string Uri, string Name, string Category, JsonNode Params,
-    bool NativeEditorAvailable = false, bool NativeEditorSupported = false, string Kind = "lv2", bool NativeUiBlocked = false)
+    bool NativeEditorAvailable = false, bool NativeEditorSupported = false, string Kind = "lv2", bool NativeUiBlocked = false,
+    bool Bridged = false)
 {
     /// <summary>The format, as the picker shows it: two plugins can share a name and differ in nothing else.</summary>
     public string Format => Kind.ToUpperInvariant();
+
+    /// <summary>
+    /// Whether a catalogue entry is a Windows plugin bridged through
+    /// yabridge: a CLAP or VST3 bundle under a directory named after the
+    /// bridge, the companion's own (.../openxlr/yabridge/vst3) or a system
+    /// bridge's (~/.vst3/yabridge). It is the rule the daemon uses to know
+    /// that loading a bundle starts Wine.
+    /// </summary>
+    internal static bool IsBridged(string kind, string? path)
+        => kind is "clap" or "vst3" && path is not null && path.Split('/').Contains("yabridge");
 
     public override string ToString() => Category.Length > 0 ? $"{Name}  ({Category}, {Format})" : $"{Name}  ({Format})";
 }
@@ -42,18 +54,21 @@ public sealed partial class InsertsViewModel : ViewModelBase
         _channel = channel;
         _channels = channels;
         _title = title ?? channel;
-        SoundCheck = new SoundCheckViewModel(client, channel);
-        _canSoundCheck = channel is "xlr1" or "xlr2";
+        MicSetup = new MicSetupViewModel(client, channel, this);
+        _canMicSetup = channel is "xlr1" or "xlr2";
     }
 
     private string _title;
     /// <summary>What the chain belongs to, for window titles ("XLR 1", "Stream mix").</summary>
     public string Title { get => _title; internal set => Set(ref _title, value); }
 
-    private bool _canSoundCheck;
-    /// <summary>Sound Check runs on channels the daemon reports as microphones.</summary>
-    public bool CanSoundCheck { get => _canSoundCheck; internal set => Set(ref _canSoundCheck, value); }
-    public SoundCheckViewModel SoundCheck { get; }
+    private bool _canMicSetup;
+    /// <summary>Mic setup runs on channels the daemon reports as microphones.</summary>
+    public bool CanMicSetup { get => _canMicSetup; internal set => Set(ref _canMicSetup, value); }
+    public MicSetupViewModel MicSetup { get; }
+
+    /// <summary>The name an insert in this chain shows, or null when the chain does not hold it.</summary>
+    internal string? InsertLabel(string id) => Items.FirstOrDefault(i => i.Id == id)?.Label;
 
     public Task ShowNativeEditorAsync(InsertViewModel insert)
         => insert.IsDetached ? Task.CompletedTask : _client.ShowInsertUiAsync(_channel, insert.Id);
@@ -97,6 +112,31 @@ public sealed partial class InsertsViewModel : ViewModelBase
 
     /// <summary>Label for a compact button that opens the chain window.</summary>
     public string ButtonText => Items.Count == 0 ? Localizer.Text("Inserts") : Localizer.Format("InsertsCount", Items.Count);
+
+    private string? _unitNote;
+    /// <summary>
+    /// Why no plugin can be added to this mix's chain: the Wave XLR Pro
+    /// builds the mix for its jacks and runs no insert there. Null otherwise.
+    /// The chain window says it under its title and keeps Add plugin off.
+    /// </summary>
+    public string? UnitNote
+    {
+        get => _unitNote;
+        internal set
+        {
+            if (!Set(ref _unitNote, value)) return;
+            Raise(nameof(HasUnitNote));
+            Raise(nameof(CanAddPlugins));
+            Raise(nameof(ButtonTip));
+        }
+    }
+    public bool HasUnitNote => _unitNote is not null;
+
+    /// <summary>Add plugin and Presets and A/B: off while the unit builds the mix.</summary>
+    public bool CanAddPlugins => _unitNote is null;
+
+    /// <summary>The tooltip of the button that opens the chain: why it does nothing on the unit, or what a chain is.</summary>
+    public string ButtonTip => _unitNote ?? Localizer.Text("StereoPluginsProcessingThisMixBeforeItReaches");
 
     private PluginChoice? _selectedPlugin;
     public PluginChoice? SelectedPlugin
@@ -155,9 +195,12 @@ public sealed partial class InsertsViewModel : ViewModelBase
                     p["nativeEditorAvailable"]?.GetValue<bool>() == true,
                     p["nativeEditorSupported"]?.GetValue<bool>() == true,
                     p["kind"]?.GetValue<string>() ?? "lv2",
-                    p["nativeUiBlocked"]?.GetValue<bool>() == true));
+                    p["nativeUiBlocked"]?.GetValue<bool>() == true,
+                    PluginChoice.IsBridged(p["kind"]?.GetValue<string>() ?? "lv2", p["path"]?.GetValue<string>())
+                        && p["windowsHostOnly"]?.GetValue<bool>() != true));
             }
             foreach (InsertViewModel insert in Items) insert.RefreshCatalogue();
+            EnsureWindowsHostKnown();
             bool mono = _channels == 1;
             Note = PluginChoices.Count == 0
                 ? (mono ? Localizer.Text("NoMonoPlugins") : Localizer.Text("NoStereoPlugins"))
@@ -182,12 +225,95 @@ public sealed partial class InsertsViewModel : ViewModelBase
         return channels == 1 ? ins == 1 && outs == 1 : ins >= 2 && outs >= 2;
     }
 
+    // Whether the daemon's build has the Windows plugin host, asked once per
+    // connection and only by a chain that holds a Windows plugin, since the
+    // answer costs the daemon a look at yabridge and Wine.
+    private static Task<JsonNode?>? _setupTask;
+    private bool _setupRequested;
+    private int _setupGeneration;
+
+    private bool _windowsHostInstalled;
+    /// <summary>The daemon's build has the Windows plugin host, so a bridged Windows plugin can move to it.</summary>
+    internal bool WindowsHostInstalled
+    {
+        get => _windowsHostInstalled;
+        set
+        {
+            if (_windowsHostInstalled == value) return;
+            _windowsHostInstalled = value;
+            foreach (InsertViewModel insert in Items) insert.RaiseWindowsHost();
+        }
+    }
+
+    private string? _windowsHostDefault;
+    /// <summary>
+    /// The host an insert that follows the default runs on, as the daemon's
+    /// <c>windowsHostDefault</c> says: <see cref="WindowsHostYabridge"/> or
+    /// <see cref="WindowsHostOpenXlr"/>, null until the daemon has said.
+    /// </summary>
+    internal string? WindowsHostDefault
+    {
+        get => _windowsHostDefault;
+        set
+        {
+            string? known = value is WindowsHostYabridge or WindowsHostOpenXlr ? value : null;
+            if (_windowsHostDefault == known) return;
+            _windowsHostDefault = known;
+            foreach (InsertViewModel insert in Items) insert.RaiseWindowsHost();
+        }
+    }
+
+    /// <summary>
+    /// Take what a <c>pluginSetup</c> says about the Windows plugin host. The
+    /// daemon sends one to every client when the default changes, so a chain
+    /// that already asked learns the new default too.
+    /// </summary>
+    internal void ApplyWindowsHostSetup(JsonNode? setup)
+    {
+        if (setup is null || IsDetached) return;
+        if (setup["windowsHostInstalled"] is JsonValue installed && installed.TryGetValue(out bool has)) WindowsHostInstalled = has;
+        if (setup["windowsHostDefault"] is JsonValue host && host.TryGetValue(out string? value)) WindowsHostDefault = value;
+    }
+
+    /// <summary>Ask the daemon about the Windows plugin host once a Windows plugin is in this chain.</summary>
+    internal void EnsureWindowsHostKnown()
+    {
+        if (IsDetached || _setupRequested || !Items.Any(i => i.Bridged)) return;
+        _setupRequested = true;
+        _ = LoadWindowsHostAsync();
+    }
+
+    private async Task LoadWindowsHostAsync()
+    {
+        int generation = _setupGeneration;
+        Task<JsonNode?> request = _setupTask ??= _client.RequestPluginSetupAsync(TimeSpan.FromSeconds(20));
+        JsonNode? setup = await request.ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (generation != _setupGeneration || IsDetached) return;
+            if (setup is null)
+            {
+                // No answer: the next state or catalogue asks again.
+                _setupRequested = false;
+                if (ReferenceEquals(_setupTask, request)) _setupTask = null;
+                return;
+            }
+            WindowsHostInstalled = setup["windowsHostInstalled"]?.GetValue<bool>() == true;
+            ApplyWindowsHostSetup(setup);
+        });
+    }
+
     public void ResetForNewConnection()
     {
-        SoundCheck.Reset();
+        MicSetup.Reset();
         _catalogGeneration++;
         _pluginsRequested = false;
         _catalogTask = null;
+        _setupGeneration++;
+        _setupRequested = false;
+        _setupTask = null;
+        WindowsHostInstalled = false;
+        WindowsHostDefault = null;
         PluginChoices.Clear();
         SelectedPlugin = null;
         Note = null;
@@ -214,7 +340,8 @@ public sealed partial class InsertsViewModel : ViewModelBase
     {
         if (IsDetached) return;
         IsDetached = true;
-        SoundCheck.Reset();
+        MicSetup.Detach();
+        MicSetupWindow.CloseRemovedInput(MicSetup);
         _catalogGeneration++;
         ResetEffectWorkflow();
         Apply(null);
@@ -250,7 +377,10 @@ public sealed partial class InsertsViewModel : ViewModelBase
                     entry?["nativeHostRunning"]?.GetValue<bool>() == true,
                     entry?["nativeUiBlocked"]?.GetValue<bool>() == true,
                     entry?["nativeUiBlockReason"]?.GetValue<string>());
+                vm.ApplyWindowsHost(entry?["windowsHostRunning"]?.GetValue<bool>() == true,
+                    entry?["windowsHostError"]?.GetValue<string>());
                 vm.LatencyMilliseconds = entry?["latencyMilliseconds"]?.GetValue<double>();
+                vm.MeasuredLatencyMilliseconds = entry?["measuredLatencyMilliseconds"]?.GetValue<double>();
                 next.Add(vm);
             }
             if (!next.SequenceEqual(Items))
@@ -266,6 +396,7 @@ public sealed partial class InsertsViewModel : ViewModelBase
         }
         finally { _applying = false; }
         CheckComparison();
+        EnsureWindowsHostKnown();
     }
 
     // --- edits, all expressed as a new whole chain ---
@@ -310,6 +441,29 @@ public sealed partial class InsertsViewModel : ViewModelBase
     internal void SendBypass(InsertViewModel item, bool bypass)
     {
         if (!_applying && !IsDetached) { EffectEdited(); _ = _client.SetInsertBypassAsync(_channel, item.Id, bypass); }
+    }
+
+    internal void SendOwnBlock(InsertViewModel item, bool ownBlock)
+    {
+        if (!_applying && !IsDetached) { EffectEdited(); _ = _client.SetInsertOwnBlockAsync(_channel, item.Id, ownBlock); }
+    }
+
+    /// <summary>The values of <c>setInsertWindowsHost</c>: the two pins, and following the default.</summary>
+    internal const string WindowsHostOpenXlr = "openxlr", WindowsHostYabridge = "yabridge", WindowsHostDefaultValue = "default";
+
+    /// <summary>
+    /// Pin one insert to the Windows plugin host or to yabridge, or let it
+    /// follow the default. The choice is machine wiring, not part of the
+    /// effect, so the effect workflow is left alone, as the daemon's history
+    /// leaves it. A refusal comes back as its reason, after the daemon's
+    /// state has put the choice back where it was.
+    /// </summary>
+    internal async Task SendWindowsHostAsync(InsertViewModel item, string value)
+    {
+        if (_applying || IsDetached) return;
+        item.WindowsHostRefusal = null;
+        string? error = await _client.SetInsertWindowsHostAsync(_channel, item.Id, value);
+        if (!item.IsDetached) item.WindowsHostRefusal = error;
     }
 
     internal void SendParam(InsertViewModel item, string symbol, double value)
@@ -369,9 +523,29 @@ public sealed class InsertViewModel : ViewModelBase
         internal set { if (Set(ref _latencyMilliseconds, value)) Raise(nameof(LatencyText)); }
     }
 
-    public string LatencyText => LatencyMilliseconds is double ms
-        ? Localizer.Format("LatencyMilliseconds", ms)
-        : Localizer.Text("LatencyUnknown");
+    private double? _measuredLatencyMilliseconds;
+    /// <summary>The delay the native host measured on the insert's node, or null until it has a figure.</summary>
+    public double? MeasuredLatencyMilliseconds
+    {
+        get => _measuredLatencyMilliseconds;
+        internal set { if (Set(ref _measuredLatencyMilliseconds, value)) Raise(nameof(LatencyText)); }
+    }
+
+    /// <summary>
+    /// The latency the plugin reports and, for an insert in the native host,
+    /// the delay measured on its node, or "measuring" until there is a
+    /// figure. An insert in PipeWire's filter chain is not measured, so it
+    /// shows the reported figure alone.
+    /// </summary>
+    public string LatencyText => (NativeHostRunning, LatencyMilliseconds, MeasuredLatencyMilliseconds) switch
+    {
+        (true, double reported, double measured) => Localizer.Format("LatencyReportedMeasured", reported, measured),
+        (true, double reported, null) => Localizer.Format("LatencyReportedMeasuring", reported),
+        (true, null, double measured) => Localizer.Format("LatencyUnreportedMeasured", measured),
+        (true, null, null) => Localizer.Text("LatencyUnreportedMeasuring"),
+        (false, double reported, _) => Localizer.Format("LatencyMilliseconds", reported),
+        _ => Localizer.Text("LatencyUnknown"),
+    };
 
     /// <summary>The channel chain this insert belongs to (row buttons route through it).</summary>
     public InsertsViewModel Owner => _owner;
@@ -427,7 +601,9 @@ public sealed class InsertViewModel : ViewModelBase
         Raise(nameof(NativeEditorAvailable));
         Raise(nameof(CanChooseNativeHost));
         Raise(nameof(CanTurnNativeHostOn));
+        Raise(nameof(CanChooseOwnBlock));
         Raise(nameof(ControlsHint));
+        RaiseWindowsHost();
     }
 
     private bool _nativeHost;
@@ -449,6 +625,153 @@ public sealed class InsertViewModel : ViewModelBase
 
     private readonly Dictionary<string, double> _params = [];
 
+    private bool _ownBlock;
+    /// <summary>
+    /// The plugin runs on a block of its own in the native host, for one that
+    /// cannot keep up with a short block. Switching starts its host again.
+    /// </summary>
+    public bool OwnBlock
+    {
+        get => _ownBlock;
+        set
+        {
+            if (IsDetached) return;
+            if (Set(ref _ownBlock, value))
+            {
+                Raise(nameof(CanChooseOwnBlock));
+                _owner.SendOwnBlock(this, value);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Offered where the native host can run the plugin, and always while it
+    /// is on, so it can be turned off again.
+    /// </summary>
+    public bool CanChooseOwnBlock => OwnBlock || NativeHostRunning || NativeHostInstalled;
+
+    /// <summary>A Windows plugin bridged through yabridge, by its catalogue entry.</summary>
+    public bool Bridged => _owner.PluginChoices.Any(p => p.Kind == Kind && p.Uri == Plugin && p.Bridged);
+
+    private string? _windowsHostPin;
+    /// <summary>
+    /// The host the insert is pinned to, <see cref="InsertsViewModel.WindowsHostOpenXlr"/>
+    /// or <see cref="InsertsViewModel.WindowsHostYabridge"/>, or null while it
+    /// follows the default.
+    /// </summary>
+    public string? WindowsHostPin => _windowsHostPin;
+
+    private WindowsHostOption[]? _windowsHostOptions;
+    /// <summary>The three choices of the host control: following the default, then the two pins.</summary>
+    public IReadOnlyList<WindowsHostOption> WindowsHostOptions => _windowsHostOptions ??=
+    [
+        new(InsertsViewModel.WindowsHostDefaultValue, DefaultHostLabel()),
+        new(InsertsViewModel.WindowsHostYabridge, Localizer.Text("WindowsHostPinYabridge")),
+        new(InsertsViewModel.WindowsHostOpenXlr, Localizer.Text("WindowsHostPinOpenXlr")),
+    ];
+
+    /// <summary>The first choice names the host the default means now, once the daemon has said.</summary>
+    private string DefaultHostLabel() => _owner.WindowsHostDefault switch
+    {
+        InsertsViewModel.WindowsHostOpenXlr => Localizer.Text("WindowsHostFollowDefaultOpenXlr"),
+        InsertsViewModel.WindowsHostYabridge => Localizer.Text("WindowsHostFollowDefaultYabridge"),
+        _ => Localizer.Text("WindowsHostFollowDefault"),
+    };
+
+    /// <summary>
+    /// The choice that matches the saved host. Choosing another sends it to
+    /// the daemon, which starts the plugin again with the same control values.
+    /// </summary>
+    public WindowsHostOption SelectedWindowsHost
+    {
+        get => WindowsHostOptions[_windowsHostPin switch
+        {
+            InsertsViewModel.WindowsHostYabridge => 1,
+            InsertsViewModel.WindowsHostOpenXlr => 2,
+            _ => 0,
+        }];
+        set
+        {
+            // A list control clears its selection while it is rebuilt.
+            if (IsDetached || value is null) return;
+            string? pin = value.Value == InsertsViewModel.WindowsHostDefaultValue ? null : value.Value;
+            if (pin == _windowsHostPin) return;
+            _windowsHostPin = pin;
+            RaiseWindowsHost();
+            _ = _owner.SendWindowsHostAsync(this, value.Value);
+        }
+    }
+
+    /// <summary>
+    /// Offered for a bridged Windows plugin when the daemon's build has the
+    /// host, and always while the insert is pinned, so it can follow the
+    /// default again.
+    /// </summary>
+    public bool CanChooseWindowsHost => _windowsHostPin is not null || (_owner.WindowsHostInstalled && Bridged);
+
+    private bool _windowsHostRunning;
+    /// <summary>The plugin is running on the Windows plugin host now.</summary>
+    public bool WindowsHostRunning => _windowsHostRunning;
+
+    private string? _windowsHostError;
+    private string? _windowsHostRefusal;
+
+    /// <summary>Why the daemon refused the last switch, or the client's own reason it did not get through; null once sent again.</summary>
+    internal string? WindowsHostRefusal
+    {
+        get => _windowsHostRefusal;
+        set { if (Set(ref _windowsHostRefusal, value)) RaiseWindowsHost(); }
+    }
+
+    /// <summary>
+    /// Which host runs the plugin now, beside the switch; null while nothing
+    /// runs it. Without the switch only the Windows plugin host is named: a
+    /// plugin found in a Windows plugin folder runs nowhere else.
+    /// </summary>
+    public string? WindowsHostState => _windowsHostRunning ? Localizer.Text("RunsOnTheWindowsPluginHost")
+        : !CanChooseWindowsHost ? null
+        : NativeHostRunning ? Localizer.Text("RunsThroughYabridge")
+        : null;
+    public bool HasWindowsHostState => WindowsHostState is not null;
+
+    private const string RefusalPrefix = "setInsertWindowsHost: ";
+
+    /// <summary>
+    /// What went wrong with the host: the daemon refused the choice, or the
+    /// insert should run on the Windows plugin host, pinned there or by the
+    /// default, and runs through yabridge instead. Shown with the insert's error.
+    /// </summary>
+    public string? WindowsHostNote => _windowsHostRefusal is { } refusal
+        ? refusal.StartsWith(RefusalPrefix, StringComparison.Ordinal)
+            ? Localizer.Format("WindowsHostRefused", refusal[RefusalPrefix.Length..])
+            : refusal
+        : _windowsHostError is not { } kept ? null
+        : _windowsHostPin == InsertsViewModel.WindowsHostOpenXlr ? Localizer.Format("WindowsHostKept", kept)
+        : Localizer.Format("WindowsHostDefaultKept", kept);
+    public bool HasWindowsHostNote => WindowsHostNote is not null;
+
+    internal void RaiseWindowsHost()
+    {
+        _windowsHostOptions?[0].SetLabel(DefaultHostLabel());
+        Raise(nameof(WindowsHostPin));
+        Raise(nameof(SelectedWindowsHost));
+        Raise(nameof(Bridged));
+        Raise(nameof(CanChooseWindowsHost));
+        Raise(nameof(WindowsHostRunning));
+        Raise(nameof(WindowsHostState));
+        Raise(nameof(HasWindowsHostState));
+        Raise(nameof(WindowsHostNote));
+        Raise(nameof(HasWindowsHostNote));
+    }
+
+    /// <summary>The live side of the host: whether the Windows plugin host runs the plugin, and why it does not when it should.</summary>
+    internal void ApplyWindowsHost(bool running, string? error)
+    {
+        _windowsHostRunning = running;
+        _windowsHostError = error;
+        RaiseWindowsHost();
+    }
+
     private bool _bypass;
     public bool Bypass
     {
@@ -468,7 +791,12 @@ public sealed class InsertViewModel : ViewModelBase
     public bool NativeHostRunning
     {
         get => _nativeHostRunning;
-        private set { if (Set(ref _nativeHostRunning, value)) RaiseNativeFlags(); }
+        private set
+        {
+            if (!Set(ref _nativeHostRunning, value)) return;
+            RaiseNativeFlags();
+            Raise(nameof(LatencyText));
+        }
     }
 
     public string StateText => HasError ? Localizer.Text("InsertStateProblem") : Bypass ? Localizer.Text("InsertStateBypassed") : Localizer.Text("InsertStateActive");
@@ -560,7 +888,17 @@ public sealed class InsertViewModel : ViewModelBase
         _nativeUiBlockReason = nativeUiBlockReason;
         _bypass = ins["bypass"]?.GetValue<bool>() ?? false;
         _nativeHost = ins["nativeHost"]?.GetValue<bool>() ?? false;
+        _ownBlock = ins["ownBlock"]?.GetValue<bool>() ?? false;
+        // A refusal is about the choice as it was; once the saved host moves,
+        // by this window or another client, it no longer applies.
+        string? pin = ins["windowsHost"]?.GetValue<string>() is InsertsViewModel.WindowsHostOpenXlr or InsertsViewModel.WindowsHostYabridge
+            ? ins["windowsHost"]!.GetValue<string>() : null;
+        if (pin != _windowsHostPin) _windowsHostRefusal = null;
+        _windowsHostPin = pin;
         Raise(nameof(NativeHost));
+        Raise(nameof(OwnBlock));
+        Raise(nameof(WindowsHostPin));
+        Raise(nameof(SelectedWindowsHost));
         Raise(nameof(Bypass));
         Raise(nameof(StateText));
         Raise(nameof(IsActive));
@@ -650,16 +988,23 @@ public sealed class InsertViewModel : ViewModelBase
         _owner.SendParam(this, symbol, value);
     }
 
-    internal object ToPayload() => new Dictionary<string, object?>
+    internal object ToPayload()
     {
-        ["id"] = Id,
-        ["kind"] = Kind,
-        ["plugin"] = Plugin,
-        ["label"] = Label,
-        ["bypass"] = _bypass,
-        ["nativeHost"] = _nativeHost,
-        ["params"] = new Dictionary<string, double>(_params),
-    };
+        var payload = new Dictionary<string, object?>
+        {
+            ["id"] = Id,
+            ["kind"] = Kind,
+            ["plugin"] = Plugin,
+            ["label"] = Label,
+            ["bypass"] = _bypass,
+            ["nativeHost"] = _nativeHost,
+            ["params"] = new Dictionary<string, double>(_params),
+        };
+        // Written only while on, so a chain or a preset of inserts in
+        // PipeWire's cycle reads exactly as it did before the switch existed.
+        if (_ownBlock) payload["ownBlock"] = true;
+        return payload;
+    }
 }
 
 /// <summary>A titled run of controls in the controls window.</summary>
@@ -729,4 +1074,19 @@ public sealed class InsertParamViewModel : ViewModelBase
         try { Value = v; }
         finally { _applying = false; }
     }
+}
+
+/// <summary>One choice of an insert's host control: a <c>setInsertWindowsHost</c> value and what the control shows for it.</summary>
+public sealed class WindowsHostOption(string value, string label) : ViewModelBase
+{
+    /// <summary>"default", "yabridge" or "openxlr".</summary>
+    public string Value { get; } = value;
+
+    private string _label = label;
+    /// <summary>What the control shows. The default's choice names the host the default means now.</summary>
+    public string Label { get => _label; private set => Set(ref _label, value); }
+
+    internal void SetLabel(string label) => Label = label;
+
+    public override string ToString() => Label;
 }

@@ -28,7 +28,8 @@ public sealed record SkinReadResult(SkinPackage? Package, IReadOnlyList<string> 
 /// - every token name is one this version has, and every value has that
 ///   token's type and stays inside its bounds;
 /// - an image is a plain relative path inside the skin's own folder, with no
-///   parent segment, no root, no symbolic link leaving the folder and no URL;
+///   parent segment, no root, no symbolic link leaving the folder and no URL,
+///   whether that folder is on disk or compiled in (<see cref="SkinAssets"/>);
 /// - an optional layout block passes <see cref="SkinLayoutReader"/> whole, or
 ///   is dropped whole.
 ///
@@ -46,11 +47,20 @@ public static class SkinReader
 
     /// <summary>
     /// Read a document. <paramref name="directory"/> is the skin's own folder
-    /// and the only place its images may come from; null for a built-in skin,
-    /// which therefore may not declare images at all.
+    /// and the only place its images may come from; null for a document with
+    /// no files at all, which therefore may not declare images.
     /// </summary>
-    public static SkinReadResult Read(string id, string json, SkinOrigin origin, string? directory)
+    public static SkinReadResult Read(string id, string json, SkinOrigin origin, string? directory) =>
+        ReadFrom(id, json, origin, directory is null ? null : new SkinFolderAssets(directory));
+
+    /// <summary>
+    /// Read a document whose images come from <paramref name="assets"/>: an
+    /// installed skin's folder, or the resources compiled in beside a built-in
+    /// skin. Null for a document with no files, which may not declare images.
+    /// </summary>
+    public static SkinReadResult ReadFrom(string id, string json, SkinOrigin origin, SkinAssets? assets)
     {
+        string? directory = (assets as SkinFolderAssets)?.Directory;
         var errors = new List<string>();
         if (!IsValidId(id))
             return new SkinReadResult(null, [$"\"{id}\" is not a usable skin name: use lower-case letters, digits, dot, dash or underscore."]);
@@ -96,7 +106,7 @@ public static class SkinReader
                 if (tokenElement.ValueKind != JsonValueKind.Object)
                     errors.Add("\"tokens\" must be an object of token name to value.");
                 else
-                    ReadTokens(tokenElement, directory, tokens, errors);
+                    ReadTokens(tokenElement, assets, tokens, errors);
             }
             else errors.Add("skin.json has no \"tokens\" object, so it changes nothing.");
 
@@ -125,15 +135,27 @@ public static class SkinReader
                 else ReadIcons(iconElement, icons, errors);
             }
 
+            string shape = SkinWindowShapes.Default;
+            SkinWindowSize? size = null;
+            if (root.TryGetProperty("window", out JsonElement windowElement))
+            {
+                if (windowElement.ValueKind != JsonValueKind.Object)
+                    errors.Add("\"window\" must be an object such as {\"shape\": \"rounded\"}.");
+                else (shape, size) = ReadWindow(windowElement, errors);
+            }
+
             var package = new SkinPackage(id, name, description, author, schema, origin, directory, tokens, controls, layout)
             {
                 Icons = icons,
+                Assets = assets,
+                WindowShape = shape,
+                WindowSize = size,
             };
             return new SkinReadResult(package, errors);
         }
     }
 
-    private static void ReadTokens(JsonElement tokenElement, string? directory,
+    private static void ReadTokens(JsonElement tokenElement, SkinAssets? assets,
         Dictionary<string, SkinValue> tokens, List<string> errors)
     {
         int images = 0;
@@ -146,7 +168,7 @@ public static class SkinReader
             }
             try
             {
-                SkinValue value = ReadValue(token, property.Value, directory, ref images);
+                SkinValue value = ReadValue(token, property.Value, assets, ref images);
                 tokens[token.Name] = value;
             }
             catch (SkinValueException ex)
@@ -186,6 +208,60 @@ public static class SkinReader
             }
             controls[slot.Name] = variant;
         }
+    }
+
+    /// <summary>
+    /// The "window" section: the outline of the main window, one of the
+    /// shapes OpenXLR draws, and the size the UI takes when the skin is put
+    /// on. A shape this version does not have is reported and the window
+    /// keeps the rectangle; a size out of bounds is reported and the UI keeps
+    /// its size; a field it does not read is reported and ignored, since that
+    /// is almost always a typo.
+    /// </summary>
+    private static (string Shape, SkinWindowSize? Size) ReadWindow(JsonElement element, List<string> errors)
+    {
+        string shape = SkinWindowShapes.Default;
+        SkinWindowSize? size = null;
+        foreach (JsonProperty property in element.EnumerateObject())
+        {
+            if (property.Name == "size")
+            {
+                size = ReadWindowSize(property.Value);
+                if (size is null)
+                    errors.Add($"window.size: expected {SkinWindowSize.Bounds}; the UI keeps its size.");
+                continue;
+            }
+            if (property.Name != "shape")
+            {
+                string name = property.Name.Length > 40 ? property.Name[..40] + "..." : property.Name;
+                errors.Add($"window: \"{name}\" is not a window setting this OpenXLR reads; it is ignored.");
+                continue;
+            }
+            if (property.Value.ValueKind == JsonValueKind.String
+                && SkinWindowShapes.All.Contains(property.Value.GetString()!, StringComparer.Ordinal))
+                shape = property.Value.GetString()!;
+            else
+                errors.Add($"window.shape: expected one of {SkinWindowShapes.List}; the window keeps the rectangle.");
+        }
+        return (shape, size);
+    }
+
+    /// <summary>A width and a height, both whole numbers in bounds and nothing else, or null.</summary>
+    private static SkinWindowSize? ReadWindowSize(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object) return null;
+        int? width = null, height = null;
+        foreach (JsonProperty property in element.EnumerateObject())
+        {
+            if (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out int value)) return null;
+            switch (property.Name)
+            {
+                case "width" when width is null && value is >= SkinWindowSize.MinWidth and <= SkinWindowSize.MaxWidth: width = value; break;
+                case "height" when height is null && value is >= SkinWindowSize.MinHeight and <= SkinWindowSize.MaxHeight: height = value; break;
+                default: return null;
+            }
+        }
+        return width is { } w && height is { } h ? new SkinWindowSize(w, h) : null;
     }
 
     /// <summary>
@@ -241,10 +317,10 @@ public static class SkinReader
         }
     }
 
-    private static SkinValue ReadValue(SkinToken token, JsonElement value, string? directory, ref int images) =>
+    private static SkinValue ReadValue(SkinToken token, JsonElement value, SkinAssets? assets, ref int images) =>
         token.Kind switch
         {
-            SkinTokenKind.Brush => ReadBrush(token, value, directory, ref images),
+            SkinTokenKind.Brush => ReadBrush(token, value, assets, ref images),
             SkinTokenKind.Number => new SkinNumber(Bounded(token, Double(value))),
             SkinTokenKind.CornerRadius => new SkinCornerRadius(ReadCornerRadius(token, value)),
             SkinTokenKind.Thickness => new SkinThickness(ReadThickness(token, value)),
@@ -252,7 +328,7 @@ public static class SkinReader
             _ => new SkinFontWeight(ReadFontWeight(value)),
         };
 
-    private static SkinValue ReadBrush(SkinToken token, JsonElement value, string? directory, ref int images)
+    private static SkinValue ReadBrush(SkinToken token, JsonElement value, SkinAssets? assets, ref int images)
     {
         if (value.ValueKind == JsonValueKind.String)
             return new SkinSolid(ReadColor(value.GetString()!));
@@ -272,11 +348,11 @@ public static class SkinReader
             case "radial":
                 return ReadGradient(type == "radial", value);
             case "image":
-                if (directory is null)
-                    throw new SkinValueException("a built-in skin carries no files, so it cannot use an image.");
+                if (assets is null)
+                    throw new SkinValueException("this skin carries no files, so it cannot use an image.");
                 if (++images > SkinFormat.MaxImages)
                     throw new SkinValueException($"a skin may use at most {SkinFormat.MaxImages} images.");
-                return ReadImage(value, directory);
+                return ReadImage(value, assets);
             default:
                 throw new SkinValueException($"\"{type}\" is not a brush type; use \"solid\", \"linear\", \"radial\" or \"image\".");
         }
@@ -323,10 +399,10 @@ public static class SkinReader
         return new Point(numbers[0], numbers[1]);
     }
 
-    private static SkinValue ReadImage(JsonElement value, string directory)
+    private static SkinValue ReadImage(JsonElement value, SkinAssets assets)
     {
         string source = Text(value, "source") ?? throw new SkinValueException("an image needs a \"source\" file name.");
-        string relative = SafeRelativePath(source, directory);
+        string relative = assets.Check(source);
         Stretch stretch = Text(value, "stretch") switch
         {
             null or "uniformToFill" => Stretch.UniformToFill,
@@ -339,56 +415,25 @@ public static class SkinReader
         double opacity = value.TryGetProperty("opacity", out JsonElement o) ? Double(o) : 1;
         if (double.IsNaN(opacity) || opacity is < 0 or > 1)
             throw new SkinValueException("an image \"opacity\" is between 0 and 1.");
-        return new SkinImage(relative, stretch, opacity);
+        Color? fallback = Text(value, "color") is { } colour ? ReadColor(colour) : null;
+        return new SkinImage(relative, stretch, opacity) { Fallback = fallback };
     }
 
     /// <summary>
-    /// A file reference a skin may use: a relative path, with no root, no
-    /// parent segment, no URL scheme and nothing that leaves the skin's folder
-    /// once symbolic links are resolved. A skin is data a user downloaded, so
-    /// this is the boundary that keeps it from naming <c>../../.ssh/id_ed25519</c>
-    /// or a link pointing there.
+    /// The real path a reference leads to, or null when it is missing or
+    /// when, with every link along it followed, the skin's folder included, it
+    /// lands outside that folder. A linked folder inside the skin is followed
+    /// as the system follows it, so it cannot carry a name out of the skin.
+    /// Run when the skin is realized, since the folder can change under us.
     /// </summary>
-    internal static string SafeRelativePath(string source, string directory)
-    {
-        if (source.Length == 0 || source.Length > 256)
-            throw new SkinValueException("a file name is between 1 and 256 characters.");
-        if (source.Contains("://", StringComparison.Ordinal))
-            throw new SkinValueException("a skin loads files from its own folder only, never from a URL.");
-        if (source.Contains('\\'))
-            throw new SkinValueException("use forward slashes in a file name.");
-        if (Path.IsPathRooted(source))
-            throw new SkinValueException("a file name is relative to the skin's folder.");
-        string[] segments = source.Split('/');
-        if (segments.Any(s => s.Length == 0 || s == "." || s == ".."))
-            throw new SkinValueException("a file name has no empty, \".\" or \"..\" segments.");
-        if (segments.Any(s => s.Any(c => char.IsControl(c) || c == ':')))
-            throw new SkinValueException("a file name has no control characters or colons.");
-
-        string full = Path.GetFullPath(Path.Combine(directory, source));
-        string root = Path.GetFullPath(directory) + Path.DirectorySeparatorChar;
-        if (!full.StartsWith(root, StringComparison.Ordinal))
-            throw new SkinValueException("that file is outside the skin's folder.");
-        return source;
-    }
-
-    /// <summary>
-    /// The file a reference resolves to, or null when it is missing, is not a
-    /// regular file, or is a link whose target leaves the skin's folder. Run
-    /// when the skin is realized, since the folder can change under us.
-    /// </summary>
-    internal static FileInfo? ResolveAsset(string directory, string relative)
+    internal static string? ResolveAsset(string directory, string relative)
     {
         try
         {
-            string root = Path.GetFullPath(directory);
-            var file = new FileInfo(Path.Combine(root, relative));
-            if (!file.Exists) return null;
-            // ResolveLinkTarget walks the whole chain; a plain file returns null.
-            FileSystemInfo resolved = file.ResolveLinkTarget(returnFinalTarget: true) ?? file;
-            string target = Path.GetFullPath(resolved.FullName);
-            return target.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-                ? new FileInfo(target) : null;
+            if (RegularFile.RealPath(directory) is not { } root
+                || RegularFile.RealPath(Path.Combine(directory, relative)) is not { } target)
+                return null;
+            return RegularFile.IsWithin(root, target) ? target : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -465,9 +510,15 @@ public static class SkinReader
             return (FontWeight)(int)number;
         }
         if (value.ValueKind != JsonValueKind.String) throw new SkinValueException("expected a font weight.");
-        return Enum.TryParse(value.GetString(), ignoreCase: true, out FontWeight weight)
-            ? weight
-            : throw new SkinValueException($"\"{value.GetString()}\" is not a font weight; try \"Normal\", \"SemiBold\" or \"Bold\".");
+        // Text is a name and nothing else. An enum parse would also take the
+        // text of any integer, or two names joined by a comma, and hand back
+        // a weight that names none; one of 0 or below cannot be drawn at all.
+        string text = value.GetString()!;
+        string? name = Array.Find(Enum.GetNames<FontWeight>(),
+            n => string.Equals(n, text, StringComparison.OrdinalIgnoreCase));
+        return name is not null
+            ? Enum.Parse<FontWeight>(name)
+            : throw new SkinValueException($"\"{text}\" is not a font weight; try \"Normal\", \"SemiBold\" or \"Bold\".");
     }
 
     private static string? Text(JsonElement element, string name)

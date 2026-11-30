@@ -38,9 +38,9 @@ public sealed class CaptureInputWindowTests
         state["daemonVersion"] = AppVersion.Current;
         state["capabilities"]!["auxInput"] = true;
         state["devices"]!.AsArray().Add(JsonNode.Parse("""{"name":"usb.guest","description":"USB microphone with a long source description that must fit beside its connection light","kind":1,"channels":1}"""));
-        // The daemon reports an EQ on the two mono microphones, none on the stereo pair.
+        // The daemon reports an EQ on every capture input, the two mono microphones and the stereo pair.
         foreach (JsonNode? channel in state["mixer"]!["channels"]!.AsArray())
-            if (channel!["id"]!.GetValue<string>() is "guest" or "offline") channel["eq"] = CaptureEq(enabled: channel["id"]!.GetValue<string>() == "guest");
+            if (channel!["id"]!.GetValue<string>() is "guest" or "offline" or "camera") channel["eq"] = CaptureEq(enabled: channel["id"]!.GetValue<string>() == "guest");
         state["mixer"]!["inserts"]!["guest"] = JsonNode.Parse("""
             [{"insert":{"id":"compressor","plugin":"mono","kind":"lv2","label":"Guest compressor with a long label","params":{}},"latencyMilliseconds":2.5}]
             """);
@@ -89,15 +89,19 @@ public sealed class CaptureInputWindowTests
                     Assert.All(block.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible
                         && c is (Button and not RepeatButton) or Slider or TextBlock or CaptureSourceChip), c => AssertInside(c, block));
                     Assert.Single(block.GetVisualDescendants().OfType<Button>(), b => b.Name == "CaptureInserts" && b.IsEffectivelyVisible);
-                    // A mono microphone's EQ sits right after its source chip, level with it; the stereo pair has none.
+                    // A capture input's EQ, on a mono port or a stereo pair, sits right after its source chip, level with it.
                     var input = (ChannelViewModel)block.DataContext!;
                     Button eq = block.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CaptureEq");
-                    Assert.Equal(input.Id != "camera", eq.IsEffectivelyVisible);
-                    if (eq.IsEffectivelyVisible) CheckCaptureEq(block, eq, $"{input.Id} at {width}");
-                    // A name without an icon starts where the chip and the labels under it start.
-                    TextBlock name = block.GetVisualDescendants().OfType<TextBlock>().First(t => t.Classes.Contains("strip") && t.IsEffectivelyVisible);
+                    Assert.True(eq.IsEffectivelyVisible, input.Id);
+                    CheckCaptureEq(block, eq, $"{input.Id} at {width}");
+                    // The name, a label like Line In's, starts where the labels under it start, with the
+                    // source chip beside it on its row as XLR 1 input's chip sits beside its label.
+                    TextBlock name = block.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "CaptureName");
                     CaptureSourceChip chip = block.GetVisualDescendants().OfType<CaptureSourceChip>().Single();
-                    Assert.Equal(chip.TranslatePoint(default, block)!.Value.X, name.TranslatePoint(default, block)!.Value.X, 0.5);
+                    Assert.Equal(0, name.TranslatePoint(default, block)!.Value.X, 0.5);
+                    Assert.True(chip.TranslatePoint(default, block)!.Value.X >= name.Bounds.Width - 0.5, input.Id);
+                    Assert.Equal(name.TranslatePoint(new Point(0, name.Bounds.Height / 2), block)!.Value.Y,
+                        chip.TranslatePoint(new Point(0, chip.Bounds.Height / 2), block)!.Value.Y, 1.0);
                 }
                 Assert.True(blocks[0].TranslatePoint(default, window)!.Value.Y < blocks[1].TranslatePoint(default, window)!.Value.Y);
                 Assert.True(blocks[1].TranslatePoint(default, window)!.Value.Y < blocks[2].TranslatePoint(default, window)!.Value.Y);
@@ -139,7 +143,7 @@ public sealed class CaptureInputWindowTests
     }
 
     [CaptureWindowFact]
-    public void CaptureButtonsAndSoundCheckSendTheirIdsAndOlderStatesRemoveTheButtons()
+    public void CaptureButtonsAndMicSetupSendTheirIdsAndOlderStatesRemoveTheButtons()
     {
         string root = Path.Combine(Path.GetTempPath(), "openxlr-capture-window-" + Guid.NewGuid());
         string[] names = ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
@@ -180,10 +184,21 @@ public sealed class CaptureInputWindowTests
     {
         var commands = new ConcurrentQueue<JsonNode>();
         var soundCommands = new ConcurrentQueue<JsonNode>();
+        var meterWatches = new ConcurrentQueue<JsonNode>();
         var eqCommands = new ConcurrentQueue<JsonNode>();
+        var bypassCommands = new ConcurrentQueue<JsonNode>();
+        var gainCommands = new ConcurrentQueue<JsonNode>();
         var gate = new object();
         JsonNode state = State();
+        state["capabilities"]!["physicalControls"] = false;
+        state["state"] ??= new JsonObject();
         using var pushes = new SemaphoreSlim(0);
+        void ReportCaptureGain(JsonNode? gain)
+        {
+            lock (gate)
+                state["mixer"]!["channels"]!.AsArray().Single(c => c!["id"]!.GetValue<string>() == "guest")!["captureGain"] = gain;
+            pushes.Release();
+        }
         await using var server = await SocketTestServer.Start(async (socket, stop) =>
         {
             using var sending = new SemaphoreSlim(1);
@@ -209,7 +224,6 @@ public sealed class CaptureInputWindowTests
                 {
                     JsonNode cmd = await SocketTestServer.Receive(socket, stop);
                     string? name = cmd["cmd"]?.GetValue<string>();
-                    if (name == "auth") continue;
                     if (name == "listPlugins")
                     {
                         await Send(new { type = "plugins", plugins = new[]
@@ -233,6 +247,23 @@ public sealed class CaptureInputWindowTests
                             lock (gate)
                                 state["mixer"]!["channels"]!.AsArray().Single(c => c!["id"]!.GetValue<string>() == cmd["channel"]!.GetValue<string>())!["eq"]
                                     = CaptureEq(cmd["value"]!.GetValue<bool>());
+                        else if (name == "setEq")
+                            lock (gate)
+                            {
+                                // The whole EQ, as the daemon keeps it: Mic setup's presets and their undo.
+                                JsonNode eq = CaptureEq(cmd["eq"]!["enabled"]!.GetValue<bool>());
+                                eq["bands"] = cmd["eq"]!["bands"]!.DeepClone();
+                                state["mixer"]!["channels"]!.AsArray().Single(c => c!["id"]!.GetValue<string>() == cmd["channel"]!.GetValue<string>())!["eq"] = eq;
+                            }
+                        await Send(Snapshot());
+                    }
+                    else if (name == "setInsertBypass")
+                    {
+                        bypassCommands.Enqueue(cmd);
+                        lock (gate)
+                            foreach (JsonNode? slot in state["mixer"]!["inserts"]![cmd["channel"]!.GetValue<string>()]!.AsArray())
+                                if (slot!["insert"]!["id"]!.GetValue<string>() == cmd["insertId"]!.GetValue<string>())
+                                    slot["insert"]!["bypass"] = cmd["value"]!.GetValue<bool>();
                         await Send(Snapshot());
                     }
                     else if (name == "soundCheck")
@@ -245,8 +276,45 @@ public sealed class CaptureInputWindowTests
                                 ["channel"] = action == "stop" ? null : cmd["channel"]!.GetValue<string>(),
                                 ["mode"] = action switch { "record" => "recording", "loop" => "looping", "live" => "live", _ => "idle" },
                                 ["seconds"] = action == "stop" ? 0 : 1.5,
+                                // A take exists once something was recorded, as the helper counts it.
+                                ["take"] = action is "loop" or "live" ? 1 : 0,
+                                ["monitorLatencyMs"] = 42.7,
                             };
                         await Send(Snapshot());
+                    }
+                    else if (name is "setSoundCheckRaw" or "setSoundCheckHearMyself")
+                    {
+                        soundCommands.Enqueue(cmd);
+                        lock (gate)
+                        {
+                            var session = state["mixer"]!["soundCheck"]!.AsObject();
+                            session[name == "setSoundCheckRaw" ? "raw" : "hearMyself"] = cmd["value"]!.GetValue<bool>();
+                            if (name == "setSoundCheckHearMyself") session["heard"] = cmd["value"]!.GetValue<bool>();
+                        }
+                        await Send(Snapshot());
+                    }
+                    else if (name == "setCaptureGain" || name == "set" && cmd["control"]?.GetValue<string>() is "gain" or "gainLock")
+                    {
+                        if (cmd["control"]?.GetValue<string>() == "gainLock")
+                            lock (gate) state["state"]!["gainLocked"] = cmd["value"]!.DeepClone();
+                        gainCommands.Enqueue(cmd);
+                    }
+                    else if (name == "watchInputMeter")
+                    {
+                        // The meter before the chain, with a clip in it.
+                        meterWatches.Enqueue(cmd);
+                        await Send(new { type = "meters", levels = new Dictionary<string, double[]>
+                        {
+                            [$"in:{cmd["channel"]!.GetValue<string>()}"] = [.5, .8, 1],
+                            [$"take:{cmd["channel"]!.GetValue<string>()}"] = [.25],
+                        } });
+                    }
+                    else if (name == "getSoundCheckTake")
+                    {
+                        string? owner;
+                        lock (gate) owner = state["mixer"]!["soundCheck"]?["channel"]?.GetValue<string>();
+                        await Send(new { type = "soundCheckTake", channel = owner, take = owner is null ? 0 : 1, seconds = 1.5,
+                            peaks = Enumerable.Range(0, 200).Select(i => i / 200.0).ToArray() });
                     }
                     // Like the daemon: a reply, then the commandResult that says which request it answers.
                     if (cmd["requestId"] is { } requestId)
@@ -278,10 +346,17 @@ public sealed class CaptureInputWindowTests
                 Layout(chain, 560, 360);
                 InsertsViewModel model = main.CaptureInputs.Single(c => c.Id == id).Inserts!;
                 Assert.Same(model, chain.DataContext);
-                Assert.Equal(id == "guest", model.CanSoundCheck);
-                Button soundCheck = chain.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Localizer.Text("SoundCheck")));
-                Assert.Equal(id == "guest", soundCheck.IsEffectivelyVisible);
-                if (id == "guest") await SoundCheckWindowTests.CheckCaptureChain(main, chain, soundCommands);
+                Assert.Equal(id == "guest", model.CanMicSetup);
+                Button micSetup = chain.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Localizer.Text("MicSetup")));
+                Assert.Equal(id == "guest", micSetup.IsEffectivelyVisible);
+                if (id == "guest")
+                {
+                    await MicSetupWindowTests.CheckCaptureChain(main, chain, soundCommands, meterWatches, eqCommands, bypassCommands,
+                        ReportCaptureGain, gainCommands);
+                    // Mic setup removed the guest's plugin: one chain with nothing in it.
+                    JsonNode removed = Assert.Single(commands, c => c["channel"]!.GetValue<string>() == id);
+                    Assert.Empty(removed["inserts"]!.AsArray());
+                }
                 chain.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Localizer.Text("AddPlugin")))
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Until(() => chain.OwnedWindows.OfType<PluginPickerWindow>().Any(w => w.IsVisible));
@@ -291,8 +366,8 @@ public sealed class CaptureInputWindowTests
                 Assert.Equal(plugin, choice.Uri);
                 list.SelectedItem = choice;
                 picker.FindControl<Button>("AddButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Until(() => commands.Any(c => c["channel"]!.GetValue<string>() == id));
-                JsonNode command = commands.Single(c => c["channel"]!.GetValue<string>() == id);
+                await Until(() => commands.Count(c => c["channel"]!.GetValue<string>() == id) == (id == "guest" ? 2 : 1));
+                JsonNode command = commands.Last(c => c["channel"]!.GetValue<string>() == id);
                 Assert.Equal("setInserts", command["cmd"]!.GetValue<string>());
                 Assert.Equal(plugin, command["inserts"]!.AsArray().Last()!["plugin"]!.GetValue<string>());
                 chain.Close();
@@ -306,6 +381,10 @@ public sealed class CaptureInputWindowTests
             Assert.Same(kept, guest.Inserts);
             Assert.Equal("Renamed guest", kept.Title);
             InsertWindows.OpenChain(window, kept, guest.Id);
+            // The header can own Mic setup, so closing the chain alone does not retire it.
+            MicSetupWindow setup = MicSetupWindow.Open(window, kept.MicSetup);
+            await Until(() => setup.IsVisible);
+            int stopsBeforeRemoval = soundCommands.Count(c => c["action"]?.GetValue<string>() == "stop");
             lock (gate)
                 foreach (JsonNode? channel in state["mixer"]!["channels"]!.AsArray())
                 {
@@ -318,8 +397,11 @@ public sealed class CaptureInputWindowTests
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b => b.Name == "CaptureInserts" && b.IsEffectivelyVisible);
             Assert.DoesNotContain(window.OwnedWindows.OfType<MixInsertsWindow>(), w => w.IsVisible);
             Assert.True(kept.IsDetached);
+            await Until(() => !setup.IsVisible);
+            Assert.Equal(stopsBeforeRemoval, soundCommands.Count(c => c["action"]?.GetValue<string>() == "stop"));
             Assert.All(main.CaptureInputs, c => Assert.False(c.Microphone));
-            Assert.Equal(2, commands.Count);
+            // Mic setup's removal, then one plugin added to each input.
+            Assert.Equal(3, commands.Count);
         }
         finally { window.Close(); }
     }
@@ -328,15 +410,19 @@ public sealed class CaptureInputWindowTests
     /// The guest microphone's EQ chip in classic INPUTS opens the editor XLR 1
     /// uses, on the guest's own EQ, with no switch between the unit and this
     /// computer, no hardware badge and no unit note, and a status line that
-    /// names no low cut or ClipGuard. The stereo pair has no chip. Its switch
-    /// sends setEqEnabled for the guest.
+    /// names no low cut or ClipGuard. Its switch sends setEqEnabled for the
+    /// guest. The stereo pair's chip, off, opens the same editor on its own EQ,
+    /// whose switch sends setEqEnabled for the stereo pair.
     /// </summary>
     private static async Task CaptureEqEditor(MainWindow window, MainViewModel main, ConcurrentQueue<JsonNode> eqCommands)
     {
         Layout(window, 1040, 900);
         Button Chip(string id) => window.GetVisualDescendants().OfType<Button>()
             .Single(b => b.Name == "CaptureEq" && b.DataContext is ChannelViewModel c && c.Id == id);
-        Assert.False(Chip("camera").IsEffectivelyVisible);
+        Button stereo = Chip("camera");
+        Assert.True(stereo.IsEffectivelyVisible);
+        Assert.DoesNotContain("fxOn", stereo.Classes);
+        Assert.Equal(Localizer.Text("EqButtonTipCapture"), ToolTip.GetTip(stereo));
         Button button = Chip("guest");
         Assert.True(button.IsEffectivelyVisible);
         Assert.Contains("fxOn", button.Classes);
@@ -354,6 +440,7 @@ public sealed class CaptureInputWindowTests
                 Assert.Equal(Localizer.Format("EqWindowTitle", "Guest microphone with a long name"), editor.Title);
                 Assert.False(editor.FindControl<WrapPanel>("EqProcessing")!.IsEffectivelyVisible);
                 Assert.False(editor.FindControl<Border>("EqHardwareBadge")!.IsEffectivelyVisible);
+                Assert.True(editor.FindControl<Border>("EqSoftwareBadge")!.IsEffectivelyVisible);
                 Assert.False(editor.FindControl<TextBlock>("EqDeviceNote")!.IsEffectivelyVisible);
                 TextBlock status = editor.FindControl<TextBlock>("EqStatus")!;
                 Assert.Equal(Localizer.Text("EqStatusSoftwareCapture"), status.Text);
@@ -371,6 +458,25 @@ public sealed class CaptureInputWindowTests
             Assert.DoesNotContain("fxOn", button.Classes);
         }
         finally { editor.Close(); }
+
+        while (eqCommands.TryDequeue(out _)) { }
+        stereo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(() => window.OwnedWindows.OfType<EqWindow>().Any(w => w.IsVisible));
+        EqWindow pair = window.OwnedWindows.OfType<EqWindow>().Single(w => w.IsVisible);
+        try
+        {
+            Assert.Same(main.CaptureInputs.Single(c => c.Id == "camera").Eq, pair.DataContext);
+            Assert.Equal(Localizer.Format("EqWindowTitle", "Stereo capture card"), pair.Title);
+            Assert.False(pair.FindControl<WrapPanel>("EqProcessing")!.IsEffectivelyVisible);
+            Assert.Equal(Localizer.Text("EqStatusOff"), pair.FindControl<TextBlock>("EqStatus")!.Text);
+            pair.FindControl<ToggleButton>("EqSwitch")!.IsChecked = true;
+            await Until(() => eqCommands.Any(), () => "no EQ command");
+            JsonNode sent = Assert.Single(eqCommands);
+            Assert.Equal("setEqEnabled", sent["cmd"]!.GetValue<string>());
+            Assert.Equal("camera", sent["channel"]!.GetValue<string>());
+            Assert.True(sent["value"]!.GetValue<bool>());
+        }
+        finally { pair.Close(); }
     }
 
     private static async Task Until(Func<bool> ready, Func<string>? describe = null)

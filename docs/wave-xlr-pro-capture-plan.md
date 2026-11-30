@@ -6,7 +6,8 @@ resolved the input and output-selector controls described here; use
 for current offsets. The steps below are retained as the methodology for
 capturing another device, not as the current protocol specification.
 The hardware EQ was captured on 2026-10-21 (section 10 of the protocol
-notes); the remaining mix matrix still needs separate captures; see
+notes) and the mix matrix was measured on the desk after that (sections 12
+and 15 to 22); for what still needs captures see
 [hardware support](hardware-support.md) and the [roadmap](roadmap.md#devices).
 
 Goal: capture every USB control transfer Wave Link sends to the Wave XLR Pro so its vendor
@@ -37,13 +38,6 @@ the companion log is nearly worthless, the log is what maps bytes to meaning.
 in the installer (or install USBPcap separately from its GitHub releases). Reboot if the
 installer asks.
 
-**Frida (fallback only).** Skip unless USBPcap output turns out to be opaque. If needed:
-`pip install frida-tools` on the Windows Python, then attach to Wave Link and hook
-`WinUsb_ControlTransfer` / `DeviceIoControl`. The symbol names to look for come from the
-LukasParke/wave3-research teardown: `LWT::WaveXLRProDevice`, and the three vendor backend
-strategies (`LegacyUAC1VendorUSBBackendStrategy`, `LegacyUAC2VendorUSBBackendStrategy`,
-`MK2VendorUSBBackendStrategy`), knowing which one constructs for the Pro tells us the request
-scheme. Do the USBPcap pass first regardless.
 
 ---
 
@@ -148,11 +142,11 @@ move on.
 19. **Monitor blend / direct-monitor volume**: move it in ~4 discrete steps from one end to the
     other (e.g. 0%, 33%, 66%, 100%), ~5 s each. Log each step. Result: resolves the open question of
     whether the zero-latency monitor blend is exposed as a vendor command or only in DSP.
-20. **Mic output volume** (the "Microphone Output Volume" in your config) to a couple of distinct
+20. **Mic output volume** (Wave Link's "Microphone Output Volume" setting) to a couple of distinct
     values. 21. **Mic output mute** on/off.
 22. **Polarity / polarization** toggle if present.
 23. (Optional confirmation) Change mic gain once **from the Stream Deck dial** instead of the
-    Wave Link UI. Log it. Result: the bytes should be identical to step 1–4, confirming the Stream Deck
+    Wave Link UI. Log it. Result: the bytes should be identical to steps 1 to 4, confirming the Stream Deck
     just drives Wave Link and there's no separate path. This is the one time re-enabling the
     Stream Deck app during capture is worth the noise.
 24. Stop capture, save.
@@ -165,8 +159,7 @@ Wave Link running. Save as `session3-edge.pcapng`.
 
 1. With Wave Link open, **unplug the Pro, wait 5 s, replug**. Log it. Result: the reconnect/re-init
    path (differs from cold start in step 5 of Session 1; a Linux backend needs both).
-2. If Wave Link exposes **hardware submix routing** for the Pro (the teardown showed
-   `EWLWHardwareMixerHelperWaveXLRPro` / `SoftwareMixerHelper`, the Pro may do on-device
+2. If Wave Link exposes **hardware submix routing** for the Pro (the Pro may do on-device
    mixing), poke any per-mix mic level/route controls it offers, one at a time. Log each.
 3. Change the Wave Link **sample rate / buffer** if that's device-facing, once, to see if it
    reconfigures the device. (Optional; log it.)
@@ -174,30 +167,13 @@ Wave Link running. Save as `session3-edge.pcapng`.
 
 ---
 
-## 6. Optional Session 4, Frida (only if USBPcap decoding stalls)
-
-If some control writes an opaque blob USBPcap can't disambiguate, run Frida to get the same
-transfers with call stacks and the pre-serialization arguments:
-
-- Attach to the Wave Link process, hook `WinUsb_ControlTransfer` (and `DeviceIoControl` as a
-  fallback), log `SetupPacket` (bmRequestType/bRequest/wValue/wIndex/wLength) + the data buffer +
-  a short backtrace.
-- Repeat the specific action that was ambiguous. The backtrace through `LWT::WaveXLRProDevice`
-  and whichever `*VendorUSBBackendStrategy` fires tells us the request family.
-
-Skip this unless needed, it's slower and USBPcap is usually sufficient for a controls-only
-protocol.
-
----
-
-## 7. What to hand back to Linux
+## 6. What to hand back to Linux
 
 Copy to a location readable from Linux:
 
 - `session1-init.pcapng` + `session1-init.txt`
 - `session2-controls.pcapng` + `session2-controls.txt`
 - `session3-edge.pcapng` + `session3-edge.txt`
-- (if run) Frida logs
 - The exact Wave Link version string.
 
 Analysis steps on Linux:
@@ -210,13 +186,13 @@ Analysis steps on Linux:
 
 ---
 
-## 8. Quick reference, device facts (verified on Linux)
+## 7. Quick reference, device facts (verified on Linux)
 
 - Wave XLR Pro: `0fd9:00b4`, UAC2, `bcdDevice 04.10`.
 - Interfaces: If0 AudioControl (+ interrupt IN endpoint 0x81, 6 bytes, 1 ms, NOT user input,
   the Pro has no buttons/knob; watch it during the speaking test), If1/If2 audio streaming,
   **If3 vendor-specific class 0xFF, no endpoints, no kernel driver**, the control target.
-- Mic gain is ALSO a standard ALSA control on Linux (0–80 dB), already works without this
+- Mic gain is ALSO a standard ALSA control on Linux (0 to 80 dB), already works without this
   protocol; the capture is for phantom / low-cut / ClipGuard / monitor blend / mic-output.
-- No LEDs, no physical controls; LED/knob/button settings in a Wave Link config belong to
+- No LEDs, no physical controls; Wave Link's LED, knob and button settings belong to
   the XLR Dock, not the Pro.

@@ -2,6 +2,7 @@ using OpenXLR.UI.Localization;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -40,6 +41,21 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>The ducking setup the Ducking window edits; reported by every daemon that has it, on any device.</summary>
     public DuckingViewModel Ducking { get; }
 
+    /// <summary>The soundboard the Soundboard window plays; reported by every daemon that has one.</summary>
+    public SoundboardViewModel Soundboard { get; }
+
+    /// <summary>The voice changer the Voice changer window sets; reported on every microphone by a daemon that has it.</summary>
+    public VoiceChangerViewModel VoiceChanger { get; }
+
+    /// <summary>Hardware mixing on the Wave XLR Pro: the Options choice, the SUBMIXER badge and what the mode turns off.</summary>
+    public HardwareMixingViewModel HardwareMixing { get; }
+
+    /// <summary>The LED ring of a unit that has one OpenXLR sets: the LEDs window edits it.</summary>
+    public LedRingViewModel LedRing { get; }
+
+    /// <summary>The daemon's undo history, which Ctrl+Z and Ctrl+Shift+Z step through.</summary>
+    public HistoryViewModel History { get; }
+
     private readonly DaemonClient _client;
     private bool _applying;
 
@@ -50,34 +66,57 @@ public sealed partial class MainViewModel : ViewModelBase
         _client = client;
         DaemonRestart = daemonRestart;
         Ducking = new DuckingViewModel(client);
+        Soundboard = new SoundboardViewModel(client);
+        VoiceChanger = new VoiceChangerViewModel(client);
+        HardwareMixing = new HardwareMixingViewModel(client);
+        LedRing = new LedRingViewModel(client);
+        History = new HistoryViewModel(client.StepHistoryAsync, new HistoryNames(
+            id => Channels.FirstOrDefault(c => c.Id == id)?.Name,
+            id => Mixes.FirstOrDefault(m => m.Id == id)?.Name,
+            id => ExclusiveGroups.FirstOrDefault(g => g.Id == id)?.Name)
+        {
+            Insert = (chain, id) => (chain switch
+            {
+                "xlr1" => Inserts,
+                "xlr2" => Inserts2,
+                _ when chain.StartsWith("mix:", StringComparison.Ordinal) => Mixes.FirstOrDefault(m => m.Id == chain[4..])?.Inserts,
+                _ => Channels.FirstOrDefault(c => c.Id == chain)?.Inserts,
+            })?.InsertLabel(id),
+        });
         LoadMixerView();
         OutputVolumeRange = new VolumeRangeViewModel(() => OutputVolume = Math.Min(OutputVolume, 1));
         OutputVolumeRange.Changed += RequestDesktopVolumeBoost;
+        OutputVolumeRange.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName != nameof(VolumeRangeViewModel.Maximum)) return;
+            foreach (var app in Apps) app.PlaybackVolume.ApplyBoost(OutputVolumeRange.Boost);
+            foreach (var tab in BrowserTabs) tab.PlaybackVolume.ApplyBoost(OutputVolumeRange.Boost);
+        };
         Inserts = new InsertsViewModel(client, "xlr1", 1, "XLR 1");
         Inserts2 = new InsertsViewModel(client, "xlr2", 1, "XLR 2");
-        _client.StateReceived += node => Dispatcher.UIThread.Post(() => Apply(node));
-        _client.ConnectionChanged += up => Dispatcher.UIThread.Post(() =>
+        _client.StateReceived += node =>
         {
-            DaemonConnected = up;
-            DaemonRestart.ConnectionChanged(up);
-            if (!up)
-            {
-                DeviceConnected = false; RefreshBindings(); Status = Localizer.Text("StatusDaemonNotRunning");
-                ResetWaveInterfaces();
-                ResetBrowserTabs();
-                Inserts.ResetForNewConnection(); Inserts2.ResetForNewConnection();
-                foreach (MixViewModel mv in Mixes) mv.Inserts.ResetForNewConnection();
-                foreach (ChannelViewModel channel in Channels) channel.Inserts?.ResetForNewConnection();
-                foreach (MonitorOutputItem output in MonitorOutputs) output.CancelFeedEdit();
-                CancelMonitorSelectionEdit();
-                CancelMonitorMicrophoneEdit();
-            }
-            else { Inserts.EnsurePluginsLoaded(); Inserts2.EnsurePluginsLoaded(); }
-        });
-        _client.ErrorReceived += msg => Dispatcher.UIThread.Post(() => Status = msg);
+            // Taken on arrival: the state answers the sends made before it, not the ones the UI makes while it waits.
+            long arrived = SliderSync.Now();
+            // The client keeps this push's text on this thread just before it raises the event.
+            string? json = _client.LastStateJson;
+            Dispatcher.UIThread.Post(() => ApplyPush(node, json, arrived));
+        };
+        _client.ConnectionChanged += up => Dispatcher.UIThread.Post(() => OnConnectionChanged(up));
+        _client.PresenceChanged += presence => Dispatcher.UIThread.Post(() => OnPresenceChanged(presence));
+        OlderDaemonRunning = _client.Presence == DaemonPresence.OlderDaemon;
+        _client.ErrorReceived += msg => Dispatcher.UIThread.Post(() => OnDaemonError(msg));
         _client.NativeEditorRulesChanged += () => Dispatcher.UIThread.Post(() => InsertsViewModel.ReloadAll?.Invoke());
+        _client.PluginSetupReceived += setup => Dispatcher.UIThread.Post(() =>
+        {
+            foreach (InsertsViewModel chain in InsertChains()) chain.ApplyWindowsHostSetup(setup);
+        });
         var meters = new MeterUpdates(action => Dispatcher.UIThread.Post(action), ApplyMeters);
         _client.MetersReceived += meters.Publish;
+        _client.SoundCheckTakeReceived += take => Dispatcher.UIThread.Post(() =>
+        {
+            foreach (MicSetupViewModel setup in MicSetups()) setup.ApplyTake(take);
+        });
         InsertsViewModel.ReloadAll = () =>
         {
             InsertsViewModel.ForgetCatalogue();
@@ -87,20 +126,222 @@ public sealed partial class MainViewModel : ViewModelBase
         };
     }
 
+    /// <summary>Every insert chain the UI shows: both XLR inputs, each mix and each capture channel that has one.</summary>
+    private IEnumerable<InsertsViewModel> InsertChains()
+    {
+        yield return Inserts;
+        yield return Inserts2;
+        foreach (MixViewModel mv in Mixes) yield return mv.Inserts;
+        foreach (ChannelViewModel channel in Channels)
+            if (channel.Inserts is { } chain) yield return chain;
+    }
+
+    /// <summary>The connection came up or went down. Gone, the panels grey and the meters fall to zero; back, the next state fills them again.</summary>
+    private void OnConnectionChanged(bool up)
+    {
+        if (up) { _wasConnected = true; DaemonAway = false; }
+        else if (_wasConnected) DaemonAway = true;
+        DaemonConnected = up;
+        DaemonRestart.ConnectionChanged(up);
+        if (!up)
+        {
+            DeviceConnected = false; RefreshBindings(); Status = Localizer.Text("StatusDaemonNotRunning");
+            ActiveProfile = null;
+            ResetWaveInterfaces();
+            ResetBrowserTabs();
+            History.Reset();
+            ResetAppRouting();
+            Soundboard.Reset();
+            VoiceChanger.Reset();
+            HardwareMixing.Reset();
+            LedRing.Reset();
+            ApplyHardwareMixingNotes();
+            _client.EqProfiles.Reset();
+            Inserts.ResetForNewConnection(); Inserts2.ResetForNewConnection();
+            foreach (MixViewModel mv in Mixes) mv.Inserts.ResetForNewConnection();
+            foreach (ChannelViewModel channel in Channels) channel.Inserts?.ResetForNewConnection();
+            foreach (MonitorOutputItem output in MonitorOutputs) output.CancelFeedEdit();
+            CancelMonitorSelectionEdit();
+            CancelMonitorMicrophoneEdit();
+            ZeroMeters();
+            _meterFrameLogged = false;
+            // The next daemon answers for itself: its own last state, its own banner.
+            _appliedState = null;
+            StateUnreadable = false;
+        }
+        else { Inserts.EnsurePluginsLoaded(); Inserts2.EnsurePluginsLoaded(); }
+    }
+
+    // --- what the daemon pushes, and what it refuses ---
+
+    /// <summary>The text of the last state push that applied in full on this connection, or null.</summary>
+    private string? _appliedState;
+
+    /// <summary>
+    /// Apply a state push on the UI thread. A push that throws, as one from a
+    /// daemon of another version that changed a field's JSON type would, is
+    /// logged and kept out: the last push that applied is put back, so every
+    /// control shows the values it showed before, and the version banner
+    /// offers the restart. <paramref name="json"/> is the push's text.
+    /// </summary>
+    private void ApplyPush(JsonNode node, string? json, long arrived)
+    {
+        try
+        {
+            Apply(node);
+            _appliedState = json ?? node.ToJsonString();
+        }
+        catch (Exception ex)
+        {
+            UiErrors.Log("a daemon state could not be applied", ex);
+            ApplyLastState();
+            if (node is JsonObject state && state["daemonVersion"] is JsonValue version && version.TryGetValue(out string? text))
+                DaemonVersion = text;
+            StateUnreadable = true;
+        }
+        SliderSync.StateArrived(arrived);
+    }
+
+    /// <summary>
+    /// Put the last state that applied back on every control. With
+    /// <paramref name="releaseGuards"/> the faders the user just moved take it
+    /// too, since the daemon kept their values.
+    /// </summary>
+    private void ApplyLastState(bool releaseGuards = true)
+    {
+        if (_appliedState is not { } last) return;
+        if (releaseGuards) SliderSync.ReleaseTouchGuards();
+        try { Apply(JsonNode.Parse(last)!); }
+        catch (Exception ex) { UiErrors.Log("the last daemon state could not be applied again", ex); }
+    }
+
+    /// <summary>How long the same refusal stays quiet after it last came: a meter a window keeps asking for is refused every few seconds.</summary>
+    internal const long ErrorRepeatQuietMs = 30_000;
+
+    private string? _lastError;
+    private long _lastErrorAt;
+
+    /// <summary>
+    /// The daemon refused a command, or failed inside it, and said why with an
+    /// <c>error</c>. The sentence shows as the main window's notice, and the
+    /// controls go back to the daemon's last state: the error carries no
+    /// request id, and that state holds the values the daemon kept whichever
+    /// control asked. A mixer command's error is followed by a fresh state.
+    /// The same sentence again within <see cref="ErrorRepeatQuietMs"/> of the
+    /// last is a request a window repeats in the background: it shows no new
+    /// notice and leaves a fader the user is moving alone.
+    /// </summary>
+    private void OnDaemonError(string message)
+    {
+        long now = SliderSync.Now();
+        bool repeat = message == _lastError && now - _lastErrorAt < ErrorRepeatQuietMs;
+        _lastError = message;
+        _lastErrorAt = now;
+        if (repeat) Status = message;
+        else ReportError(message);
+        ApplyLastState(releaseGuards: !repeat);
+    }
+
+    /// <summary>
+    /// Say a refused change or a failed command in the main window's notice,
+    /// for <see cref="ErrorNoticeHold"/>. Without a connection the header
+    /// already says the daemon is not running, and a change that could not be
+    /// sent says nothing more. A refusal that is the daemon's standing warning
+    /// word for word (a mixer being built again refuses changes with it) is
+    /// already on screen and is not shown twice.
+    /// </summary>
+    private void ReportError(string error)
+    {
+        Status = error;
+        if (DaemonConnected && error != DaemonWarning) ShowNotice(error, ErrorNoticeHold);
+    }
+
+    /// <summary>A notice the daemon's warning now says too goes, so the sentence shows once.</summary>
+    private void DropNoticeTheWarningRepeats()
+    {
+        if (string.IsNullOrEmpty(Notice) || Notice != DaemonWarning) return;
+        _noticeHold?.Dispose();
+        _noticeHold = null;
+        Notice = null;
+    }
+
+    /// <summary>
+    /// The daemon is gone, or its mixer is: every meter falls to zero rather
+    /// than holding its last level, Mic setup's and the compressor and
+    /// expander windows' included.
+    /// </summary>
+    private void ZeroMeters()
+    {
+        var silent = new JsonObject();
+        Ducking.ApplyMeters(silent);
+        Soundboard.ApplyMeters(silent);
+        foreach (ChannelViewModel channel in Channels) { channel.MeterL = 0; channel.MeterR = 0; channel.Dynamics?.DropLevels(); }
+        foreach (MixViewModel mix in Mixes) { mix.MeterL = 0; mix.MeterR = 0; mix.MaximizerReduction = 0; }
+        foreach (MicSetupViewModel setup in MicSetups()) setup.DropLevel();
+    }
+
     // --- connection / device identity ---
 
     private bool _daemonConnected;
-    public bool DaemonConnected { get => _daemonConnected; private set { if (SetAndRaiseMismatch(ref _daemonConnected, value)) { Raise(nameof(StatusLine)); Raise(nameof(MixerPlaceholder)); Raise(nameof(CanEditLayout)); } } }
+    public bool DaemonConnected { get => _daemonConnected; private set { if (SetAndRaiseMismatch(ref _daemonConnected, value)) { Raise(nameof(StatusLine)); Raise(nameof(MixerPlaceholder)); Raise(nameof(CanEditLayout)); Raise(nameof(ControlsEnabled)); } } }
 
-    /// <summary>What the empty SUBMIXER tile says: the three reasons differ.</summary>
+    /// <summary>The client's connection came up at least once.</summary>
+    private bool _wasConnected;
+
+    private bool _daemonAway;
+    /// <summary>
+    /// The client lost its connection, or found no daemon it can talk to
+    /// before it ever had one. A client that only failed to connect, with no
+    /// probe to say why, says nothing about the daemon.
+    /// </summary>
+    private bool DaemonAway { get => _daemonAway; set { if (Set(ref _daemonAway, value)) Raise(nameof(ControlsEnabled)); } }
+
+    /// <summary>
+    /// Whether the input, headphone and monitor sections and the mixer take
+    /// input. False while the daemon is away, until the UI connects again:
+    /// the controls grey out, since nothing they send would arrive.
+    /// </summary>
+    public bool ControlsEnabled => DaemonConnected || !DaemonAway;
+
+    /// <summary>What the client's probe found: a daemon it cannot reach greys the controls too, before any connection.</summary>
+    private void OnPresenceChanged(DaemonPresence presence)
+    {
+        OlderDaemonRunning = presence == DaemonPresence.OlderDaemon;
+        if (presence != DaemonPresence.Reachable && !DaemonConnected) DaemonAway = true;
+    }
+
+    private bool _olderDaemonRunning;
+    /// <summary>
+    /// The control socket did not answer and the loopback port of the releases
+    /// before it did: a daemon from before the update, which only a restart
+    /// replaces. A daemon of this release that is restarting is not one.
+    /// </summary>
+    public bool OlderDaemonRunning
+    {
+        get => _olderDaemonRunning;
+        private set { if (SetAndRaiseMismatch(ref _olderDaemonRunning, value)) { Raise(nameof(StatusLine)); Raise(nameof(MixerPlaceholder)); } }
+    }
+
+    /// <summary>What the empty SUBMIXER tile says: the reasons differ.</summary>
     public string MixerPlaceholder => !DaemonConnected
-        ? Localizer.Text("DaemonNotRunningSentence")
-        : MixerWaiting ? Localizer.Text("MixerWaitingForAudioServer")
+        ? OlderDaemonRunning ? Localizer.Text("OlderDaemonRunningSentence") : Localizer.Text("DaemonNotRunningSentence")
+        : MixerWaiting ? MixerRebuilding ? Localizer.Text("MixerRebuildingAfterAudioServer") : Localizer.Text("MixerWaitingForAudioServer")
         : Localizer.Text("SubmixerIsOffTurnItOnInOptions");
 
     private bool _mixerWaiting;
-    /// <summary>The submixer is on, but the audio server did not answer when the daemon built it.</summary>
+    /// <summary>
+    /// The submixer is on, but its graph is not built: the audio server did
+    /// not answer when the daemon built it, or the graph was lost and is
+    /// being built again.
+    /// </summary>
     public bool MixerWaiting { get => _mixerWaiting; private set { if (Set(ref _mixerWaiting, value)) Raise(nameof(MixerPlaceholder)); } }
+
+    private bool _mixerRebuilding;
+    /// <summary>
+    /// The wait is a rebuild: the audio server restarted, or lost one of the
+    /// mixer's devices, under a built graph. False from an older daemon.
+    /// </summary>
+    public bool MixerRebuilding { get => _mixerRebuilding; private set { if (Set(ref _mixerRebuilding, value)) Raise(nameof(MixerPlaceholder)); } }
 
     private bool _deviceConnected;
     /// <summary>The primary interface is driven; the header's LED says this and nothing else.</summary>
@@ -112,9 +353,57 @@ public sealed partial class MainViewModel : ViewModelBase
     private string _status = Localizer.Text("Connecting");
     public string Status { get => _status; private set { if (Set(ref _status, value)) Raise(nameof(StatusLine)); } }
 
-    public string StatusLine => !DaemonConnected ? Localizer.Text("DaemonNotRunning")
+    public string StatusLine => !DaemonConnected ? OlderDaemonRunning ? Localizer.Text("OlderDaemonRunning") : Localizer.Text("DaemonNotRunning")
         : DeviceConnected ? DeviceName
         : Localizer.Text("NoDevice");
+
+    // --- the main window's notice ---
+
+    /// <summary>How long the main window says a glitch was marked.</summary>
+    public static readonly TimeSpan GlitchNoticeHold = TimeSpan.FromSeconds(4);
+
+    /// <summary>How long the main window says what the daemon refused or why a command failed.</summary>
+    public static readonly TimeSpan ErrorNoticeHold = TimeSpan.FromSeconds(8);
+
+    /// <summary>Starts the notice's hold and calls back when it ends; tests run it by hand.</summary>
+    internal Func<TimeSpan, Action, IDisposable> StartNoticeHold { get; set; } =
+        (after, elapsed) => DispatcherTimer.RunOnce(elapsed, after);
+
+    private IDisposable? _noticeHold;
+    private string? _notice;
+
+    /// <summary>
+    /// The sentence the main window shows above the sections for a few
+    /// seconds: a glitch just marked, or why not, and what the daemon refused
+    /// or failed to do. Null once its hold ends.
+    /// </summary>
+    public string? Notice { get => _notice; private set => Set(ref _notice, value); }
+
+    /// <summary>
+    /// Mark a glitch on the daemon's timeline, from Options or Ctrl+G. The
+    /// sentence it returns says it was marked, at what time, or why not, and
+    /// the main window shows it for <see cref="GlitchNoticeHold"/>.
+    /// </summary>
+    public async Task<string> MarkGlitchAsync()
+    {
+        string at = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        string? error = await _client.MarkGlitchAsync();
+        string text = error is null ? Localizer.Format("GlitchMarkedAt", at) : Localizer.Format("GlitchNotMarked", error);
+        ShowNotice(text);
+        return text;
+    }
+
+    /// <summary>
+    /// Show a sentence above the sections for <paramref name="hold"/>, by
+    /// default <see cref="GlitchNoticeHold"/>: Ctrl+G's, a desktop key's or
+    /// the daemon's refusal. A newer sentence replaces the one showing. On the UI thread.
+    /// </summary>
+    public void ShowNotice(string text, TimeSpan? hold = null)
+    {
+        _noticeHold?.Dispose();
+        Notice = text;
+        _noticeHold = StartNoticeHold(hold ?? GlitchNoticeHold, () => Notice = null);
+    }
 
     // --- hardware controls ---
 
@@ -152,7 +441,13 @@ public sealed partial class MainViewModel : ViewModelBase
     private bool _hasXlr2 = true;
     public bool HasXlr2 { get => _hasXlr2; set => Set(ref _hasXlr2, value); }
     private bool _hasHp2 = true;
-    public bool HasHp2 { get => _hasHp2; set => Set(ref _hasHp2, value); }
+    public bool HasHp2 { get => _hasHp2; set { if (Set(ref _hasHp2, value)) Raise(nameof(ShowsLineOutLevel)); } }
+
+    /// <summary>
+    /// Line Out's level, under Phones 2 in the headphone grid: a unit with
+    /// output routing (the Wave XLR Pro), whose second jack column it shares.
+    /// </summary>
+    public bool ShowsLineOutLevel => _capOutputRouting && _hasHp2;
     private bool _capLowCut = true;
     public bool CapLowCut { get => _capLowCut; set => Set(ref _capLowCut, value); }
     private bool _capExpander = true;
@@ -170,14 +465,17 @@ public sealed partial class MainViewModel : ViewModelBase
     private bool _capLowImpedance = true;
     public bool CapLowImpedance { get => _capLowImpedance; set => Set(ref _capLowImpedance, value); }
     private bool _capAuxInput = true;
-    public bool CapAuxInput { get => _capAuxInput; set => Set(ref _capAuxInput, value); }
+    public bool CapAuxInput { get => _capAuxInput; set { if (Set(ref _capAuxInput, value)) RefreshGainReadouts(); } }
+    private bool _capLineInput;
+    /// <summary>The interface has an analog Line In with a gain of its own (the Wave XLR Pro).</summary>
+    public bool CapLineInput { get => _capLineInput; set { if (Set(ref _capLineInput, value)) RefreshGainReadouts(); } }
 
     private bool _unitXlrJacks = true;
     /// <summary>The interface's inputs are XLR jacks; false on a Wave:3 or Wave:1, whose input is its built-in capsule.</summary>
     public bool UnitXlrJacks { get => _unitXlrJacks; set => Set(ref _unitXlrJacks, value); }
 
     private bool _capOutputRouting = true;
-    public bool CapOutputRouting { get => _capOutputRouting; set => Set(ref _capOutputRouting, value); }
+    public bool CapOutputRouting { get => _capOutputRouting; set { if (Set(ref _capOutputRouting, value)) Raise(nameof(ShowsLineOutLevel)); } }
 
     private bool _capPhysicalControls = true;
     public bool CapPhysicalControls { get => _capPhysicalControls; set => Set(ref _capPhysicalControls, value); }
@@ -200,6 +498,11 @@ public sealed partial class MainViewModel : ViewModelBase
     private bool _showResetDefaults;
     public bool ShowResetDefaults { get => _showResetDefaults; private set => Set(ref _showResetDefaults, value); }
 
+    // A unit whose microphone stalls under its own playback (the Wave:3
+    // MK.2) can be reset on USB to bring it back.
+    private bool _showRecoverCapture;
+    public bool ShowRecoverCapture { get => _showRecoverCapture; private set => Set(ref _showRecoverCapture, value); }
+
     // The daemon's sentence about a unit driven differently from the usual
     // (an XLR Dock taking a control through its config block), or empty.
     private string _deviceNote = "";
@@ -212,7 +515,7 @@ public sealed partial class MainViewModel : ViewModelBase
         private set { if (Set(ref _deviceFirmware, value)) { Raise(nameof(FirmwareText)); Raise(nameof(ShowInterfaceCard)); } }
     }
     public string FirmwareText => DeviceFirmware.Length > 0 ? Localizer.Format("DeviceFirmware", DeviceFirmware) : "";
-    public bool ShowInterfaceCard => ShowResetDefaults || DeviceNote.Length > 0 || DeviceFirmware.Length > 0 || ShowWaveInterfaces;
+    public bool ShowInterfaceCard => ShowResetDefaults || ShowRecoverCapture || DeviceNote.Length > 0 || DeviceFirmware.Length > 0 || ShowWaveInterfaces;
 
     // The daemon-side gain lock cannot stop a physical dial, so it only
     // shows for devices without one.
@@ -351,8 +654,11 @@ public sealed partial class MainViewModel : ViewModelBase
             Raise(nameof(CrossfadeText));
         }
     }
-    public string CrossfadeText => _crossfade == 100 ? Localizer.Text("CrossfadeCentre")
-        : _crossfade < 100 ? Localizer.Format("CrossfadeMic", 100 - _crossfade) : Localizer.Format("CrossfadePc", _crossfade - 100);
+    public string CrossfadeText => CrossfadeLabel(_crossfade);
+
+    /// <summary>The blend's readout: centre, or how far it leans to the mic or the PC side.</summary>
+    internal static string CrossfadeLabel(int crossfade) => crossfade == 100 ? Localizer.Text("CrossfadeCentre")
+        : crossfade < 100 ? Localizer.Format("CrossfadeMic", 100 - crossfade) : Localizer.Format("CrossfadePc", crossfade - 100);
 
     private bool _lowImpedance;
     public bool LowImpedance { get => _lowImpedance; set { if (Set(ref _lowImpedance, value) && !_applying) _ = _client.SetControlAsync("lowImpedance", value); } }
@@ -382,7 +688,7 @@ public sealed partial class MainViewModel : ViewModelBase
     /// </summary>
     public double HpPercent
     {
-        get => (60.0 + _hpVolumeDb) / 60.0 * 100.0;
+        get => HeadphonePercent(_hpVolumeDb);
         set => HpVolumeDb = -60.0 + Math.Clamp(value, 0, 100) * 0.6;
     }
 
@@ -404,10 +710,38 @@ public sealed partial class MainViewModel : ViewModelBase
     }
     public string Hp2Text => $"{Hp2Percent:0}%";
 
+    /// <summary>A headphone level in dB as the slider shows it, 0 to 100% linear in dB.</summary>
+    internal static double HeadphonePercent(double db) => (60.0 + db) / 60.0 * 100.0;
+
     public double Hp2Percent
     {
-        get => (60.0 + _hp2VolumeDb) / 60.0 * 100.0;
+        get => HeadphonePercent(_hp2VolumeDb);
         set => Hp2VolumeDb = -60.0 + Math.Clamp(value, 0, 100) * 0.6;
+    }
+
+    private double _lineOutLevelDb;
+    /// <summary>The Wave XLR Pro's Line Out level: the same attenuator and scale as a headphone jack.</summary>
+    public double LineOutLevelDb
+    {
+        get => _lineOutLevelDb;
+        set
+        {
+            if (Set(ref _lineOutLevelDb, value) && !_applying)
+            {
+                double v = value;
+                SliderSync.Touch("lineout");
+                SliderSync.Send("lineout", () => _ = _client.SetControlAsync("lineOutLevelDb", v));
+            }
+            Raise(nameof(LineOutText));
+            Raise(nameof(LineOutPercent));
+        }
+    }
+    public string LineOutText => $"{LineOutPercent:0}%";
+
+    public double LineOutPercent
+    {
+        get => HeadphonePercent(_lineOutLevelDb);
+        set => LineOutLevelDb = -60.0 + Math.Clamp(value, 0, 100) * 0.6;
     }
 
     // --- second XLR input ---
@@ -467,6 +801,14 @@ public sealed partial class MainViewModel : ViewModelBase
     private int _phantomSettleSeconds2;
     public int PhantomSettleSeconds2 { get => _phantomSettleSeconds2; set { if (Set(ref _phantomSettleSeconds2, value)) Raise(nameof(Mute2Label)); } }
 
+    // Whether the unit reports a microphone plugged in: the Wave XLR MK.2's
+    // status block from firmware 1.0.15; null on every other unit.
+    private bool? _micConnected;
+    public bool? MicConnected { get => _micConnected; set { if (Set(ref _micConnected, value)) Raise(nameof(MicMissing)); } }
+
+    /// <summary>The unit reports that no microphone is plugged in; false where it reports nothing.</summary>
+    public bool MicMissing => _micConnected == false;
+
     // The mute button counts the hold down while the firmware settles 48V.
     public string MuteLabel => PhantomSettling ? $"48V {PhantomSettleSeconds}s" : Localizer.Text("Mute");
     public string Mute2Label => PhantomSettling2 ? $"48V {PhantomSettleSeconds2}s" : Localizer.Text("Mute");
@@ -494,10 +836,14 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>
     /// The Wave XLR Pro carries its first input straight to its headphone
     /// jacks (its zero-latency direct path), as the device reports it. The
-    /// daemon drives the path; the window only reads it, to say on the
-    /// carrying channel that its volume does not reach that path.
+    /// daemon drives the path; the UI only reads it, to mark the carrying
+    /// channel's volume.
     /// </summary>
     public bool HpMixMicDirect { get => _hpMixMicDirect; private set => Set(ref _hpMixMicDirect, value); }
+
+    private bool _hpMixMic2Direct;
+    /// <summary>The same for the Pro's second input, XLR 2.</summary>
+    public bool HpMixMic2Direct { get => _hpMixMic2Direct; private set => Set(ref _hpMixMic2Direct, value); }
 
     // USB Aux input stage.
     private double _auxLevelDb;
@@ -509,6 +855,7 @@ public sealed partial class MainViewModel : ViewModelBase
             if (Set(ref _auxLevelDb, value))
             {
                 Raise(nameof(AuxLevelText));
+                RefreshGainReadouts();
                 if (!_applying)
                 {
                     var v = value;
@@ -588,7 +935,7 @@ public sealed partial class MainViewModel : ViewModelBase
         _pendingMonitorSelection = null;
         if (error is null) return;
         RestoreReportedMonitorSelection();
-        Status = error;
+        ReportError(error);
     }
 
     private void RestoreReportedMonitorSelection()
@@ -667,16 +1014,88 @@ public sealed partial class MainViewModel : ViewModelBase
         set
         {
             OutputVolumeRange.Include(value);
-            if (Set(ref _outputVolume, value) && !_applying)
+            // The daemon refuses the shared volume while its first output is
+            // locked. The slider is disabled then, and a value the range
+            // coerces (the desktop can close the boost range) is not sent:
+            // the next state brings the held level back.
+            if (Set(ref _outputVolume, value) && !_applying && !MonitorVolumeLocked)
             {
                 double v = value;
                 SliderSync.Touch("outvol");
-                SliderSync.Send("outvol", () => _ = _client.SetOutputVolumeAsync(v));
+                SliderSync.SendInOrder("outvol", () => _ = _client.SetOutputVolumeAsync(v));
             }
             Raise(nameof(OutputVolumeText));
         }
     }
     public string OutputVolumeText => $"{_outputVolume * 100:0}%";
+
+    private bool _outputVolumeLockReported;
+    public bool OutputVolumeLockReported
+    {
+        get => _outputVolumeLockReported;
+        private set => Set(ref _outputVolumeLockReported, value);
+    }
+
+    private bool _outputVolumeLocked;
+    public bool OutputVolumeLocked
+    {
+        get => _outputVolumeLocked;
+        private set => Set(ref _outputVolumeLocked, value);
+    }
+
+    private bool _monitorVolumeLocked;
+    public bool MonitorVolumeLocked
+    {
+        get => _monitorVolumeLocked;
+        private set => Set(ref _monitorVolumeLocked, value);
+    }
+
+    private string? _outputVolumeLockNote;
+    public string? OutputVolumeLockNote
+    {
+        get => _outputVolumeLockNote;
+        private set => Set(ref _outputVolumeLockNote, value);
+    }
+
+    private bool _outputVolumeLockBusy;
+    public bool OutputVolumeLockBusy
+    {
+        get => _outputVolumeLockBusy;
+        private set => Set(ref _outputVolumeLockBusy, value);
+    }
+
+    private string? _outputVolumeLockError;
+    public string? OutputVolumeLockError
+    {
+        get => _outputVolumeLockError;
+        private set => Set(ref _outputVolumeLockError, value);
+    }
+
+    public async Task SetOutputVolumeLockAsync(bool value)
+    {
+        if (OutputVolumeLockBusy || !OutputVolumeLockReported || !CanEditLayout || value == OutputVolumeLocked) return;
+        OutputVolumeLockBusy = true;
+        OutputVolumeLockError = null;
+        try { OutputVolumeLockError = await _client.SetOutputVolumeLockAsync(value); }
+        finally { OutputVolumeLockBusy = false; }
+    }
+
+    private void ApplyOutputVolumeLock(JsonNode? mixer)
+    {
+        OutputVolumeLockReported = mixer is JsonObject obj && obj.ContainsKey("outputVolumeLock");
+        JsonNode? held = mixer?["outputVolumeLock"];
+        OutputVolumeLocked = held is not null;
+        MonitorVolumeLocked = mixer?["monitorVolumeLocked"]?.GetValue<bool>() ?? false;
+        if (held?["device"]?.GetValue<string>() is { } device && held["volume"]?.GetValue<double>() is { } volume)
+        {
+            string label = Outputs.FirstOrDefault(output => output.Name == device)?.Description ?? device;
+            bool suspended = mixer?["outputVolumeLockSuspended"]?.GetValue<bool>() ?? false;
+            OutputVolumeLockNote = suspended
+                ? Localizer.Format("OutputVolumeLockSuspended", label, volume * 100)
+                : Localizer.Format("OutputVolumeLockHolding", label, volume * 100);
+        }
+        else OutputVolumeLockNote = null;
+    }
 
     private bool _monitorMuted;
     /// <summary>Monitoring is paused; the optional microphone pause leaves saved sends and mutes unchanged.</summary>
@@ -711,7 +1130,7 @@ public sealed partial class MainViewModel : ViewModelBase
         if (error is not null)
         {
             Set(ref _monitorMuteMicrophones, _reportedMonitorMuteMicrophones, nameof(MonitorMuteMicrophones));
-            Status = error;
+            ReportError(error);
         }
         _pendingMonitorMuteMicrophones = null;
     }
@@ -755,7 +1174,7 @@ public sealed partial class MainViewModel : ViewModelBase
     public bool RenamedSinceStart { get => _renamedSinceStart; private set => Set(ref _renamedSinceStart, value); }
 
     private string _layoutWarning = "";
-    /// <summary>pipewire-pulse near its open-file limit, or empty; shown in the layout editor.</summary>
+    /// <summary>pipewire-pulse or PipeWire near its open-file limit, or empty; shown in the layout editor.</summary>
     public string LayoutWarning { get => _layoutWarning; private set => Set(ref _layoutWarning, value); }
 
     // --- layout editing: the daemon answers after the new layout is saved ---
@@ -818,7 +1237,7 @@ public sealed partial class MainViewModel : ViewModelBase
     private bool SetAndRaiseMismatch(ref bool field, bool value)
     {
         bool changed = Set(ref field, value);
-        if (changed) Raise(nameof(DaemonVersionMismatch));
+        if (changed) { Raise(nameof(DaemonVersionMismatch)); Raise(nameof(DaemonVersionNote)); }
         return changed;
     }
 
@@ -831,29 +1250,67 @@ public sealed partial class MainViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// True when the daemon is not the same build as this window: a package
-    /// upgrade leaves the old daemon running, and the controls it offers are
-    /// those of the old version.
+    /// True when the banner offers a restart: the daemon is not the same build
+    /// as this UI, since a package upgrade leaves the old daemon running and
+    /// the controls it offers are those of the old version, or the daemon is
+    /// one from before the control socket and this UI cannot connect to it.
     /// </summary>
-    public bool DaemonVersionMismatch => DaemonConnected && (DaemonVersion ?? "") != AppVersion.Current;
+    public bool DaemonVersionMismatch => DaemonConnected
+        ? StateUnreadable || (DaemonVersion ?? "") != AppVersion.Current
+        : OlderDaemonRunning;
 
     public string DaemonVersionNote =>
-        DaemonVersion is null
+        !DaemonConnected && OlderDaemonRunning
+            ? Localizer.Format("OlderDaemonCannotConnectNote", AppVersion.Current)
+        : DaemonVersion is null
             ? Localizer.Format("DaemonOlderVersionNote", AppVersion.Current)
+        : StateUnreadable
+            ? Localizer.Format("DaemonStateUnreadableNote", DaemonVersion, AppVersion.Current)
             : Localizer.Format("DaemonVersionNote", DaemonVersion, AppVersion.Current);
+
+    private bool _stateUnreadable;
+    /// <summary>
+    /// A state push from this connection's daemon could not be applied, so
+    /// the controls show the last one that could. The version banner then
+    /// offers the restart, whatever version the daemon reports, until the
+    /// connection goes.
+    /// </summary>
+    public bool StateUnreadable { get => _stateUnreadable; private set => SetAndRaiseMismatch(ref _stateUnreadable, value); }
 
     private string _daemonWarning = "";
     /// <summary>A condition the daemon wants the user to see (settings not being saved), or empty.</summary>
     public string DaemonWarning { get => _daemonWarning; private set => Set(ref _daemonWarning, value); }
 
+    private bool _cardProfileProblem;
+    /// <summary>The driven unit's audio card has no microphone input; the warning then offers the manual section.</summary>
+    public bool CardProfileProblem { get => _cardProfileProblem; private set => Set(ref _cardProfileProblem, value); }
+
+    private AudioClock? _clock;
+    /// <summary>The node that drives the mixer's graph and the devices that follow it, or null.</summary>
+    internal AudioClock? Clock { get => _clock; private set => Set(ref _clock, value); }
+
+    private bool _clockProblem;
+    /// <summary>A microphone's interface follows another device's clock; the warning then offers the manual section.</summary>
+    public bool ClockProblem { get => _clockProblem; private set => Set(ref _clockProblem, value); }
+
     /// <summary>Apply a state push from the daemon without echoing it back.</summary>
     private void Apply(JsonNode node)
     {
         _applying = true;
-        DaemonWarning = node["warning"]?.GetValue<string>() ?? "";
-        MixerWaiting = node["mixerWaiting"]?.GetValue<bool>() ?? false;
+        // Everything inside the try: a push that throws must not leave the
+        // UI applying, which would keep every later change from being sent.
         try
         {
+            _client.EqProfiles.Apply(node);
+            DaemonWarning = node["warning"]?.GetValue<string>() ?? "";
+            DropNoticeTheWarningRepeats();
+            CardProfileProblem = node["cardProfile"]?["problem"] is JsonValue problem && problem.TryGetValue(out string? text) && text.Length > 0;
+            Clock = AudioClock.From(node["mixer"]);
+            // A card without a microphone input is the bigger problem and keeps its own button.
+            ClockProblem = !CardProfileProblem && Clock is { MicResampled: true };
+            ApplyClockChoice(node["mixer"]);
+            MixerWaiting = node["mixerWaiting"]?.GetValue<bool>() ?? false;
+            MixerRebuilding = MixerWaiting && (node["mixerRebuilding"]?.GetValue<bool>() ?? false);
             DaemonConnected = true;
             DaemonVersion = node["daemonVersion"]?.GetValue<string>();
             DeviceConnected = node["connected"]?.GetValue<bool>() ?? false;
@@ -873,6 +1330,8 @@ public sealed partial class MainViewModel : ViewModelBase
                 // Before the state below, so a slider the new range shortens
                 // is coerced while the state is being applied and sends nothing.
                 GainMaxDb = caps["gainMaxDb"]?.GetValue<int>() ?? 80;
+                // A daemon from before the Line In cap held it to the unit's gain range.
+                LineInGainMaxDb = caps["lineInGainMaxDb"]?.GetValue<int>() is int lineMax and > 0 ? lineMax : GainMaxDb;
                 CapLowCut = Cap("lowCut");
                 CapExpander = Cap("expander");
                 CapVoiceTune = Cap("voiceTune");
@@ -882,13 +1341,17 @@ public sealed partial class MainViewModel : ViewModelBase
                 CapCrossfade = Cap("crossfade");
                 CapLowImpedance = Cap("lowImpedance");
                 CapAuxInput = Cap("auxInput");
+                CapLineInput = Cap("lineInput");
                 UnitXlrJacks = caps["xlrJacks"]?.GetValue<bool>() ?? true;
                 CapOutputRouting = Cap("outputRouting");
                 CapPhysicalControls = Cap("physicalControls");
                 CapRetainsSettings = caps["retainsSettings"]?.GetValue<bool>() ?? true;
                 CapBuiltInDefaults = caps["builtInDefaults"]?.GetValue<bool>() ?? false;
+                _capCaptureRecovery = caps["captureRecovery"]?.GetValue<bool>() ?? false;
             }
 
+            // Read outside the state block, so a unit that left takes it with it.
+            MicConnected = node["state"]?["micConnected"]?.GetValue<bool>();
             if (node["state"] is JsonNode s)
             {
                 if (!SliderSync.RecentlyTouched("gain")) GainDb = s["gainDb"]?.GetValue<int>() ?? 0;
@@ -903,6 +1366,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 if (!SliderSync.RecentlyTouched("xfade")) Crossfade = s["crossfade"]?.GetValue<int>() ?? 0;
                 if (!SliderSync.RecentlyTouched("hp")) HpVolumeDb = s["hpVolumeDb"]?.GetValue<double>() ?? 0;
                 if (!SliderSync.RecentlyTouched("hp2")) Hp2VolumeDb = s["hp2VolumeDb"]?.GetValue<double>() ?? 0;
+                if (!SliderSync.RecentlyTouched("lineout")) LineOutLevelDb = s["lineOutLevelDb"]?.GetValue<double>() ?? 0;
                 Phantom = s["phantom"]?.GetValue<bool>() ?? false;
                 PhantomSettling = s["phantomSettling"]?.GetValue<bool>() ?? false;
                 PhantomSettling2 = s["phantomSettling2"]?.GetValue<bool>() ?? false;
@@ -924,20 +1388,37 @@ public sealed partial class MainViewModel : ViewModelBase
                 OutLineOut = s["outLineOut"]?.GetValue<bool>() ?? false;
                 if (!SliderSync.RecentlyTouched("aux")) AuxLevelDb = s["auxLevelDb"]?.GetValue<double>() ?? 0;
                 AuxLevelLock = s["auxLevelLock"]?.GetValue<bool>() ?? false;
+                if (!SliderSync.RecentlyTouched("line")) LineInGainDb = s["lineInGainDb"]?.GetValue<int>() ?? 0;
+                LineInLevelLock = s["lineInLevelLock"]?.GetValue<bool>() ?? false;
             }
 
+            LedRing.Apply(DeviceConnected && node["capabilities"]?["ledRing"] is JsonValue ledRing && ledRing.TryGetValue(out bool hasLeds) && hasLeds,
+                node["state"]?["led"]);
+
+            ApplyRawCapture(DeviceConnected ? node["capabilities"] : null, node["state"]);
             // Read outside the state block, so a unit that left takes its path with it.
             HpMixMicDirect = node["state"]?["hpMixMicDirect"]?.GetValue<bool>() ?? false;
+            HpMixMic2Direct = node["state"]?["hpMixMic2Direct"]?.GetValue<bool>() ?? false;
 
             ApplyDetected(node["detected"]);
             ApplyProfiles(node["profiles"]);
+            ActiveProfile = node["activeProfile"]?.GetValue<string>();
             ApplyRecallOnConnect(node["recallOnConnect"]);
             ApplyDevices(node["devices"], node["mixer"]);
             ApplyWaveInterfaces(node["waveInterfaces"]);
             ApplyMixer(node["mixer"]);
+            // No graph, no meters: a lost graph's last frame would otherwise stay on every meter.
+            if (node["mixer"] is not JsonObject) ZeroMeters();
             ApplyStreams(node["mixer"]);
             ApplyBrowserTabs(node["mixer"]);
+            ApplyAppRouting(node["mixer"]);
             Ducking.Apply(node["ducking"], node["mixer"]);
+            History.Apply(node["history"]);
+            Soundboard.Apply(node["mixer"]?["soundboard"], Channels, node["mixer"] is JsonObject);
+            HardwareMixing.Apply(node["mixer"],
+                node["capabilities"]?["hardwareMixing"] is JsonValue hardwareMixing && hardwareMixing.TryGetValue(out bool canMix) && canMix);
+            ApplyHardwareMixingNotes();
+            VoiceChanger.Apply(node["mixer"]?["channels"]);
             // The daemon says whether XLR 1's signal has a hardware low cut and
             // ClipGuard in front of it; an older daemon leaves the window to
             // work it out from the interface's capabilities.
@@ -946,6 +1427,7 @@ public sealed partial class MainViewModel : ViewModelBase
             ShowSoftClipGuard = HasMixer && (mixerNode?["softClipGuardApplicable"]?.GetValue<bool>() ?? (DeviceConnected && !CapClipGuard));
             ShowGainLock = DeviceConnected && !CapPhysicalControls;
             ShowResetDefaults = DeviceConnected && (!CapRetainsSettings || CapBuiltInDefaults);
+            ShowRecoverCapture = DeviceConnected && HasMixer && _capCaptureRecovery;
             Raise(nameof(ResetDescription));
             Raise(nameof(ShowInterfaceCard));
             RefreshBindings();
@@ -992,6 +1474,10 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>Saved profile names from the daemon, newest list wins.</summary>
     public ObservableCollection<string> Profiles { get; } = [];
 
+    private string? _activeProfile;
+    /// <summary>The active device's last successfully recalled or saved profile, as reported by the daemon.</summary>
+    public string? ActiveProfile { get => _activeProfile; private set => Set(ref _activeProfile, value); }
+
     private void ApplyProfiles(JsonNode? profiles)
     {
         var names = (profiles as JsonArray)?.Select(n => n?.GetValue<string>())
@@ -1002,15 +1488,16 @@ public sealed partial class MainViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// The "no profile" entry of the recall picker; parentheses cannot occur
-    /// in a profile name. An interface without settings memory gets its last
+    /// The "no profile" entry of the recall picker, in parentheses, which
+    /// cannot occur in a profile name, so the entry never stands for one in
+    /// any language. An interface without settings memory gets its last
     /// settings back in that case, so the entry says so there.
     /// </summary>
-    public const string NoRecall = "(none)";
-    public const string LastSettings = "(last settings)";
+    public static string NoRecall => "(" + Localizer.Text("RecallNoProfile") + ")";
+    public static string LastSettings => "(" + Localizer.Text("RecallLastSettings") + ")";
 
     private string NoRecallLabel => CapRetainsSettings ? NoRecall : LastSettings;
-    private static bool IsNoRecall(string value) => value is NoRecall or LastSettings;
+    private static bool IsNoRecall(string value) => value.StartsWith('(');
 
     /// <summary>Recall picker entries: the "no profile" entry then every saved profile.</summary>
     public ObservableCollection<string> RecallChoices { get; } = [NoRecall];
@@ -1048,6 +1535,11 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>Write the firmware defaults back to an interface without settings memory.</summary>
     public void ResetDevice() => _ = _client.ResetDeviceAsync();
 
+    private bool _capCaptureRecovery;
+
+    /// <summary>Take the mixes off the unit's own output, reset it on USB and put them back once its microphone records.</summary>
+    public void RecoverCapture() => _ = _client.RecoverCaptureAsync();
+
     public void SaveProfile(string name)
     {
         SliderSync.FlushPending();
@@ -1061,6 +1553,9 @@ public sealed partial class MainViewModel : ViewModelBase
         _ = _client.LoadProfileAsync(name);
     }
     public void DeleteProfile(string name) => _ = _client.DeleteProfileAsync(name);
+
+    /// <summary>Undo, or with <paramref name="redo"/> redo, the newest step; what it did shows beside the header's pair.</summary>
+    public Task StepHistoryAsync(bool redo) => History.RunAsync(redo);
 
     /// <summary>Raised after a daemon state push has been applied (UI thread).</summary>
     public event Action? StateApplied;
@@ -1112,8 +1607,13 @@ public sealed partial class MainViewModel : ViewModelBase
         // keeps it selected and routes to it again when it returns; a list
         // without it would send a selection that drops it at the next tick.
         var wanted = sinks.Where(s => !s.IsOwn).Select(s => (s.Name, s.Label, Present: true)).ToList();
+        // Its name is the one seen this session, else the one the daemon
+        // remembers from before, else what its node name says.
+        var remembered = mixer?["monitorOutputLabels"] as JsonObject;
         foreach (string name in selection.Where(n => !sinks.Any(s => s.Name == n)))
-            wanted.Add((name, Localizer.Format("MonitorOutputMissing", _outputLabels.GetValueOrDefault(name) ?? name), false));
+            wanted.Add((name, Localizer.Format("MonitorOutputMissing", _outputLabels.GetValueOrDefault(name)
+                ?? (remembered?[name] is JsonValue label && label.TryGetValue(out string? text) && !string.IsNullOrWhiteSpace(text) ? text : null)
+                ?? NodeNames.Readable(name)), false));
 
         // Rebuild the multi-select list only when membership changed, so open
         // dropdowns and checkbox states survive routine pushes. A row is the
@@ -1123,7 +1623,7 @@ public sealed partial class MainViewModel : ViewModelBase
         {
             var items = wanted.Select(w => MonitorOutputs.FirstOrDefault(output => output.Name == w.Name)
                 ?? new MonitorOutputItem(w.Name, w.Label, OnMonitorSelectionChanged, OnMonitorFeedChanged,
-                    w.Present, error => Status = error)).ToList();
+                    w.Present, ReportError, OnMonitorIdleReleaseChanged)).ToList();
             // Adding or losing another device must not cancel this output's
             // pending feed edit or replace its open picker rows.
             foreach (MonitorOutputItem output in MonitorOutputs.Where(output => !items.Contains(output))) output.CancelFeedEdit();
@@ -1144,7 +1644,7 @@ public sealed partial class MainViewModel : ViewModelBase
         EnforcedDefaultSink = mixer?["enforcedDefaultSink"]?.GetValue<string>();
         EnforcedDefaultSource = mixer?["enforcedDefaultSource"]?.GetValue<string>();
 
-        if (!SliderSync.RecentlyTouched("outvol"))
+        if (mixer?["monitorVolumeLocked"]?.GetValue<bool>() == true || !SliderSync.RecentlyTouched("outvol"))
             OutputVolume = mixer?["outputVolume"]?.GetValue<double>() ?? 0;
 
         foreach (MonitorOutputItem item in MonitorOutputs) item.Sync(current.Contains(item.Name));
@@ -1159,9 +1659,13 @@ public sealed partial class MainViewModel : ViewModelBase
         if (!monitors.Contains(primaryMonitor ?? ""))
             primaryMonitor = monitors.FirstOrDefault(); // Older daemons use layout order for the implicit feed.
         var feeds = mixer?["monitorFeeds"] as JsonObject;
+        // An older daemon sends no list: every output stays linked there.
+        HashSet<string> idleRelease = [.. (mixer?["monitorIdleRelease"] as JsonArray ?? [])
+            .Select(n => n is JsonValue v && v.TryGetValue(out string? name) ? name : null).OfType<string>()];
         DefaultMonitorMix = primaryMonitor ?? "monitor";
         foreach (MonitorOutputItem item in MonitorOutputs)
         {
+            item.SyncIdleRelease(idleRelease.Contains(item.Name));
             var included = (feeds?[item.Name]?.GetValue<string>()?.Split('+',
                 StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? []).ToHashSet(StringComparer.Ordinal);
             string feed = string.Join('+', mixOptions.Where(m => included.Contains(m.Id)).Select(m => m.Id));
@@ -1186,6 +1690,9 @@ public sealed partial class MainViewModel : ViewModelBase
     private Task<string?> OnMonitorFeedChanged(string output, string mixId)
         => _applying ? Task.FromResult<string?>(null) : _client.SetMonitorFeedAsync(output, mixId);
 
+    private Task<string?> OnMonitorIdleReleaseChanged(string output, bool enabled)
+        => _applying ? Task.FromResult<string?>(null) : _client.SetMonitorIdleReleaseAsync(output, enabled);
+
     /// <summary>AudioNodeKind arrives as the enum's number (0 = Sink) or name.</summary>
     private static bool IsSink(JsonNode? kind) => kind switch
     {
@@ -1203,18 +1710,44 @@ public sealed partial class MainViewModel : ViewModelBase
         foreach (AudioDeviceItem d in fresh) target.Add(d);
     }
 
-    /// <summary>Route each peak to its channel strip or mix.</summary>
+    /// <summary>A meters frame failed on this connection and was logged; the next failure is not.</summary>
+    private bool _meterFrameLogged;
+
+    /// <summary>
+    /// Take a meters frame on the UI thread. A frame that throws, as one
+    /// from a daemon of another version could, is dropped: the first on a
+    /// connection is logged, and the meters keep what they showed until a
+    /// frame applies.
+    /// </summary>
     private void ApplyMeters(JsonNode levels)
+    {
+        try { ApplyMeterFrame(levels); }
+        catch (Exception ex)
+        {
+            if (_meterFrameLogged) return;
+            _meterFrameLogged = true;
+            UiErrors.Log("a meters frame could not be applied and was dropped; later failures on this connection are not logged", ex);
+        }
+    }
+
+    /// <summary>Route each peak to its channel strip or mix; a level that is not a finite number reads as silence.</summary>
+    private void ApplyMeterFrame(JsonNode levels)
     {
         if (levels is not JsonObject obj) return;
         Ducking.ApplyMeters(obj);
+        Soundboard.ApplyMeters(obj);
+        // A maximizer the unit runs carries max:<id>, one value in dB; any
+        // other mix reads no reduction.
+        foreach (MixViewModel mix in Mixes)
+            mix.MaximizerReduction = obj[$"max:{mix.Id}"] is JsonArray { Count: > 0 } max && max[0] is JsonValue v
+                && v.TryGetValue(out double db) && double.IsFinite(db) ? db : 0;
         foreach (KeyValuePair<string, JsonNode?> kv in obj)
         {
             double l = 0, r = 0;
             if (kv.Value is JsonArray arr && arr.Count >= 2)
             {
-                l = arr[0]?.GetValue<double>() ?? 0;
-                r = arr[1]?.GetValue<double>() ?? 0;
+                l = MeterLevel(arr[0]);
+                r = MeterLevel(arr[1]);
             }
             if (kv.Key.StartsWith("ch:", StringComparison.Ordinal))
             {
@@ -1226,6 +1759,91 @@ public sealed partial class MainViewModel : ViewModelBase
                 MixViewModel? m = Mixes.FirstOrDefault(x => x.Id == kv.Key[4..]);
                 if (m is not null) { m.MeterL = l; m.MeterR = r; }
             }
+            else if (kv.Key.StartsWith("in:", StringComparison.Ordinal) && kv.Value is JsonArray level)
+            {
+                MicSetupOf(kv.Key[3..])?.ApplyInputLevel(level);
+                // A compressor or expander window shows it while the microphone's stage does not run.
+                if (Channels.FirstOrDefault(x => x.Id == kv.Key[3..])?.Dynamics is { } dynamics)
+                {
+                    dynamics.Expander.ApplyInputLevel(level);
+                    dynamics.Compressor.ApplyInputLevel(level);
+                }
+            }
+            else if (kv.Key.StartsWith("comp:", StringComparison.Ordinal) && kv.Value is JsonArray compressor)
+                Channels.FirstOrDefault(x => x.Id == kv.Key[5..])?.Dynamics?.Compressor.ApplyLevels(compressor);
+            else if (kv.Key.StartsWith("exp:", StringComparison.Ordinal) && kv.Value is JsonArray expander)
+            {
+                Channels.FirstOrDefault(x => x.Id == kv.Key[4..])?.Dynamics?.Expander.ApplyLevels(expander);
+                // Mic setup's room measurement reads the expander's input while it listens.
+                MicSetupOf(kv.Key[4..])?.ApplyExpanderLevel(expander);
+            }
+            else if (kv.Key.StartsWith("take:", StringComparison.Ordinal) && kv.Value is JsonArray position)
+                MicSetupOf(kv.Key[5..])?.ApplyPosition(position);
+        }
+    }
+
+    private static double MeterLevel(JsonNode? node)
+        => node is JsonValue v && v.TryGetValue(out double d) && double.IsFinite(d) ? d : 0;
+
+    /// <summary>Every microphone's Mic setup: XLR 1's, XLR 2's and each mono capture input's.</summary>
+    internal IEnumerable<MicSetupViewModel> MicSetups()
+    {
+        yield return Inserts.MicSetup;
+        yield return Inserts2.MicSetup;
+        foreach (ChannelViewModel channel in Channels)
+            if (channel.Inserts?.MicSetup is { } setup) yield return setup;
+    }
+
+    private MicSetupViewModel? MicSetupOf(string channel) => MicSetups().FirstOrDefault(c => c.Channel == channel);
+
+    /// <summary>
+    /// Hand what hardware mixing turns off to the controls it greys: the
+    /// chain and the EQ of each mix the Pro builds, Mic setup's checks and
+    /// the soundboard's auditions. Each takes the daemon's sentence, or null
+    /// while the mode leaves it alone.
+    /// </summary>
+    private void ApplyHardwareMixingNotes()
+    {
+        foreach (MixViewModel mix in Mixes)
+        {
+            mix.Inserts.UnitNote = HardwareMixing.DisabledSentence($"inserts:mix:{mix.Id}");
+            if (mix.Eq is { } eq) eq.UnitNote = HardwareMixing.DisabledSentence($"eq:mix:{mix.Id}");
+            mix.MaximizerNote = HardwareMixing.DisabledSentence($"maximizer:{mix.Id}");
+        }
+        string? soundCheck = HardwareMixing.DisabledSentence("soundCheck");
+        foreach (MicSetupViewModel setup in MicSetups())
+            setup.UnitNote = HardwareMixing.DisabledSentence($"soundCheck:{setup.Channel}") ?? soundCheck;
+        Soundboard.AuditionNote = HardwareMixing.DisabledSentence("audition");
+    }
+
+    /// <summary>The microphones Mic setup can test now, for the window's picker and the mixer header's button.</summary>
+    public MicSetupInputs MicSetupInputs { get; } = new();
+
+    /// <summary>
+    /// List the microphones in the mixer, in its order: a channel the device
+    /// has and the daemon calls a microphone, with a Mic setup of its own.
+    /// That is XLR 1, XLR 2 on a device with two inputs, and every mono
+    /// capture input, an additional interface's among them.
+    /// </summary>
+    private void RefreshMicSetupInputs(IEnumerable<ChannelViewModel> channels)
+    {
+        List<MicSetupInput> inputs = [];
+        foreach (ChannelViewModel channel in channels)
+        {
+            if (!channel.Present || !channel.Microphone) continue;
+            MicSetupViewModel? setup = channel.Id switch
+            {
+                "xlr1" => Inserts.MicSetup,
+                "xlr2" => Inserts2.MicSetup,
+                _ => channel.Inserts is { CanMicSetup: true } chain ? chain.MicSetup : null,
+            };
+            if (setup is not null) inputs.Add(new MicSetupInput(channel.Name, setup));
+        }
+        bool changed = MicSetupInputs.Update(inputs);
+        foreach (MicSetupViewModel setup in MicSetups())
+        {
+            setup.Inputs = MicSetupInputs;
+            if (changed) setup.RaiseInputs();
         }
     }
 
@@ -1236,6 +1854,7 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         if (mixer?["streams"] is not JsonArray arr)
         {
+            foreach (AppStreamViewModel app in Apps) app.PlaybackVolume.Cancel();
             Apps.Clear();
             ActiveApps.Clear();
             Raise(nameof(HasApps));
@@ -1245,6 +1864,7 @@ public sealed partial class MainViewModel : ViewModelBase
         List<ChannelChoice> choices = [.. Channels.Where(c => c.IsApplication).Select(c => new ChannelChoice(c.Id, c.Name)),
             new ChannelChoice(AppStreamViewModel.Ignore, Localizer.Text("NotManaged"))];
         // Update in place so an open dropdown is not closed by a state push.
+        bool volumeSupported = mixer["appVolumeSupported"]?.GetValue<bool>() ?? false;
         var byIdentity = Apps.ToDictionary(a => a.Identity, StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (JsonNode? stream in arr)
@@ -1257,8 +1877,8 @@ public sealed partial class MainViewModel : ViewModelBase
             bool running = stream["running"]?.GetValue<bool>() ?? true;
             string? icon = stream["icon"] is JsonValue iconValue && iconValue.TryGetValue(out string? named) ? named : null;
             bool browserHeld = stream["browserHeld"] is JsonValue heldValue && heldValue.TryGetValue(out bool held) && held;
-            string? output = stream["outputChannelId"] is JsonValue outputValue && outputValue.TryGetValue(out string? outputId)
-                ? choices.FirstOrDefault(c => c.Id == outputId && c.Id != AppStreamViewModel.Ignore)?.Name : null;
+            ChannelChoice? output = stream["outputChannelId"] is JsonValue outputValue && outputValue.TryGetValue(out string? outputId)
+                ? choices.FirstOrDefault(c => c.Id == outputId && c.Id != AppStreamViewModel.Ignore) : null;
             seen.Add(identity);
             if (!byIdentity.TryGetValue(identity, out AppStreamViewModel? existing))
             {
@@ -1276,9 +1896,17 @@ public sealed partial class MainViewModel : ViewModelBase
                 existing.Icon = icon;
             }
             existing.ApplyBrowserHold(browserHeld, output);
+            existing.PlaybackVolume.ApplyBoost(OutputVolumeRange.Boost);
+            existing.PlaybackVolume.Apply(volumeSupported, true,
+                stream["volume"]?.GetValue<double>(), browserHeld: browserHeld,
+                live: stream["liveVolume"]?.GetValue<double>(), supportedMaximum: mixer["appVolumeMaximum"]?.GetValue<double>() ?? 1);
         }
         for (int i = Apps.Count - 1; i >= 0; i--)
-            if (!seen.Contains(Apps[i].Identity)) Apps.RemoveAt(i);
+            if (!seen.Contains(Apps[i].Identity))
+            {
+                Apps[i].PlaybackVolume.Cancel();
+                Apps.RemoveAt(i);
+            }
 
         // Maintain the running-apps view without disturbing open dropdowns.
         var listed = new HashSet<AppStreamViewModel>(ActiveApps);
@@ -1300,6 +1928,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private void ApplyMixer(JsonNode? mixer)
     {
+        ApplyOutputVolumeLock(mixer);
         MonitorMuted = mixer?["monitorMuted"]?.GetValue<bool>() ?? false;
         _reportedMonitorMuteMicrophones = mixer?["monitorMuteMicrophones"]?.GetValue<bool>() ?? false;
         if (mixer is null) CancelMonitorMicrophoneEdit();
@@ -1307,8 +1936,8 @@ public sealed partial class MainViewModel : ViewModelBase
         MicrophonePausePending = mixer?["microphonePausePending"]?.GetValue<bool>() ?? false;
         if (mixer is null)
         {
-            Inserts.SoundCheck.Apply(null); Inserts2.SoundCheck.Apply(null);
-            foreach (ChannelViewModel channel in Channels) channel.Inserts?.SoundCheck.Apply(null);
+            foreach (MicSetupViewModel setup in MicSetups()) setup.Apply(null);
+            ApplyBlockSize(null);
             HasMixer = false; RenamedSinceStart = false; LayoutWarning = ""; ExclusiveGroups = []; return;
         }
         HasMixer = true;
@@ -1324,21 +1953,27 @@ public sealed partial class MainViewModel : ViewModelBase
         SoftClipGuardError = mixer["softClipGuardError"]?.GetValue<string>();
         SoftClipGuard = mixer["softClipGuard"]?.GetValue<bool>() ?? false;
         CompensateMixLatency = mixer["compensateMixLatency"]?.GetValue<bool>() ?? false;
+        ApplyBlockSize(mixer);
         MixLatencyError = mixer["mixLatencyError"]?.GetValue<string>();
         Inserts.Apply(mixer["inserts"]?["xlr1"]);
         Inserts2.Apply(mixer["inserts"]?["xlr2"]);
-        Inserts.SoundCheck.Apply(mixer["soundCheck"]);
-        Inserts2.SoundCheck.Apply(mixer["soundCheck"]);
+        Inserts.MicSetup.Apply(mixer["soundCheck"]);
+        Inserts2.MicSetup.Apply(mixer["soundCheck"]);
         bool auxAudible = mixer["monitorFeeds"] is JsonObject monitorFeeds && monitorFeeds.Any(
             feed => (feed.Value?.GetValue<string>() ?? "").Split('+').Contains("auxout"));
 
         if (mixer["mixes"] is JsonArray mixes)
         {
             SyncList(Mixes, mixes, m => m["id"]!.GetValue<string>(),
-                (m, vm) => vm.ApplyFromDaemon(m, MonitorMuted),
+                (m, vm) =>
+                {
+                    vm.ApplyFromDaemon(m, MonitorMuted);
+                    vm.ApplyEq(m["eq"], mixer["eqLimits"]);
+                },
                 CreateMix, removed =>
                 {
                     removed.Detach();
+                    removed.DetachEq();
                     removed.Inserts.Detach();
                     InsertWindows.CloseChain(removed.Inserts, $"mix:{removed.Id}");
                 });
@@ -1369,8 +2004,10 @@ public sealed partial class MainViewModel : ViewModelBase
                     vm.SyncSends(mixIds);
                     vm.ApplyFromDaemon(c);
                     vm.ApplyEq(c["eq"], mixer["eqLimits"]);
+                    vm.ApplyNoise(c["noise"]);
+                    vm.ApplyDynamics(c["compressor"], c["expander"]);
                     vm.Inserts?.Apply(mixer["inserts"]?[vm.Id]);
-                    vm.Inserts?.SoundCheck.Apply(mixer["soundCheck"]);
+                    vm.Inserts?.MicSetup.Apply(mixer["soundCheck"]);
                     vm.Inserts?.EnsurePluginsLoaded();
                 },
                 c => new ChannelViewModel(_client, c["id"]!.GetValue<string>(), c["name"]!.GetValue<string>(), mixIds),
@@ -1456,10 +2093,12 @@ public sealed class AppStreamViewModel : ViewModelBase
     public AppStreamViewModel(DaemonClient client, string identity, string label, IReadOnlyList<ChannelChoice> channels)
     {
         _client = client; Identity = identity; _label = label;
+        PlaybackVolume = new((level, _) => client.SetAppVolumeAsync(identity, level));
         foreach (ChannelChoice c in channels) Channels.Add(c);
     }
 
     public string Identity { get; }
+    public PlaybackVolumeViewModel PlaybackVolume { get; }
 
     private string _label;
     public string Label { get => _label; private set => Set(ref _label, value); }
@@ -1542,12 +2181,22 @@ public sealed class AppStreamViewModel : ViewModelBase
     /// </summary>
     public string? BrowserHeldNote { get => _browserHeldNote; private set => Set(ref _browserHeldNote, value); }
 
+    private bool _browserHeld;
+    private string? _browserOutputChannelId;
+
+    /// <summary>The channel Flow can trace, which can differ from the saved assignment.</summary>
+    internal string? FlowChannelId => _browserHeld ? _browserOutputChannelId : ChannelId;
+
     /// <summary>The daemon's report for a browser held by browser output selection.</summary>
-    public void ApplyBrowserHold(bool held, string? outputChannel)
-        => BrowserHeldNote = !held ? null
+    public void ApplyBrowserHold(bool held, ChannelChoice? outputChannel)
+    {
+        _browserHeld = held;
+        _browserOutputChannelId = outputChannel?.Id;
+        BrowserHeldNote = !held ? null
             : !Active ? Localizer.Text("BrowserOutputHeld")
-            : outputChannel is not null ? Localizer.Format("BrowserOutputHeldOnChannel", outputChannel)
+            : outputChannel is not null ? Localizer.Format("BrowserOutputHeldOnChannel", outputChannel.Name)
             : Localizer.Text("BrowserOutputHeldElsewhere");
+    }
 
     /// <summary>"playing" / "running" / "not running", for the manage dialog.</summary>
     public string StatusText => Active ? Localizer.Text("Playing") : Running ? Localizer.Text("Running") : Localizer.Text("NotRunning");
@@ -1585,6 +2234,7 @@ public sealed class MixViewModel : ViewModelBase, IHasId
     {
         Detached = true;
         SliderSync.Forget($"mixvol:{Id}");
+        SliderSync.Forget($"mixmax:{Id}");
     }
 
     public LayoutAppearanceViewModel Appearance { get; } = new();
@@ -1615,8 +2265,40 @@ public sealed class MixViewModel : ViewModelBase, IHasId
         get => _name;
         set
         {
-            if (Set(ref _name, value)) Inserts.Title = Localizer.Format("MixInsertsTitle", value);
+            if (!Set(ref _name, value)) return;
+            Inserts.Title = Localizer.Format("MixInsertsTitle", value);
+            if (_eq is not null) _eq.ChannelName = value;
         }
+    }
+
+    private MicEqViewModel? _eq;
+    /// <summary>
+    /// The mix's output EQ, edited in the same editor as a microphone's; null
+    /// from a daemon without it, so no client draws an EQ button there.
+    /// </summary>
+    public MicEqViewModel? Eq { get => _eq; private set { if (Set(ref _eq, value)) Raise(nameof(HasEq)); } }
+
+    public bool HasEq => _eq is not null;
+
+    /// <summary>Take the mix's <c>eq</c> and the mixer's <c>eqLimits</c> from a state push.</summary>
+    internal void ApplyEq(JsonNode? eq, JsonNode? limits)
+    {
+        if (eq is not JsonObject)
+        {
+            DetachEq();
+            return;
+        }
+        if (_eq is null) Eq = new MicEqViewModel(_client, MicEqViewModel.MixPrefix + Id, Name) { ProfileLibrary = _client.EqProfiles };
+        _eq!.Apply(eq, limits);
+    }
+
+    /// <summary>Drop the EQ and close its editor, as the mix or the daemon's report of it goes.</summary>
+    internal void DetachEq()
+    {
+        if (_eq is not { } gone) return;
+        Eq = null;
+        gone.Dispose();
+        EqWindows.Close(gone);
     }
 
     private bool? _editable;
@@ -1653,7 +2335,7 @@ public sealed class MixViewModel : ViewModelBase, IHasId
             {
                 double v = value;
                 SliderSync.Touch($"mixvol:{Id}");
-                SliderSync.Send($"mixvol:{Id}", () => _ = _client.SetMixVolumeAsync(Id, v));
+                SliderSync.SendInOrder($"mixvol:{Id}", () => _ = _client.SetMixVolumeAsync(Id, v));
             }
             Raise(nameof(VolumeText));
         }
@@ -1701,9 +2383,110 @@ public sealed class MixViewModel : ViewModelBase, IHasId
             Kind = n["kind"]?.GetValue<string>() ?? Kind;
             Muted = (n["muted"]?.GetValue<bool>() ?? false) || IsMonitor && monitorMuted;
             if (n["name"]?.GetValue<string>() is { Length: > 0 } name) Name = name;
+            HardwareSection = n["hardwareSection"] is JsonValue section && section.TryGetValue(out int start) ? start : null;
+            if (!SliderSync.RecentlyTouched($"mixmax:{Id}"))
+                Maximizer = n["maximizer"] is JsonValue max && max.TryGetValue(out int amount) ? amount : 0;
+            bool? dry = n["monitorDry"] is JsonValue d && d.TryGetValue(out bool on) ? on : null;
+            if (dry != _monitorDry)
+            {
+                bool had = _monitorDry is not null;
+                _monitorDry = dry;
+                Raise(nameof(MonitorDry));
+                if (had != dry is not null) Raise(nameof(HasMonitorDry));
+            }
         }
         finally { _applying = false; }
     }
+
+    private bool? _monitorDry;
+    /// <summary>The daemon reports the dry switch on this mix: a monitor mix, from a daemon that has it.</summary>
+    public bool HasMonitorDry => _monitorDry is not null;
+
+    /// <summary>
+    /// The mix hears the microphones before their effects. A change from the
+    /// matrix goes to the daemon as <c>setMonitorDry</c>; the next state push
+    /// confirms it.
+    /// </summary>
+    public bool MonitorDry
+    {
+        get => _monitorDry ?? false;
+        set
+        {
+            if (_monitorDry is null || _monitorDry == value) return;
+            _monitorDry = value;
+            Raise();
+            if (!_applying && !Detached) _ = _client.SetMonitorDryAsync(Id, value);
+        }
+    }
+
+    private int? _hardwareSection;
+    /// <summary>The Wave XLR Pro's section that builds this mix for a jack while hardware mixing runs, or null.</summary>
+    public int? HardwareSection
+    {
+        get => _hardwareSection;
+        private set { if (Set(ref _hardwareSection, value)) Raise(nameof(ShowMaximizer)); }
+    }
+
+    private int _maximizer;
+    /// <summary>
+    /// The unit's maximizer on this mix, 0 (off) to 100. A move goes to the
+    /// daemon as <c>setMixMaximizer</c>, held back while the slider moves as
+    /// the volume is; the next state push confirms it.
+    /// </summary>
+    public int Maximizer
+    {
+        get => _maximizer;
+        set
+        {
+            if (Detached) return;
+            value = Math.Clamp(value, 0, MaximizerMaximum);
+            if (!Set(ref _maximizer, value)) return;
+            Raise(nameof(MaximizerText));
+            Raise(nameof(MaximizerOn));
+            if (_applying) return;
+            int amount = value;
+            SliderSync.Touch($"mixmax:{Id}");
+            SliderSync.Send($"mixmax:{Id}", () => _ = _client.SetMixMaximizerAsync(Id, amount));
+        }
+    }
+
+    public const int MaximizerMaximum = 100;
+
+    /// <summary>The amount as the button and the flyout say it, a percentage: Off at 0.</summary>
+    public string MaximizerText => _maximizer == 0 ? Localizer.Text("MaximizerOff") : $"{_maximizer}%";
+
+    public bool MaximizerOn => _maximizer > 0;
+
+    /// <summary>The unit builds this mix while hardware mixing runs, so its maximizer can be offered.</summary>
+    public bool ShowMaximizer => _hardwareSection is not null;
+
+    private string? _maximizerNote;
+    /// <summary>Why the unit runs no maximizer on this mix (the daemon's <c>maximizer:&lt;id&gt;</c> sentence), or null.</summary>
+    public string? MaximizerNote
+    {
+        get => _maximizerNote;
+        set
+        {
+            if (!Set(ref _maximizerNote, value)) return;
+            Raise(nameof(CanMaximize));
+            Raise(nameof(MaximizerTip));
+        }
+    }
+
+    public bool CanMaximize => _maximizerNote is null;
+
+    public string MaximizerTip => _maximizerNote ?? Localizer.Text("MaximizerTip");
+
+    private double _maximizerReduction;
+    /// <summary>How far the unit's maximizer lowers the mix now, in dB, from the <c>max:&lt;id&gt;</c> meter; 0 while it does not run.</summary>
+    public double MaximizerReduction
+    {
+        get => _maximizerReduction;
+        set { if (Set(ref _maximizerReduction, Math.Max(0, value))) Raise(nameof(MaximizerReductionText)); }
+    }
+
+    public string MaximizerReductionText => Localizer.Format("MaximizerReduction",
+        _maximizerReduction.ToString("0.0", System.Globalization.CultureInfo.CurrentCulture));
 
     public void ApplyAuxPort(bool enabled)
     {
@@ -1721,7 +2504,7 @@ public sealed class ChannelViewModel : ViewModelBase, IHasId
     public ChannelViewModel(DaemonClient client, string id, string name, IReadOnlyList<string> mixIds)
     {
         _client = client; Id = id; _name = name;
-        foreach (string mixId in mixIds) Sends.Add(new SendViewModel(client, id, mixId));
+        foreach (string mixId in mixIds) Sends.Add(new SendViewModel(client, id, mixId) { Owner = this });
     }
 
     private readonly DaemonClient _client;
@@ -1736,7 +2519,14 @@ public sealed class ChannelViewModel : ViewModelBase, IHasId
         {
             if (!Set(ref _name, value)) return;
             Raise(nameof(BindingChipName));
+            Raise(nameof(CaptureGainName));
+            Raise(nameof(CaptureMuteName));
+            RefreshCaptureReadout();
+            if (_showsVolumeReadout) Raise(nameof(ReadoutName));
+            Raise(nameof(LinkedSendsName));
             if (_eq is not null) _eq.ChannelName = value;
+            if (_noise is not null) _noise.ChannelName = value;
+            if (_dynamics is not null) _dynamics.ChannelName = value;
             if (_inserts is not null) _inserts.Title = value;
         }
     }
@@ -1793,17 +2583,73 @@ public sealed class ChannelViewModel : ViewModelBase, IHasId
             if (_eq is { } gone)
             {
                 Eq = null;
-                EqWindows.Close(gone);
                 gone.Dispose();
+                EqWindows.Close(gone);
             }
             return;
         }
-        if (_eq is null) Eq = new MicEqViewModel(_client, Id, Name);
+        if (_eq is null) Eq = new MicEqViewModel(_client, Id, Name) { ProfileLibrary = _client.EqProfiles };
         _eq!.Apply(eq, limits);
     }
 
+    private MicNoiseViewModel? _noise;
+    /// <summary>
+    /// Noise removal, on a channel the daemon reports it for (the channels
+    /// that carry the EQ); null on every other channel and from a daemon
+    /// without it.
+    /// </summary>
+    public MicNoiseViewModel? Noise { get => _noise; private set { if (Set(ref _noise, value)) Raise(nameof(HasNoise)); } }
+
+    /// <summary>The channel has noise removal, so its Denoise button shows.</summary>
+    public bool HasNoise => _noise is not null;
+
+    /// <summary>Take the channel's <c>noise</c> from a state push.</summary>
+    internal void ApplyNoise(JsonNode? noise)
+    {
+        if (noise is not JsonObject)
+        {
+            if (_noise is { } gone)
+            {
+                Noise = null;
+                gone.Detach();
+            }
+            return;
+        }
+        if (_noise is null) Noise = new MicNoiseViewModel(_client, Id, Name);
+        _noise!.Apply(noise);
+    }
+
+    private ChannelDynamicsViewModel? _dynamics;
+    /// <summary>
+    /// The compressor and the expander on this computer, on a channel the
+    /// daemon reports them for (the channels that carry the EQ); null on every
+    /// other channel and from a daemon without them.
+    /// </summary>
+    public ChannelDynamicsViewModel? Dynamics { get => _dynamics; private set { if (Set(ref _dynamics, value)) Raise(nameof(HasDynamics)); } }
+
+    /// <summary>The channel has the compressor and the expander, so its Dynamics button shows.</summary>
+    public bool HasDynamics => _dynamics is not null;
+
+    /// <summary>Take the channel's <c>compressor</c> and <c>expander</c> from a state push; both or neither.</summary>
+    internal void ApplyDynamics(JsonNode? compressor, JsonNode? expander)
+    {
+        if (compressor is not JsonObject || expander is not JsonObject)
+        {
+            if (_dynamics is { } gone)
+            {
+                Dynamics = null;
+                gone.Detach();
+                DynamicsWindows.Close(gone.Expander);
+                DynamicsWindows.Close(gone.Compressor);
+            }
+            return;
+        }
+        if (_dynamics is null) Dynamics = new ChannelDynamicsViewModel(_client, Id, Name);
+        _dynamics!.Apply(compressor, expander);
+    }
+
     private bool _isHardware;
-    /// <summary>A hardware input (XLR 1, XLR 2, Aux In): structural, not editable.</summary>
+    /// <summary>A hardware input (XLR 1, XLR 2, Aux In, Line In): structural, not editable.</summary>
     public bool IsHardware
     {
         get => _isHardware;
@@ -1872,7 +2718,7 @@ public sealed class ChannelViewModel : ViewModelBase, IHasId
     /// <see cref="UnitInput"/>, with the strips on the interface standing in
     /// while no unit reports one.
     /// </summary>
-    public int ShownUnitInput { get => _shownUnitInput; internal set => Set(ref _shownUnitInput, value); }
+    public int ShownUnitInput { get => _shownUnitInput; internal set { if (Set(ref _shownUnitInput, value)) RaiseCaptureControls(); } }
 
     private WaveUnitInputViewModel? _extraUnitInput;
     /// <summary>
@@ -1884,7 +2730,7 @@ public sealed class ChannelViewModel : ViewModelBase, IHasId
     public WaveUnitInputViewModel? ExtraUnitInput
     {
         get => _extraUnitInput;
-        internal set { if (Set(ref _extraUnitInput, value)) Raise(nameof(CarriesExtraUnit)); }
+        internal set { if (Set(ref _extraUnitInput, value)) { Raise(nameof(CarriesExtraUnit)); RaiseCaptureControls(); } }
     }
 
     /// <summary>The channel draws an additional unit's gain and switches.</summary>
@@ -1920,9 +2766,9 @@ public sealed class ChannelViewModel : ViewModelBase, IHasId
     /// The Wave XLR Pro's direct microphone path carries this channel's input
     /// to the headphone jacks: the device reports the path on and this channel
     /// carries the unit's first input. The headphones then hear the
-    /// microphone through the hardware, which the channel volume does not
-    /// reach; the volume still changes every mix. Set by
-    /// <see cref="MainViewModel"/>.
+    /// microphone through the hardware, at the level the daemon gives it from
+    /// the send and the volume. The daemon turns the path off while software
+    /// changes the channel's audio. Set by <see cref="MainViewModel"/>.
     /// </summary>
     public bool DirectMonitored
     {
@@ -1930,7 +2776,7 @@ public sealed class ChannelViewModel : ViewModelBase, IHasId
         internal set { if (Set(ref _directMonitored, value)) Raise(nameof(VolumeTip)); }
     }
 
-    /// <summary>The volume fader's tooltip, which says what the volume does not reach while the direct path is on.</summary>
+    /// <summary>The volume fader's tooltip, which says how the headphones hear the microphone while the direct path is on.</summary>
     public string VolumeTip => _directMonitored ? Localizer.Text("ChannelVolumeDirectTip") : Localizer.Text("ChannelVolumeTip");
 
     private double _volume = 1.0;
@@ -1945,20 +2791,335 @@ public sealed class ChannelViewModel : ViewModelBase, IHasId
                 double v = value;
                 string key = $"chvol:{Id}";
                 SliderSync.Touch(key);
-                SliderSync.Send(key, () => _ = _client.SetChannelVolumeAsync(Id, v));
+                SliderSync.SendInOrder(key, () => _ = _client.SetChannelVolumeAsync(Id, v));
             }
             Raise(nameof(VolumeText));
+            if (_showsVolumeReadout) Raise(nameof(Readout));
         }
     }
     public string VolumeText => $"{_volume * 100:0}%";
+
+    private bool _hasLinkedSends;
+    /// <summary>The daemon reports the link for this channel; an older daemon does not, and no chip is drawn.</summary>
+    public bool HasLinkedSends { get => _hasLinkedSends; private set => Set(ref _hasLinkedSends, value); }
+
+    private bool _linkedSends;
+    private bool _applyingLink;
+    /// <summary>
+    /// Every send of the channel plays at one level. Switching it sends
+    /// setLinkedSends at once; the next state confirms it, or puts it back
+    /// when the daemon refuses. While it is on, moving one send moves the
+    /// others here too, ahead of the daemon's state.
+    /// </summary>
+    public bool LinkedSends
+    {
+        get => _linkedSends;
+        set
+        {
+            if (!Set(ref _linkedSends, value) || _applyingLink || _detached || !_hasLinkedSends) return;
+            _ = _client.SetLinkedSendsAsync(Id, value);
+        }
+    }
+
+    /// <summary>The link chip's name for a screen reader.</summary>
+    public string LinkedSendsName => Localizer.Format("LinkSendsName", Name);
+
+    /// <summary>A send of this channel moved: on a linked channel the other sends show the same level.</summary>
+    internal void MirrorLinkedLevel(SendViewModel moved, double level)
+    {
+        if (!_linkedSends) return;
+        foreach (SendViewModel send in Sends)
+            if (!ReferenceEquals(send, moved)) send.ShowLinkedLevel(level);
+    }
+
+    private void ApplyLinkedSends(JsonNode? linked)
+    {
+        _applyingLink = true;
+        try
+        {
+            HasLinkedSends = linked is JsonValue;
+            LinkedSends = linked is JsonValue value && value.TryGetValue(out bool on) && on;
+        }
+        finally { _applyingLink = false; }
+    }
+
+    // --- the gain readout of a strip that has one ---
+
+    /// <summary>How long a strip's readout keeps showing the volume after its fader stops moving.</summary>
+    public static readonly TimeSpan VolumeReadoutHold = TimeSpan.FromSeconds(1);
+
+    /// <summary>Starts the hold and calls back when it ends; tests run it by hand.</summary>
+    internal Func<TimeSpan, Action, IDisposable> StartReadoutHold { get; set; } =
+        (after, elapsed) => DispatcherTimer.RunOnce(elapsed, after);
+
+    private IDisposable? _readoutHold;
+    private bool _volumeAdjusting;
+    /// <summary>
+    /// True while the user moves this channel's volume fader, in whichever
+    /// view draws it; the fader writes it. The readout then shows the volume,
+    /// and keeps it for <see cref="VolumeReadoutHold"/> after the fader stops.
+    /// </summary>
+    public bool VolumeAdjusting
+    {
+        get => _volumeAdjusting;
+        set
+        {
+            if (!Set(ref _volumeAdjusting, value)) return;
+            _readoutHold?.Dispose();
+            _readoutHold = null;
+            if (value) ShowsVolumeReadout = true;
+            else if (_showsVolumeReadout && !_detached)
+            {
+                IDisposable? hold = null;
+                hold = StartReadoutHold(VolumeReadoutHold, () =>
+                {
+                    if (!ReferenceEquals(_readoutHold, hold)) return;
+                    _readoutHold = null;
+                    ShowsVolumeReadout = false;
+                });
+                _readoutHold = hold;
+            }
+            else ShowsVolumeReadout = false;
+        }
+    }
+
+    private bool _showsVolumeReadout;
+    /// <summary>The readout shows the channel's volume: its fader is moving or stopped less than the hold ago.</summary>
+    public bool ShowsVolumeReadout
+    {
+        get => _showsVolumeReadout;
+        private set
+        {
+            if (!Set(ref _showsVolumeReadout, value)) return;
+            Raise(nameof(Readout));
+            Raise(nameof(ReadoutName));
+        }
+    }
+
+    private string? _gainReadout, _gainReadoutName;
+    /// <summary>
+    /// Give the strip a gain readout, its hardware gain or level as text and
+    /// its name for a screen reader, or take it away with nulls. Set by
+    /// <see cref="MainViewModel"/> on Aux In and Line In.
+    /// </summary>
+    internal void SetGainReadout(string? text, string? name)
+    {
+        if (_gainReadout == text && _gainReadoutName == name) return;
+        _gainReadout = text;
+        _gainReadoutName = name;
+        Raise(nameof(HasGainReadout));
+        if (_showsVolumeReadout) return;
+        Raise(nameof(Readout));
+        Raise(nameof(ReadoutName));
+    }
+
+    /// <summary>The strip has a gain readout.</summary>
+    public bool HasGainReadout => _gainReadout is not null;
+
+    // --- a capture input's gain: its source's volume, on a source OpenXLR does not drive ---
+
+    private bool _hasCaptureGain, _captureGainHardware, _applyingCaptureGain, _hasCaptureMute, _captureMuted;
+    private double _captureGainDb, _captureGainMinDb = -60, _captureGainMaxDb = 10;
+
+    /// <summary>
+    /// The daemon reports a gain for this capture input: its source is not a
+    /// Wave unit's, the channel does not carry a unit's input, and the source
+    /// is present. The strip then draws the gain and its readout.
+    /// </summary>
+    public bool HasCaptureGain { get => _hasCaptureGain; private set { if (Set(ref _hasCaptureGain, value)) RaiseCaptureControls(); } }
+
+    /// <summary>
+    /// The strip draws the capture input's own gain: it has one, and the
+    /// strip draws no Wave unit's gain, which the daemon never pairs with one.
+    /// </summary>
+    public bool ShowsCaptureGain => _hasCaptureGain && _shownUnitInput == 0 && _extraUnitInput is null;
+
+    private void RaiseCaptureControls()
+    {
+        Raise(nameof(ShowsCaptureGain));
+        Raise(nameof(ShowsCaptureMute));
+    }
+
+    /// <summary>
+    /// The daemon reports the source's own mute beside the gain. An older
+    /// daemon sends the gain alone, and the strip then draws no mute.
+    /// </summary>
+    public bool HasCaptureMute { get => _hasCaptureMute; private set { if (Set(ref _hasCaptureMute, value)) Raise(nameof(ShowsCaptureMute)); } }
+
+    /// <summary>The strip draws the source's mute: wherever it draws the capture input's own gain, from a daemon that reports one.</summary>
+    public bool ShowsCaptureMute => _hasCaptureMute && ShowsCaptureGain;
+
+    /// <summary>
+    /// The source's own mute, which silences it for every program that
+    /// records it, as the interface's mute does on XLR 1. Pressing it sends
+    /// setCaptureMuted at once; the next state confirms it, or puts it back
+    /// when the daemon refuses.
+    /// </summary>
+    public bool CaptureMuted
+    {
+        get => _captureMuted;
+        set
+        {
+            if (!Set(ref _captureMuted, value) || _applyingCaptureGain || _detached || !_hasCaptureMute) return;
+            _ = _client.SetCaptureMutedAsync(Id, value);
+        }
+    }
+
+    /// <summary>The mute button's name for a screen reader.</summary>
+    public string CaptureMuteName => Localizer.Format("MixMuteName", Name);
+
+    private bool _hasOwnClock, _ownClock, _applyingOwnClock;
+    private string? _ownClockStatus;
+
+    /// <summary>The daemon reports an own clock for this capture input; an older daemon does not, and the strip draws no switch.</summary>
+    public bool HasOwnClock { get => _hasOwnClock; private set => Set(ref _hasOwnClock, value); }
+
+    /// <summary>
+    /// The capture input's device runs on its own clock, bridged into the
+    /// mixer. Switching it sends setCaptureOwnClock at once; the next state
+    /// confirms it, or puts it back when the daemon refuses.
+    /// </summary>
+    public bool OwnClock
+    {
+        get => _ownClock;
+        set
+        {
+            if (!Set(ref _ownClock, value) || _applyingOwnClock || _detached || !_hasOwnClock) return;
+            _ = _client.SetCaptureOwnClockAsync(Id, value);
+        }
+    }
+
+    /// <summary>What the bridge does while the switch is on: the delay it adds, or that it waits for the device.</summary>
+    public string? OwnClockStatus
+    {
+        get => _ownClockStatus;
+        private set { if (Set(ref _ownClockStatus, value)) { Raise(nameof(HasOwnClockStatus)); Raise(nameof(OwnClockTip)); } }
+    }
+
+    /// <summary>The Own clock switch's tooltip: what the switch does, and under it what the bridge does while it runs.</summary>
+    public string OwnClockTip => _ownClockStatus is { } status
+        ? Localizer.Text("CaptureOwnClockTip") + "\n\n" + status
+        : Localizer.Text("CaptureOwnClockTip");
+
+    public bool HasOwnClockStatus => _ownClockStatus is not null;
+
+    /// <summary>Take the daemon's ownClock, or its absence.</summary>
+    private void ApplyOwnClock(JsonNode? clock)
+    {
+        _applyingOwnClock = true;
+        try
+        {
+            HasOwnClock = CaptureSource is not null && clock is JsonObject;
+            OwnClock = clock?["on"] is JsonValue on && on.TryGetValue(out bool value) && value;
+            OwnClockStatus = OwnClockText(clock);
+        }
+        finally { _applyingOwnClock = false; }
+    }
+
+    /// <summary>The status line for an own clock that is on: the delay and any dropouts, or that it waits; null while off or failed.</summary>
+    internal static string? OwnClockText(JsonNode? clock)
+    {
+        if (clock is not JsonObject || clock["on"] is not JsonValue on || !on.TryGetValue(out bool isOn) || !isOn
+            || clock["error"] is JsonValue) return null;
+        bool running = clock["running"] is JsonValue r && r.TryGetValue(out bool flag) && flag;
+        if (!running || clock["delayMs"] is not JsonValue delayNode || !delayNode.TryGetValue(out double delay))
+            return Localizer.Text("CaptureOwnClockWaiting");
+        long dropouts = Count(clock["underruns"]) + Count(clock["overruns"]);
+        string ms = delay.ToString("0.#", System.Globalization.CultureInfo.CurrentCulture);
+        return dropouts > 0 ? Localizer.Format("CaptureOwnClockDropouts", ms, dropouts) : Localizer.Format("CaptureOwnClockRunning", ms);
+
+        static long Count(JsonNode? node) => node is JsonValue v && v.TryGetValue(out long n) ? n : 0;
+    }
+
+    /// <summary>The gain is the device's own capture control; otherwise the source's software level.</summary>
+    public bool CaptureGainHardware
+    {
+        get => _captureGainHardware;
+        private set { if (Set(ref _captureGainHardware, value)) Raise(nameof(CaptureGainTip)); }
+    }
+
+    public double CaptureGainMinDb { get => _captureGainMinDb; private set => Set(ref _captureGainMinDb, value); }
+    public double CaptureGainMaxDb { get => _captureGainMaxDb; private set => Set(ref _captureGainMaxDb, value); }
+
+    /// <summary>The capture input's gain in dB; moving it sends setCaptureGain.</summary>
+    public double CaptureGainDb
+    {
+        get => _captureGainDb;
+        set
+        {
+            if (!Set(ref _captureGainDb, value)) return;
+            Raise(nameof(CaptureGainText));
+            RefreshCaptureReadout();
+            if (_applyingCaptureGain || _detached || !_hasCaptureGain) return;
+            double v = value;
+            string key = $"capgain:{Id}";
+            SliderSync.Touch(key);
+            SliderSync.SendInOrder(key, () => _ = _client.SetCaptureGainAsync(Id, v));
+        }
+    }
+
+    public string CaptureGainText => $"{_captureGainDb:0.#} dB";
+
+    /// <summary>The gain slider's name for a screen reader.</summary>
+    public string CaptureGainName => Localizer.Format("CaptureGainName", Name);
+
+    /// <summary>What the gain is: the device's own control or the source's software level.</summary>
+    public string CaptureGainTip => _captureGainHardware ? Localizer.Text("CaptureGainHardwareTip") : Localizer.Text("CaptureGainSoftwareTip");
+
+    /// <summary>Take the daemon's captureGain, or its absence.</summary>
+    private void ApplyCaptureGain(JsonNode? gain)
+    {
+        bool has = gain is JsonObject && gain["gainDb"] is JsonValue && gain["minDb"] is JsonValue && gain["maxDb"] is JsonValue;
+        _applyingCaptureGain = true;
+        try
+        {
+            if (has)
+            {
+                double min = gain!["minDb"]!.GetValue<double>(), max = gain["maxDb"]!.GetValue<double>();
+                // The range first, so the slider does not clamp the new value to
+                // the old range, and in the order that never inverts it.
+                (min, max) = (Math.Min(min, max), Math.Max(min, max));
+                if (min > _captureGainMaxDb) { CaptureGainMaxDb = max; CaptureGainMinDb = min; }
+                else { CaptureGainMinDb = min; CaptureGainMaxDb = max; }
+                CaptureGainHardware = gain["hardware"]?.GetValue<bool>() ?? false;
+                if (!SliderSync.RecentlyTouched($"capgain:{Id}")) CaptureGainDb = gain["gainDb"]!.GetValue<double>();
+            }
+            // The mute arrives inside the gain, from a daemon that has one.
+            bool hasMute = has && gain!["muted"] is JsonValue muted && muted.GetValueKind() is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False;
+            if (hasMute) CaptureMuted = gain!["muted"]!.GetValue<bool>();
+            HasCaptureMute = hasMute;
+            HasCaptureGain = has;
+        }
+        finally { _applyingCaptureGain = false; }
+        RefreshCaptureReadout();
+    }
+
+    /// <summary>A capture input with a gain reads it in its readout, the way Aux In reads its level.</summary>
+    private void RefreshCaptureReadout()
+    {
+        if (CaptureSource is null) return;
+        if (_hasCaptureGain) SetGainReadout(CaptureGainText, CaptureGainName);
+        else SetGainReadout(null, null);
+    }
+
+    /// <summary>The readout's text: the input's gain, or the channel's volume while its fader moves and shortly after.</summary>
+    public string Readout => _showsVolumeReadout ? VolumeText : _gainReadout ?? "";
+
+    /// <summary>What the readout shows, for a screen reader and its tooltip.</summary>
+    public string ReadoutName => _showsVolumeReadout ? Localizer.Format("ChannelVolumeName", Name) : _gainReadoutName ?? "";
 
     private bool _detached;
     /// <summary>The channel left the mixer; its volume fader sends nothing more.</summary>
     internal void Detach()
     {
         _detached = true;
+        _readoutHold?.Dispose();
+        _readoutHold = null;
         SliderSync.Forget($"chvol:{Id}");
+        SliderSync.Forget($"capgain:{Id}");
         ApplyEq(null, null);
+        ApplyNoise(null);
+        ApplyDynamics(null, null);
         ApplyChainWidth(null);
     }
 
@@ -1979,7 +3140,7 @@ public sealed class ChannelViewModel : ViewModelBase, IHasId
             if (position >= Sends.Count || Sends[position].MixId != mixId)
             {
                 SendViewModel? existing = Sends.FirstOrDefault(s => s.MixId == mixId);
-                if (existing is null) Sends.Insert(position, new SendViewModel(_client, Id, mixId));
+                if (existing is null) Sends.Insert(position, new SendViewModel(_client, Id, mixId) { Owner = this });
                 else Sends.Move(Sends.IndexOf(existing), position);
             }
             position++;
@@ -2020,12 +3181,15 @@ public sealed class ChannelViewModel : ViewModelBase, IHasId
         Microphone = n["microphone"]?.GetValue<bool>() ?? Id is "xlr1" or "xlr2";
         ApplyChainWidth(CaptureSource is not null && n["chainWidth"]?.GetValue<int>() is 1 or 2
             ? n["chainWidth"]!.GetValue<int>() : null);
-        if (Inserts is not null) Inserts.CanSoundCheck = Microphone;
+        if (Inserts is not null) Inserts.CanMicSetup = Microphone;
         int capturePair = CapturePair + 1;
         CaptureLabel = CaptureSource is null ? ""
             : n["captureMonoChannel"]?.GetValue<int>() is int port
                 ? CaptureConnected ? Localizer.Format("CaptureConnectedPort", port + 1) : Localizer.Format("CaptureOfflinePort", port + 1)
                 : CaptureConnected ? Localizer.Format("CaptureConnectedPair", capturePair) : Localizer.Format("CaptureOfflinePair", capturePair);
+        ApplyCaptureGain(n["captureGain"]);
+        ApplyOwnClock(n["ownClock"]);
+        ApplyLinkedSends(n["linkedSends"]);
         double? volume = n["volume"]?.GetValue<double>();
         HasVolume = volume is not null;
         _applyingVolume = true;
@@ -2074,6 +3238,9 @@ public sealed class SendViewModel : ViewModelBase
     /// <summary>The channel whose send this is.</summary>
     internal string ChannelId => _channelId;
 
+    /// <summary>The channel that holds this send, which mirrors a move to its other sends while they are linked.</summary>
+    internal ChannelViewModel? Owner { get; init; }
+
     private string _mixName;
     /// <summary>The mix's display name for the row header (the id until the mixes are known).</summary>
     public string MixName { get => _mixName; set => Set(ref _mixName, value); }
@@ -2111,10 +3278,25 @@ public sealed class SendViewModel : ViewModelBase
                 double v = value;
                 string key = $"lvl:{_channelId}:{MixId}";
                 SliderSync.Touch(key);
-                SliderSync.Send(key, () => _ = _client.SetLevelAsync(_channelId, MixId, v));
+                SliderSync.SendInOrder(key, () => _ = _client.SetLevelAsync(_channelId, MixId, v));
+                Owner?.MirrorLinkedLevel(this, v);
             }
             Raise(nameof(LevelText));
         }
+    }
+
+    /// <summary>
+    /// Show the level another send of a linked channel moved to. The daemon
+    /// writes it to this send too, so nothing is sent; the key counts as
+    /// touched, so an older echo does not pull the fader back meanwhile.
+    /// </summary>
+    internal void ShowLinkedLevel(double level)
+    {
+        if (_detached) return;
+        SliderSync.Touch($"lvl:{_channelId}:{MixId}");
+        _applying = true;
+        try { Level = level; }
+        finally { _applying = false; }
     }
     public string LevelText => $"{_level * 100:0}";
 
@@ -2143,20 +3325,43 @@ public sealed class SendViewModel : ViewModelBase
 /// its setter for every pixel; unthrottled, each send triggers a state push that
 /// snaps the slider to a stale value mid-drag (rubber-banding). Send() batches
 /// to a trailing edge every 80 ms, and RecentlyTouched() suppresses applying
-/// echoes to a slider for 800 ms after the user moved it. UI-thread only.
+/// echoes to a slider for 800 ms after the user moved it.
+///
+/// A mixer fader (<see cref="SendInOrder"/>) has at most one send in flight.
+/// The next one waits for a state pushed after it, or for
+/// <see cref="InFlightLimitMs"/>; the daemon pushes a state after every mixer
+/// command it takes, while other commands may answer differently, so other
+/// sliders keep the plain 80 ms trailing edge. Some commands take
+/// the daemon far longer than 80 ms: a virtual mic mix's master rewrites every
+/// channel's send into it, about half a second with ten channels. Sending at
+/// the timer's pace queued them, the daemon worked through the queue after
+/// the drag, and once the 800 ms ran out the slider replayed the old values.
+/// A key also counts as touched while its send is in flight, so the echo of
+/// a value older than the last one sent never lands. UI-thread only.
 /// </summary>
 internal static class SliderSync
 {
     private static readonly System.Collections.Generic.Dictionary<string, long> Touched = [];   // monotonic ms
     private static readonly System.Collections.Generic.Dictionary<string, Action> Pending = [];
+    // When each ordered key's last send went out, until a state pushed after it arrives.
+    private static readonly System.Collections.Generic.Dictionary<string, long> InFlight = [];
+    private static readonly System.Collections.Generic.HashSet<string> Ordered = [];
     private static DispatcherTimer? _timer;
 
-    public static void Touch(string key) => Touched[key] = Environment.TickCount64;
+    /// <summary>How long a send may wait for its state before the next one goes anyway.</summary>
+    internal const long InFlightLimitMs = 1500;
+
+    /// <summary>The clock, in milliseconds; tests replace it.</summary>
+    internal static Func<long> Now { get; set; } = () => Environment.TickCount64;
+
+    public static void Touch(string key) => Touched[key] = Now();
 
     public static void Forget(string key)
     {
         Pending.Remove(key);
         Touched.Remove(key);
+        InFlight.Remove(key);
+        Ordered.Remove(key);
     }
 
     /// <summary>Send earlier edits before a snapshot or recall on the same connection.</summary>
@@ -2167,20 +3372,77 @@ internal static class SliderSync
 
     public static void Flush(string key)
     {
-        if (Pending.Remove(key, out Action? send)) send();
+        if (!Pending.Remove(key, out Action? send)) return;
+        if (Ordered.Contains(key)) InFlight[key] = Now();
+        send();
     }
 
     /// <summary>A recalled state must replace values touched before the recall.</summary>
-    public static void ReleaseTouchGuards() => Touched.Clear();
+    public static void ReleaseTouchGuards()
+    {
+        Touched.Clear();
+        InFlight.Clear();
+    }
 
     public static bool RecentlyTouched(string key)
-        => Touched.TryGetValue(key, out long t) && Environment.TickCount64 - t < 800;
+        => Touched.TryGetValue(key, out long t) && Now() - t < 800
+            || Ordered.Contains(key) && (Pending.ContainsKey(key) || Waiting(key));
+
+    /// <summary>
+    /// A state the daemon pushed has been applied. <paramref name="receivedAt"/>
+    /// is when it arrived, on <see cref="Now"/>: it answers every send that
+    /// went out before then, so those keys may send again.
+    /// </summary>
+    public static void StateArrived(long receivedAt)
+    {
+        foreach (string key in System.Linq.Enumerable.ToList(InFlight.Keys))
+            if (InFlight[key] < receivedAt) InFlight.Remove(key);
+    }
 
     public static void Send(string key, Action send)
+    {
+        Ordered.Remove(key);
+        Queue(key, send);
+    }
+
+    /// <summary>
+    /// <see cref="Send"/> for a mixer command, which the daemon answers with a
+    /// state: the value waits while the key's previous send is unanswered.
+    /// </summary>
+    public static void SendInOrder(string key, Action send)
+    {
+        Ordered.Add(key);
+        Queue(key, send);
+    }
+
+    private static void Queue(string key, Action send)
     {
         Pending[key] = send;
         _timer ??= CreateTimer();
         if (!_timer.IsEnabled) _timer.Start();
+    }
+
+    /// <summary>Send every pending value whose key has nothing in flight; true when nothing is left pending.</summary>
+    internal static bool Tick()
+    {
+        foreach (string key in System.Linq.Enumerable.ToList(Pending.Keys)) TryFlush(key);
+        return Pending.Count == 0;
+    }
+
+    /// <summary>Send the key's pending value unless its previous send is unanswered; true when it went.</summary>
+    internal static bool TryFlush(string key)
+    {
+        if (!Pending.ContainsKey(key) || Waiting(key)) return false;
+        Flush(key);
+        return true;
+    }
+
+    private static bool Waiting(string key)
+    {
+        if (!InFlight.TryGetValue(key, out long sent)) return false;
+        if (Now() - sent < InFlightLimitMs) return true;
+        InFlight.Remove(key);
+        return false;
     }
 
     private static DispatcherTimer CreateTimer()
@@ -2188,8 +3450,7 @@ internal static class SliderSync
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
         timer.Tick += (_, _) =>
         {
-            FlushPending();
-            if (Pending.Count == 0) timer.Stop();
+            if (Tick()) timer.Stop();
         };
         return timer;
     }

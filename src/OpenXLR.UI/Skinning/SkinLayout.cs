@@ -94,6 +94,8 @@ public static class SkinLayoutRegions
 /// </summary>
 public static class SkinHeaderActions
 {
+    /// <summary>The undo and redo pair: one id, since a skin has no reason to part them.</summary>
+    public const string History = "history";
     public const string Profiles = "profiles";
     public const string Arrange = "arrange";
     public const string Flow = "flow";
@@ -101,7 +103,7 @@ public static class SkinHeaderActions
     public const string Version = "version";
     public const string About = "about";
 
-    public static IReadOnlyList<string> All { get; } = [Profiles, Arrange, Flow, RestartDaemon, Version, About];
+    public static IReadOnlyList<string> All { get; } = [Profiles, History, Arrange, Flow, RestartDaemon, Version, About];
 
     public static bool Exists(string id) => All.Contains(id, StringComparer.Ordinal);
 }
@@ -168,6 +170,14 @@ public static class SkinLayoutTemplates
 
     /// <summary>What a bank's <c>master.template</c> may name; the first is the default.</summary>
     public static IReadOnlyList<string> Masters { get; } = [MasterCard, MasterStrip];
+
+    /// <summary>A bank picks its mix from a dropdown that lists every mix.</summary>
+    public const string PickerDropdown = "dropdown";
+    /// <summary>A bank picks its mix with a row of keys, one per mix, the shown mix's key lit.</summary>
+    public const string PickerButtons = "buttons";
+
+    /// <summary>What <c>regions.submixer.picker</c> may name; the first is the default.</summary>
+    public static IReadOnlyList<string> BankPickers { get; } = [PickerDropdown, PickerButtons];
 }
 
 /// <summary>
@@ -223,7 +233,7 @@ public static class SkinMatrixParts
     /// on and marked while phantom power is, that opens the INPUTS panel's
     /// low cut, expander, Voice Tune, phantom power, ClipGuard and compressor
     /// for the input the row carries, with XLR 1's software low cut and
-    /// ClipGuard, in a flyout.
+    /// ClipGuard, in a flyout. On Line In it is the Raw Capture switch itself.
     /// </summary>
     public const string Processing = "processing";
 
@@ -471,8 +481,18 @@ public sealed record SkinSubmixerOptions(
     /// <summary>How a <c>mix-matrix</c> is drawn; <see cref="SkinMatrixOptions.Default"/> with any other template.</summary>
     public SkinMatrixOptions Matrix { get; init; } = SkinMatrixOptions.Default;
 
+    /// <summary>
+    /// How each bank picks its mix: a dropdown, the default, or a row of keys,
+    /// one per mix. Either lists every mix the view shows and makes the same
+    /// pick, so the choice is only how the picker looks.
+    /// </summary>
+    public string Picker { get; init; } = SkinLayoutTemplates.PickerDropdown;
+
+    /// <summary>True when each bank picks its mix with a row of keys.</summary>
+    public bool PickerButtons => IsBanks && Picker == SkinLayoutTemplates.PickerButtons;
+
     internal string Description() => IsBanks
-        ? $"{Template}({Orientation},{VisibleBanks},{string.Join(',', SelectionDefaults)},{Strip.Description()},{Master.Description()})"
+        ? $"{Template}({Orientation},{VisibleBanks},{string.Join(',', SelectionDefaults)},{Strip.Description()},{Master.Description()},{Picker})"
         : IsMatrix ? $"{Template}({Matrix.Description()})" : Template;
 }
 
@@ -651,9 +671,13 @@ public sealed record SkinHeaderOptions(IReadOnlyList<string> Actions, IReadOnlyL
 {
     public static SkinHeaderOptions Default { get; } = new([], []);
 
+    /// <summary>Whether the version number stands just after the title rather than among the actions.</summary>
+    public bool VersionByTitle { get; init; }
+
     /// <summary>The actions shown in the row, in order.</summary>
     public IReadOnlyList<string> Row =>
-        [.. Actions, .. SkinHeaderActions.All.Where(a => !Actions.Contains(a) && !Overflow.Contains(a))];
+        [.. Actions, .. SkinHeaderActions.All.Where(a => !Actions.Contains(a) && !Overflow.Contains(a)
+            && !(VersionByTitle && a == SkinHeaderActions.Version))];
 }
 
 /// <summary>

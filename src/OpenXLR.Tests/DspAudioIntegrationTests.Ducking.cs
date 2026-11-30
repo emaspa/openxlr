@@ -39,6 +39,31 @@ public sealed partial class DspAudioIntegrationTests
         f.Level("chat", .05);
     }
 
+    /// <summary>
+    /// A recorded mix's master and mute scale a mix with a duck bus at its
+    /// virtual microphone, and the ducking depth stays what the plan says: the
+    /// key comes from the key channel's sink, before any send or master.
+    /// </summary>
+    [DspPipeWireFact]
+    public void AVirtualMixMasterAndMuteScaleADuckedMixWithoutChangingItsDepth()
+    {
+        using var f = new DuckAudio();
+        f.Mixer.SetDuckingPlan(DuckPlan);
+        f.Signal(.5, .1, 0);
+        f.Level("stream", .5 + DuckedMusic);
+        // Master 0.5 is an eighth of the amplitude on the desktop's cubic scale.
+        f.Mixer.SetMixVolume("stream", .5);
+        f.Level("stream", .125 * (.5 + DuckedMusic));
+        DuckWait(() => f.Mixer.ReadMeters().TryGetValue("duck:stream", out double[]? meter)
+            && meter.Length == 1 && Math.Abs(meter[0] - 12) < .05, "The reduction meter did not stay at 12 dB.");
+        f.Mixer.SetMixMuted("stream", true);
+        f.Level("stream", 0);
+        f.Mixer.SetMixMuted("stream", false);
+        f.Level("stream", .125 * (.5 + DuckedMusic));
+        f.Mixer.SetMixVolume("stream", 1);
+        f.Level("stream", .5 + DuckedMusic);
+    }
+
     [DspPipeWireFact]
     public void DuckingRecoversWithinTheFastReleaseWhenTheKeyStops()
     {
@@ -72,7 +97,7 @@ public sealed partial class DspAudioIntegrationTests
             f.Mixer.SetChannelMuted("talk", "monitor", false);
             f.Mixer.SetChannelMuted("key", "stream", true);
             f.Signal(.5, .1, 0);
-            f.Mixer.SetDuckingPlan(DuckPlan with { Key = "talk" });
+            f.Mixer.SetDuckingPlan(DuckPlan with { Keys = ["talk"] });
             f.Level("stream", DuckedMusic);
             f.Mixer.SetMonitorMuteMicrophones(true);
             f.Level("stream", DuckedMusic);   // monitoring still runs
@@ -107,6 +132,13 @@ public sealed partial class DspAudioIntegrationTests
         f.Mixer.SetDuckingPlan(null);
         f.Level("monitor", .15);
         Assert.Empty(DuckNodes("OpenXLR_duck_"));
+    }
+
+    [DspPipeWireFact]
+    public void ADuckAudioOutputDiscoveredAfterSelectionGetsItsInitialMonitorRoute()
+    {
+        using var f = new DuckAudio(outputAppearsLate: true);
+        f.Level("monitor", .15);
     }
 
     [DspPipeWireFact]
@@ -203,9 +235,15 @@ public sealed partial class DspAudioIntegrationTests
         f.Mixer.SetChannelMuted("key", "stream", false);
         f.Level("monitor", DuckedMusic + .05);
         Assert.Equal(stages.OrderBy(n => n.Key), DuckNodes("OpenXLR_duck_").OrderBy(n => n.Key));
-        f.Mixer.SetDuckingPlan(DuckPlan with { Key = "chat" });
+        f.Mixer.SetDuckingPlan(DuckPlan with { Keys = ["chat"] });
         f.Level("monitor", .15);   // the new key is below the threshold
         Assert.All(stages.Keys, stage => Assert.Contains("OpenXLR_ch_chat", LinksInto(stage)));
+        // A second key on the same stages, on their second key input: the
+        // loud one ducks beside the quiet one, and no stage restarts.
+        f.Mixer.SetDuckingPlan(DuckPlan with { Keys = ["chat", "key"] });
+        f.Level("monitor", DuckedMusic + .05);
+        Assert.All(stages.Keys, stage => Assert.Contains("OpenXLR_ch_key", LinksInto(stage)));
+        Assert.Equal(stages.OrderBy(n => n.Key), DuckNodes("OpenXLR_duck_").OrderBy(n => n.Key));
         f.Mixer.SetDuckingPlan(DuckPlan with { Cells = new HashSet<string> { "chat|monitor", "music|stream" } });
         f.Level("monitor", .1 + .05 * Math.Pow(10, -12.0 / 20));
         f.Mixer.SetDuckingPlan(DuckPlan with { Cells = new HashSet<string> { "music|stream" } });
@@ -258,8 +296,16 @@ public sealed partial class DspAudioIntegrationTests
         // The stream mix is back, but the stored plan lost its cell when the
         // mix was deleted. The sweep settles the new legs first: the session
         // manager's restore can land on a new leg after the build set it.
-        f.Legs(DuckPlan with { Cells = new HashSet<string> { "music|monitor" } });
+        var rebuiltPlan = DuckPlan with { Cells = new HashSet<string> { "music|monitor" } };
+        f.Legs(rebuiltPlan);
         f.Level("monitor", DuckedMusic + .05);
+        // Exercise a late missing native output on the rebuilt graph too.
+        string rebuiltStage = DuckNodes("OpenXLR_duck_monitor").Single().Value;
+        ProcessResult cut = ProcessRunner.Run("pw-link", ["-d", "OpenXLR_duck_monitor:capture_0", "OpenXLR_mix_monitor:playback_FL"]);
+        Assert.True(cut.Ok, cut.Stderr);
+        f.Legs(rebuiltPlan);
+        f.Level("monitor", DuckedMusic + .05);
+        Assert.Equal(rebuiltStage, DuckNodes("OpenXLR_duck_monitor").Single().Value);
         Assert.Equal(["monitor"], f.Mixer.DuckingStatus.RunningMixes);
         f.Mixer.DeleteApplicationChannel("key", _ => null);
         f.Level("monitor", .15);
@@ -348,7 +394,7 @@ public sealed partial class DspAudioIntegrationTests
         private readonly Task<ProcessResult>? _signal;
         private readonly uint? _sourceModule;
 
-        public DuckAudio(bool probes = true)
+        public DuckAudio(bool probes = true, bool outputAppearsLate = false)
         {
             Pw = new(() => Interlocked.Increment(ref _helpers));
             Mixer = new(Pw);
@@ -356,7 +402,7 @@ public sealed partial class DspAudioIntegrationTests
             {
                 Assert.True(NativePluginHost.HostInstalled, "Build with -p:EnableNativeLv2Host=true.");
                 _registry = Pw.WatchGraph();
-                _outputs.CreateNullSink(Output, "Duck test output");
+                if (!outputAppearsLate) _outputs.CreateNullSink(Output, "Duck test output");
                 ProcessResult source = ProcessRunner.Run("pactl", ["load-module", "module-null-sink", "sink_name=" + Source,
                     "channels=6", "channel_map=aux0,aux1,aux2,aux3,aux4,aux5",
                     "sink_properties=\"node.description='Duck test source' node.suspend-on-idle=false\""]);
@@ -367,6 +413,7 @@ public sealed partial class DspAudioIntegrationTests
                 Assert.Empty(DuckNodes("OpenXLR_duck_"));
                 Assert.DoesNotContain(Pw.OwnSinkLevels(), s => s.Name.EndsWith(".duck", StringComparison.Ordinal));
                 Mixer.SetMonitorOutputs([Output]);
+                if (outputAppearsLate) _outputs.CreateNullSink(Output, "Duck test output");
                 LinkSignals();
                 Signal(.5, .1, .05);
                 _signal = ProcessRunner.RunAsync("python3", ["-c", """
@@ -403,7 +450,7 @@ public sealed partial class DspAudioIntegrationTests
                         for capture in files: capture.close()
                     """, _dir, probes ? "1" : "0"], TimeSpan.FromSeconds(180), cancel: _stop.Token);
                 Legs(null);   // every send on its fader before the first reading, as the daemon's sweep does
-                Level("monitor", .15);
+                Level("monitor", .15, maintainMonitorRoute: true);
             }
             catch { Dispose(); throw; }
         }
@@ -440,11 +487,15 @@ public sealed partial class DspAudioIntegrationTests
             return samples;
         }
 
-        public void Level(string name, double left, double? right = null, TimeSpan? timeout = null)
+        public void Level(string name, double left, double? right = null, TimeSpan? timeout = null, bool maintainMonitorRoute = false)
         {
             double last = double.NaN;
-            Assert.True(SpinWait.SpinUntil(() =>
+            bool matched = SpinWait.SpinUntil(() =>
             {
+                // The registry may publish the selected output after its
+                // selection. Bootstrap runs the daemon's monitor sweep; later
+                // recovery checks retain control over their explicit sweeps.
+                if (maintainMonitorRoute) Mixer.EnsureMonitorRoutes();
                 Assert.False(_signal?.IsCompleted == true, _signal?.IsCompleted == true ? _signal.Result.Stderr : "");
                 long frames = Frames(name);
                 if (frames < 512) return false;
@@ -452,7 +503,21 @@ public sealed partial class DspAudioIntegrationTests
                 last = audio.Where((_, i) => i % 2 == 0).Average(v => (double)v);
                 return audio.Select((v, i) => Math.Abs(v - (i % 2 == 0 ? left : right ?? left)))
                     .All(error => error <= Math.Max(.0001, Math.Max(Math.Abs(left), Math.Abs(right ?? left)) * .02));
-            }, timeout ?? TimeSpan.FromSeconds(5)), $"{name}: expected {left}, last left mean {last}");
+            }, timeout ?? TimeSpan.FromSeconds(5));
+            string details = "";
+            if (!matched)
+            {
+                try
+                {
+                    details = "\nDucking: " + JsonSerializer.Serialize(Mixer.DuckingStatus)
+                        + "\nSink levels: " + JsonSerializer.Serialize(Pw.OwnSinkLevels());
+                    ProcessResult links = ProcessRunner.Run("pw-link", ["-l"], TimeSpan.FromSeconds(3),
+                        stdoutCap: 256 * 1024, stderrCap: 64 * 1024);
+                    details += $"\nLinks (exit {links.ExitCode}): {links.StdoutText}{links.Stderr}";
+                }
+                catch (Exception ex) { details += "\nCould not collect graph evidence: " + ex.Message; }
+            }
+            Assert.True(matched, $"{name}: expected {left}, last left mean {last}{details}");
         }
 
         public IReadOnlyDictionary<string, int> ChannelLegs(string channel)
@@ -467,6 +532,7 @@ public sealed partial class DspAudioIntegrationTests
         {
             DuckWait(() =>
             {
+                Mixer.EnsureFilterRoutes();
                 Mixer.EnsureCellLevels();
                 var levels = Pw.CombineLegLevels();
                 foreach (ChannelStatus channel in Mixer.Snapshot().Channels)

@@ -5,16 +5,19 @@ flowchart TD
     UI["Avalonia UI / OpenDeck"] -->|"authenticated WebSocket"| Daemon["OpenXLR daemon"]
     Scripts["Scripts / tools"] -->|"authenticated HTTP or WebSocket"| Daemon
     Clients["Terminal mixer / Omarchy plugin"] -->|"authenticated WebSocket"| Daemon
-    UI -->|"D-Bus"| Desktop["Desktop portal: global shortcuts; KWin: focused process"]
-    Daemon -->|"gdbus: focused process"| UI
+    Companion["Chromium companion"] -->|"native messaging"| BrowserHost["Browser host: the UI binary"]
+    BrowserHost -->|"authenticated WebSocket"| Daemon
+    UI -->|"D-Bus or compositor tool"| Desktop["Desktop portal: global shortcuts; compositor: focused process"]
+    Daemon -->|"gdbus: matching audio process keys"| UI
     Daemon --> Core["Core: device control, mixer, profiles"]
     Core --> USB["USB helper: libusb vendor transfers"]
     Core --> ALSA["amixer: first XLR Dock controls"]
     Core --> Graph["PipeWire modules and port links"]
-    Core --> Catalog["lilv: LV2 catalogue"]
-    Core --> Host["Native helper: LV2, CLAP, VST3"]
+    Core --> Catalog["lilv in the daemon: LV2 catalogue, only without the native helper"]
+    Core --> Host["Native helper: LV2, CLAP, VST3 and built-in stages (EQ, noise removal, compressor, expander and voice changer, ducking, soundboard player, clock bridge, Sound Check, level)"]
     Host <-->|"audio ports"| Graph
-    Host --> Bridge["Optional yabridge / Wine: Windows plugins"]
+    Host --> WinHost["openxlr-winhost.exe under Wine: Windows plugins"]
+    Host --> Bridge["Optional yabridge under Wine: Windows plugins sent to it"]
 ```
 
 - `OpenXLR.Daemon` owns the device and graph. It polls hardware, maintains
@@ -26,9 +29,9 @@ flowchart TD
   mixer service, additional interfaces; under Flatpak a parent-process
   wait takes the watchdog's place. The content root is the install directory, whatever the
   working directory. The WebSocket endpoints and HTTP API share one
-  dispatcher on `127.0.0.1:37890`. Clients authenticate with a private
-  per-run token; browser Origins, command sizes and rates are checked as
-  well.
+  dispatcher over the private Unix socket. The transport verifies Linux
+  peer credentials before it reads HTTP; browser Origins, command sizes
+  and rates are checked as well.
 - `OpenXLR.UI` is an Avalonia client with no Core assembly dependency. It
   parses state and sends commands. It also manages local UI preferences,
   autostart and the daemon service, collects diagnostics, and optionally
@@ -38,9 +41,16 @@ flowchart TD
   shortcuts through the `org.freedesktop.portal.GlobalShortcuts` portal on
   a private session-bus connection and turns a press into a daemon
   command, while hidden in the tray as well. For focused-application
-  routing it serves `org.openxlr.Desktop` on that bus; a short-lived KWin
-  script reports the focused process id back, and the daemon asks the
-  UI for it with `gdbus`, one request at a time.
+  routing it serves `org.openxlr.Desktop` on that bus. KWin's read-only
+  script, Sway's tree, Hyprland's or Niri's active window, X11's EWMH
+  properties or the optional GNOME Shell extension supply the process id
+  on demand. X11 supports native clients only. The daemon sends its live
+  audio process keys to the UI through `gdbus`, one request at a time. The UI
+  resolves Flatpak instance ids to host PIDs and returns matching keys only;
+  the daemon rechecks their current audio identity before routing.
+  The GNOME extension authorizes only the bus owner of `org.openxlr.Desktop`.
+  The UI uses that same connection, retaining at most one unanswered GNOME
+  query so a stalled shell cannot accumulate replies or close desktop keys.
 - The OpenDeck plugin is an OpenAction plugin in OpenDeck's Node runtime,
   using the same authenticated API and live choices as the UI.
 - `OpenXLR.Tui` is the terminal mixer, `openxlr-tui`. It speaks the same
@@ -48,14 +58,20 @@ flowchart TD
   skins from the same folders and the same saved choice. Like the UI
   it has no reference to Core, and it has no NuGet dependency.
 - The Omarchy plugin, `packaging/omarchy/openxlr.mixer/`, is QML for
-  Omarchy 4's bar. It connects to `/api/v1/events` with the same token and
-  uses the documented commands; [omarchy.md](omarchy.md) has its limits.
+  Omarchy 4's bar. Like OpenDeck it uses the client-only `openxlr-control`
+  adapter for the Unix WebSocket and the documented commands;
+  [omarchy.md](omarchy.md) has its limits.
+- The Chromium companion, `browser/chromium/`, is a browser extension. The
+  browser starts the UI's binary as its native messaging host, which
+  accepts that one extension id, connects to the daemon as a client and
+  passes on tab registrations, channel choices and the browser output
+  setting only; [browser-routing.md](browser-routing.md) has the rest.
 - `OpenXLR.Core` contains device backends, the PipeWire adapter, mixer,
   application matching, plugin catalogues and profile storage. The native
   host processes plugin audio without passing samples through managed code.
 
 Configuration lives in `$XDG_CONFIG_HOME/openxlr` (default `~/.config/openxlr`).
-The token and instance lock live in `$XDG_RUNTIME_DIR/openxlr`, falling back
+The control socket and instance lock live in `$XDG_RUNTIME_DIR/openxlr`, falling back
 to the configuration directory when unavailable. See [api.md](api.md) for
 file names and [http-api.md](http-api.md) for transport limits.
 
@@ -72,8 +88,25 @@ modules or custom drivers:
   names its targets by pattern (`slaves=~OpenXLR_mix_`), and PipeWire's
   combine keeps watching the registry, so a mix sink created later gets
   its own stream in every combine and a removed one loses them without
-  any channel being reloaded. The default layout's 9 channels and 5
-  mixes are 14 sinks and no loopback processes.
+  any channel being reloaded. The default layout's 10 channels and 5
+  mixes are 15 sinks, plus a post sink per virtual microphone, and no
+  loopback processes.
+- A microphone with the EQ in software, noise removal, the compressor or
+  expander in software or the voice changer on gets one native stage,
+  `OpenXLR_eq_<id>`, at the head of its route, before the low cut,
+  ClipGuard and inserts. The same process runs RNNoise or DeepFilterNet
+  and the expander ahead of the EQ, and the compressor and the voice
+  changer after it. A unit that runs the EQ itself gets no stage for the
+  EQ alone. A capture input on a stereo pair gets the same stage on two
+  channels, with the EQ alone.
+- A capture input on its own clock gets a clock bridge, one
+  `openxlr-lv2-host bridge` process with two nodes. `OpenXLR_bridge_<id>_in`
+  takes the device's ports and runs in the device's graph,
+  `OpenXLR_bridge_<id>` gives the audio to the channel in the mixer's
+  graph, and the two meet only in the helper's ring buffer, where a
+  delay-locked loop and a resampler correct the drift. The device is
+  linked to the bridge alone, since PipeWire puts linked nodes in one
+  graph. See [own clock](api.md#own-clock).
 - Core's internal ducking plan can send selected cells through a hidden
   null sink per mix, `OpenXLR_mix_<id>.duck`, and a native stereo stage,
   `OpenXLR_duck_<id>`. The bus matches the combine pattern and grows a leg
@@ -85,11 +118,14 @@ modules or custom drivers:
   and mix meters still read the same mix. The stage has no algorithmic
   latency. Each bus reserves headroom for one stream per channel and
   two nodes before it is created.
-- The duck key is the key channel's `monitor_FL`, after input EQ, inserts
-  and Sound Check, before channel volume and sends. The key's own cells
-  cannot be targets. `key_open` follows whether any key send is audible
-  after channel volume, send mutes, exclusive groups, mix controls and
-  hardware-path silencing. Controls go live over the helper's command
+- A stage has eight key inputs, `key_0` to `key_7`, one for each of the
+  setup's one to eight keys in their order. Each is its key channel's
+  `monitor_FL`, after input EQ, inserts and Sound Check, before channel
+  volume and sends, and the stage follows the loudest open key. A key's
+  own cells cannot be targets. `key_open` is a mask with one bit per key,
+  set while a send of that key is audible after channel volume, send
+  mutes, exclusive groups, mix controls and hardware-path silencing.
+  Controls go live over the helper's command
   pipe. Turning the plan off lets the gain recover at its release rate
   and keeps existing stages until a rebuild. An off plan starts none.
 - A duck bus's output stays disconnected until all its legs have their
@@ -123,10 +159,13 @@ modules or custom drivers:
 - pipewire-pulse hosts all of these modules and inherits systemd's
   default limit of 1024 open files; every combine stream and meter costs
   it a few. The daemon refuses an addition without headroom and the
-  packages install a drop-in raising the limit. When pipewire-pulse
-  restarts it takes every module with it and reuses their ids, so the
-  daemon forgets the graph without unloading anything and exits with
-  code 75 for systemd to start it afresh.
+  packages install a drop-in raising the limit. PipeWire itself has the
+  same default and holds a buffer and an event descriptor for every node
+  and port; a WirePlumber restart near that limit leaves every stream
+  unlinked, so the packages raise it too. When pipewire-pulse restarts
+  it takes every module with it and reuses their ids, so the daemon
+  forgets the graph without unloading anything and builds it again in
+  place.
 - Filter chains (the software low cut and ClipGuard, and LV2
   inserts left on the default backend) are `filter-chain` nodes, each held by a
   long-lived `pw-cli -m` process for the life of the chain; their
@@ -138,6 +177,34 @@ modules or custom drivers:
   latency and editor requests, never audio. Exposed parameters are persisted; opaque plugin state and
   presets are not. See [native/README.md](../native/README.md) for editor
   recovery, size constraints and LSP renderer defaults.
+- The soundboard's player is one `openxlr-lv2-host player` process with a
+  stereo filter node, `OpenXLR_player_sfx`, its two outputs linked by
+  port into the SFX channel's sink, the way a capture source is linked
+  into its channel; its inputs stay unlinked. It holds the clips decoded
+  in memory; the daemon loads them one at a time over the command pipe,
+  and a press is one line on it, so playing changes nothing in the graph.
+  A port link is placed by the daemon, not the session manager, so no
+  routing setting applies to it, and while SFX's sink is away during a
+  rename the unlinked node falls silent instead of being parked on the
+  default output. The healing sweep links it again when the link breaks
+  and restarts the process under the restart policy, keyed `soundboard`;
+  the player stops and starts with the graph, and again at a new graph
+  sample rate. The helper stops by itself within a cycle of a new rate;
+  before it takes the mixer's lock, the sweep reads the rate from the
+  settings metadata in the registry snapshot, and asks `pw-metadata` to
+  confirm a difference or whenever the helper has stopped, so a death at a
+  new rate is a restart, never a failure. The player decodes on a worker
+  thread, so presses and stops never wait for a load, and each load carries
+  a token its answer repeats. The daemon checks each clip
+  file with `openxlr-lv2-host probe`, in a process of its own, before the
+  player opens it. A second stereo output, the audition pair
+  `audition_0` and `audition_1`, is linked by port into the sink of each
+  monitor mix the selected monitor outputs play, and into no other node;
+  the sweep and every change of the monitor outputs or their feeds bring
+  those links in line. A linked audition pair keeps the node running
+  while the SFX link is away, so the player stands still in any cycle its
+  main outputs have no buffer, as an unlinked node would. See
+  [api.md](api.md#soundboard).
 - With latency compensation on, a mix that needs a delay gets a stereo
   filter-chain of two builtin delay lines (`OpenXLR_delay_<mix>_in` and
   `_out`) after its inserts, and its consumers read that. The delay is set
@@ -174,10 +241,31 @@ modules or custom drivers:
 
 ## Plugin discovery and Windows bridging
 
-LV2 metadata is read through lilv. CLAP and VST3 bundles are described in
-isolated helper processes, with bounded output and a cache invalidated by
-bundle changes. An optional managed bridge also keys that cache by its
+LV2 metadata is read through lilv in one helper process
+(`openxlr-lv2-host scan-lv2`), so the daemon never parses a bundle's Turtle
+files. The scan has a one-minute deadline and bounded output. The helper
+names each bundle before reading it; when a bundle crashes or stalls it,
+the daemon runs it again with that bundle skipped, at most eight times and
+within 90 seconds in all. It remembers the bundle in the scan cache, keyed
+by the bundle's files and the helper, so later scans skip it until either
+changes or the user rescans. When no run completes the daemon keeps the LV2
+catalogue it had, or the plugins described before the failure when it had
+none. A build without the
+native helper reads LV2 metadata through lilv in the daemon. CLAP and VST3
+bundles are described in a helper process each, with bounded output and a
+cache invalidated by bundle changes. An optional managed bridge also keys that cache by its
 package version, source commit and installation directory.
+
+Windows VST3 and CLAP plugins run on OpenXLR's own Windows plugin host by
+default. The native helper's `wine` backend starts `openxlr-winhost.exe`
+under Wine, in a process of its own, and the host runs 64-bit modules only.
+In a build with the host the daemon also scans the Windows plugin folders:
+`Program Files/Common Files/VST3` and `CLAP` in the Wine prefix,
+`$XDG_DATA_HOME/openxlr/windows-plugins`, and folders added under the
+search-path kind `windows`. A build made without `WINHOST=1` has no such
+host. yabridge is optional. It runs a wrapped plugin whose insert is pinned
+to it, and every wrapped plugin that follows the default while
+`windowsHostDefault` in `daemon.json` names it.
 
 `ManagedYabridge` selects a complete companion installation, or falls back
 to the system/user bridge. It prepends the companion to PATH only for the
@@ -209,14 +297,19 @@ refused.
 
 ## The device protocols
 
-The seven devices use vendor-block and class-request protocols plus ALSA
+The eight devices use vendor-block and class-request protocols plus ALSA
 controls, all reached without detaching the kernel's audio driver:
 
-- Wave XLR Pro, Wave XLR MK.2 and XLR Dock MK.2: a vendor block bank
-  on the unclaimed interface (`bmRequestType 0x41/0xC1`, `bRequest 1`,
-  `wIndex 0x0103` on the Pro, `0x0203` on the Wave XLR MK.2, and on the
-  XLR Dock MK.2 whichever of the two its firmware answers, probed at
-  connect). Fixed-size
+- Wave:3 and Wave:1: the Wave XLR's class-request dialect (`wIndex
+  0x3303`) with a 16-byte config block at `wValue 0` and a device info
+  block at `wValue 0x000A`; the Wave:1 runs the Wave:3's backend under its
+  own product id
+
+- Wave XLR Pro, Wave XLR MK.2, XLR Dock MK.2 and Wave:3 MK.2: a vendor
+  block bank on the unclaimed interface (`bmRequestType 0x41/0xC1`,
+  `bRequest 1`, `wIndex 0x0103` on the Pro and the Wave:3 MK.2, `0x0203`
+  on the Wave XLR MK.2, and on the XLR Dock MK.2 whichever of the two its
+  firmware answers, probed at connect). Fixed-size
   blocks hold gain, packed flag bits, and on the Pro the hardware mix
   matrix; a write reads the block, modifies it, writes it back, and on
   the Pro follows with a commit block. Offsets and how they were found:
@@ -239,7 +332,9 @@ binary started with `--usb-helper`) owns it and answers open, close and
 control-transfer requests over length-prefixed frames on its stdin and
 stdout. The helper claims the vendor interface when it opens the device
 and releases it on close; a claim that fails counts as the device not
-opened. Every transfer runs under a watchdog (the libusb timeout plus
+opened. What the helper writes to its standard error, such as why a claim
+failed, goes to the daemon's log, up to 100 lines from each helper. Every
+transfer runs under a watchdog (the libusb timeout plus
 3 s); one that never returns is reported, the helper is killed so the
 operating system reclaims the stuck thread and the device handle, the
 device is dropped and reconnected through a fresh helper, and the
@@ -255,15 +350,23 @@ reopened after 2 s, doubling on each further failure up to 32 s.
 
 ```
 src/            .NET solution: Core (device + mixer), Daemon, UI, Tui, Probe, Tests
-native/         optional C/C++ plugin host, vendored interface headers, editor tests
+browser/        the Chromium tab routing companion and its native host manifest
+native/         optional C/C++ plugin host, the Windows plugin host (wine.c and the
+                Windows program under winhost/), vendored interface headers, noise removal
+                (RNNoise under rnnoise/, DeepFilterNet's Rust wrapper under deepfilter/),
+                the voice changer's Signalsmith Stretch under signalsmith/, tests
 plugin/         the OpenDeck (Stream Deck) plugin
 docs/           this documentation, protocol write-up, capture guides
 tools/          proprobe.py, a standalone Python probe for the vendor protocol,
-                and the CI checks (versions, locked restores, the OpenAPI
-                document's shape, the rpm recipe's %files)
-packaging/      systemd unit, the pipewire-pulse open-file drop-in, udev rule,
+                the CI checks (versions, locked restores, the OpenAPI
+                document's shape, the rpm recipe's %files), the generators for
+                the Deck's skins, icons and segment font, the Omarchy meter
+                table, the EQ reference and the starter sounds, and the
+                browser companion's packager
+packaging/      systemd unit, the PipeWire and pipewire-pulse open-file drop-ins, udev rule,
                 WirePlumber rules, UCM profile, rpm and nix packaging, OpenDeck patches,
-                the Omarchy bar plugin and its enable command,
-                optional yabridge companion source and package recipes
+                the Omarchy bar plugin and its enable command, the GNOME Shell
+                focus extension, the Flatpak and PPA recipes, the soundboard's
+                starter sounds, optional yabridge companion source and package recipes
 debian/         Debian/Ubuntu packaging
 ```

@@ -72,13 +72,13 @@ public sealed class TuiViewTests
         }
         """;
 
-    private static (App App, List<string> Sent) Ready(int tab = 0)
+    private static (App App, List<string> Sent) Ready(int tab = 0, TimeProvider? time = null)
     {
         DaemonLink link = new();
         List<string> sent = [];
         link.Sent += json => sent.Add(json);
         link.Receive(StateJson);
-        App app = new(link, Theme.Material);
+        App app = new(link, Theme.Material, time: time);
         app.ShowTab(tab);
         // A frame settles the selections the way a running terminal would.
         app.Draw(new Screen(140, 36));
@@ -88,6 +88,118 @@ public sealed class TuiViewTests
             sent.Clear();
         }
         return (app, sent);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AppsCanChangeTheDefaultWithoutAssigningAnApplication(bool enabled)
+    {
+        (App app, List<string> sent) = Ready(tab: 4);
+        var state = System.Text.Json.Nodes.JsonNode.Parse(StateJson)!;
+        state["mixer"]!["routeAppsByDefault"] = enabled;
+        app.Link.Receive(state.ToJsonString());
+        app.Draw(new Screen(140, 36));
+        Assert.Empty(sent);
+        app.Handle(new KeyPress(Key.Char, ' '));
+        JsonElement command = Command(sent);
+        Assert.Equal("setRouteAppsByDefault", Text(command, "cmd"));
+        Assert.Equal(!enabled, command.GetProperty("value").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(true, "music", "system")]
+    [InlineData(false, "system", "music")]
+    public void AppsSkipCaptureChannelsWhenSteppingTheRoute(bool forward, string channel, string target)
+    {
+        (App app, List<string> sent) = Ready(tab: 4);
+        var state = System.Text.Json.Nodes.JsonNode.Parse(StateJson)!;
+        var channels = state["mixer"]!["channels"]!.AsArray();
+        channels.Add(System.Text.Json.Nodes.JsonNode.Parse("""
+            {"id":"headset","name":"Headset","hardware":false,"captureSource":"alsa_input.headset"}
+            """));
+        channels.Add(System.Text.Json.Nodes.JsonNode.Parse("""
+            {"id":"system","name":"System","hardware":false}
+            """));
+        state["mixer"]!["streams"]![0]!["channelId"] = channel;
+        app.Link.Receive(state.ToJsonString());
+        app.Draw(new Screen(140, 36));
+        app.Handle(new KeyPress(forward ? Key.Right : Key.Left));
+
+        JsonElement command = Command(sent);
+        Assert.Equal("assignApp", Text(command, "cmd"));
+        Assert.Equal("spotify", Text(command, "identity"));
+        Assert.Equal(target, Text(command, "channel"));
+    }
+
+    [Theory]
+    [InlineData(null, null, '-', 0.95)]
+    [InlineData(null, 0.6, '-', 0.55)]
+    [InlineData(null, 0.6, ']', 0.61)]
+    [InlineData(0.35, 0.6, '+', 0.4)]
+    [InlineData(0.35, null, '[', 0.34)]
+    [InlineData(1.3, null, '-', 1.25)]
+    [InlineData(1.3, null, '+', 1.35)]
+    [InlineData(null, 1.49, '+', 1.5)]
+    [InlineData(0.02, null, '-', 0.0)]
+    [InlineData(0.35, null, 'r', null)]
+    public void AppsStepAndResetAnApplicationVolume(double? saved, double? live, char key, double? expected)
+    {
+        (App app, List<string> sent) = Ready(tab: 4);
+        var state = System.Text.Json.Nodes.JsonNode.Parse(StateJson)!;
+        state["mixer"]!["appVolumeSupported"] = true;
+        state["mixer"]!["appVolumeMaximum"] = 1.5;
+        state["mixer"]!["streams"]![0]!["volume"] = saved;
+        state["mixer"]!["streams"]![0]!["liveVolume"] = live;
+        app.Link.Receive(state.ToJsonString());
+        var screen = new Screen(140, 36);
+        app.Draw(screen);
+        app.Handle(new KeyPress(Key.Down));   // from the auto-route switch, when shown, to Spotify
+        app.Handle(new KeyPress(Key.Down));
+        app.Handle(new KeyPress(Key.Char, key));
+        JsonElement command = Command(sent);
+        Assert.Equal("setAppVolume", Text(command, "cmd"));
+        Assert.Equal("spotify", Text(command, "identity"));
+        if (expected is double level) Assert.Equal(level, command.GetProperty("value").GetDouble(), 3);
+        else Assert.Equal(JsonValueKind.Null, command.GetProperty("value").ValueKind);
+    }
+
+    [Fact]
+    public void AppsLeaveVolumeKeysAloneOnAnOlderDaemonAndWhenNothingIsSaved()
+    {
+        (App app, List<string> sent) = Ready(tab: 4);
+        app.Handle(new KeyPress(Key.Down));
+        app.Handle(new KeyPress(Key.Down));
+        app.Handle(new KeyPress(Key.Char, '-'));
+        Assert.Empty(sent);
+
+        var state = System.Text.Json.Nodes.JsonNode.Parse(StateJson)!;
+        state["mixer"]!["appVolumeSupported"] = true;
+        app.Link.Receive(state.ToJsonString());
+        app.Draw(new Screen(140, 36));
+        app.Handle(new KeyPress(Key.Char, 'r'));   // nothing saved, nothing to reset
+        app.Handle(new KeyPress(Key.Char, '+'));   // already at full volume
+        Assert.Empty(sent);
+    }
+
+    [Theory]
+    [InlineData(null, true, 256)]
+    [InlineData(1024, true, null)]
+    [InlineData(null, false, 1024)]
+    public void OptionsStepTheBlockSize(int? forced, bool right, int? expected)
+    {
+        (App app, List<string> sent) = Ready(tab: 7);
+        var state = System.Text.Json.Nodes.JsonNode.Parse(StateJson)!;
+        state["mixer"]!["blockSizes"] = new System.Text.Json.Nodes.JsonArray(256, 512, 1024);
+        state["mixer"]!["blockSize"] = forced;
+        app.Link.Receive(state.ToJsonString());
+        app.Draw(new Screen(140, 36));
+        Assert.Empty(sent);
+        app.Handle(new KeyPress(right ? Key.Right : Key.Left));
+        JsonElement command = Command(sent);
+        Assert.Equal("setBlockSize", Text(command, "cmd"));
+        if (expected is int frames) Assert.Equal(frames, command.GetProperty("value").GetInt32());
+        else Assert.Equal(JsonValueKind.Null, command.GetProperty("value").ValueKind);
     }
 
     private static JsonElement Command(List<string> sent)
@@ -655,6 +767,47 @@ public sealed class TuiViewTests
     }
 
     [Fact]
+    public void ALockedOutputVolumeIsShownAndItsKeysSendNothing()
+    {
+        (App app, List<string> sent) = Ready(tab: 3);
+        app.Handle(new KeyPress(Key.Right));
+        Assert.Equal("setOutputVolume", Text(Command(sent), "cmd"));
+        sent.Clear();
+
+        var state = System.Text.Json.Nodes.JsonNode.Parse(StateJson)!;
+        state["mixer"]!["outputVolumeLock"] = new System.Text.Json.Nodes.JsonObject
+        { ["device"] = "alsa_output.arctis", ["volume"] = 0.5 };
+        state["mixer"]!["monitorVolumeLocked"] = true;
+        app.Link.Receive(state.ToJsonString());
+        var screen = new Screen(140, 36);
+        app.Draw(screen);
+        Assert.Contains("50% locked", Frame(screen));
+
+        // The daemon refuses both commands for the locked output, so neither is sent.
+        SelectOutputRow(app, "Arctis");
+        app.Handle(new KeyPress(Key.Char, '+'));
+        app.Handle(new KeyPress(Key.Char, '-'));
+        Assert.Empty(sent);
+        SelectOutputRow(app, "Katana");
+        app.Handle(new KeyPress(Key.Char, '+'));
+        JsonElement command = Command(sent);
+        Assert.Equal("adjustOutputVolume", Text(command, "cmd"));
+        Assert.Equal("alsa_output.katana", Text(command, "device"));
+
+        // While the Wave XLR Pro mixes the sink's jacks the lock waits and the volume is the jacks' own.
+        sent.Clear();
+        state["mixer"]!["monitorVolumeLocked"] = false;
+        state["mixer"]!["outputVolumeLockSuspended"] = true;
+        app.Link.Receive(state.ToJsonString());
+        app.Draw(screen);
+        Assert.DoesNotContain("50% locked", Frame(screen));
+        app.Handle(new KeyPress(Key.Up));
+        SelectOutputRow(app, "Arctis");
+        app.Handle(new KeyPress(Key.Char, '+'));
+        Assert.Equal("adjustOutputVolume", Text(Command(sent), "cmd"));
+    }
+
+    [Fact]
     public void RapidOutputSelectionsKeepEarlierChoicesAcrossDelayedState()
     {
         (App app, List<string> sent) = Ready(tab: 3);
@@ -972,6 +1125,39 @@ public sealed class TuiViewTests
         Assert.Equal("stream", Text(command, "mix"));
     }
 
+    [Fact]
+    public void TheIdleReleaseKeyTogglesASelectedBluetoothOutputOnly()
+    {
+        (App app, List<string> sent) = Ready(tab: 3);
+        var state = System.Text.Json.Nodes.JsonNode.Parse(StateJson)!;
+        state["devices"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject
+        { ["name"] = "bluez_output.AA_BB.1", ["description"] = "Buds", ["kind"] = 0 });
+        state["mixer"]!["monitorOutputs"]!.AsArray().Add("bluez_output.AA_BB.1");
+        app.Link.Receive(state.ToJsonString());
+
+        // A wired output has no stream that stops.
+        SelectOutputRow(app, "Arctis Nova Elite");
+        app.Handle(new KeyPress(Key.Char, 'i'));
+        Assert.Empty(sent);
+
+        SelectOutputRow(app, "Buds");
+        app.Handle(new KeyPress(Key.Char, 'i'));
+        JsonElement command = Command(sent);
+        Assert.Equal("setMonitorIdleRelease", Text(command, "cmd"));
+        Assert.Equal("bluez_output.AA_BB.1", Text(command, "device"));
+        Assert.True(command.GetProperty("enabled").GetBoolean());
+
+        // Once the daemon reports it on, the row says so and the key turns it off.
+        sent.Clear();
+        state["mixer"]!["monitorIdleRelease"] = new System.Text.Json.Nodes.JsonArray("bluez_output.AA_BB.1");
+        app.Link.Receive(state.ToJsonString());
+        var screen = new Screen(140, 36);
+        app.Draw(screen);
+        Assert.Contains("released when silent", Frame(screen), StringComparison.Ordinal);
+        app.Handle(new KeyPress(Key.Char, 'i'));
+        Assert.False(Command(sent).GetProperty("enabled").GetBoolean());
+    }
+
     [Theory]
     [InlineData("", "Monitor A", "stream")]
     [InlineData("removed", "Monitor A", "stream")]
@@ -1034,6 +1220,61 @@ public sealed class TuiViewTests
             app.Draw(frame);
             return Frame(frame);
         }
+    }
+
+    [Theory]
+    [InlineData(-3600, 4000, 0)]
+    [InlineData(3600, 1000, 1)]
+    [InlineData(0, 4000, 0)]
+    public void SummedFeedConfirmationExpiresWithItsNoticeDespiteClockCorrections(int correction, int elapsed, int count)
+    {
+        var clock = new TuiNoticeTimingTests.Clock();
+        (App app, List<string> sent) = Ready(tab: 3, time: clock);
+        var state = ThreeFeedState();
+        state["mixer"]!["monitorFeeds"]!["alsa_output.arctis"] = "monitor+stream";
+        app.Link.Receive(state.ToJsonString());
+        SelectOutputRow(app, "Arctis Nova Elite");
+        app.Handle(new KeyPress(Key.Right));
+        Assert.Empty(sent);
+        clock.Advance(TimeSpan.FromMilliseconds(elapsed));
+        clock.Offset = TimeSpan.FromSeconds(correction);
+        app.Handle(new KeyPress(Key.Right));
+        Assert.Equal(count, sent.Count);
+        if (count == 0)
+        {
+            app.Handle(new KeyPress(Key.Right));
+            Assert.Single(sent);
+        }
+    }
+
+    [Theory]
+    [InlineData("tabs")]
+    [InlineData("numbers")]
+    [InlineData("help")]
+    [InlineData("question")]
+    [InlineData("same-tab")]
+    public void GlobalKeysWithdrawASummedFeedConfirmation(string action)
+    {
+        (App app, List<string> sent) = Ready(tab: 3);
+        var state = ThreeFeedState();
+        state["mixer"]!["monitorFeeds"]!["alsa_output.arctis"] = "monitor+stream";
+        app.Link.Receive(state.ToJsonString());
+        SelectOutputRow(app, "Arctis Nova Elite");
+        app.Handle(new KeyPress(Key.Right));
+        Assert.Empty(sent);
+        switch (action)
+        {
+            case "tabs": app.Handle(new KeyPress(Key.Tab)); app.Handle(new KeyPress(Key.BackTab)); break;
+            case "numbers": app.Handle(new KeyPress(Key.Char, '1')); app.Handle(new KeyPress(Key.Char, '4')); break;
+            case "help": app.Handle(new KeyPress(Key.F1)); app.Handle(new KeyPress(Key.Escape)); break;
+            case "question": app.Handle(new KeyPress(Key.Char, '?')); app.Handle(new KeyPress(Key.Escape)); break;
+            case "same-tab": app.Handle(new KeyPress(Key.Char, '4')); break;
+        }
+        Assert.Equal(3, app.Tab);
+        app.Handle(new KeyPress(Key.Right));
+        Assert.Empty(sent);
+        app.Handle(new KeyPress(Key.Right));
+        Assert.Single(sent);
     }
 
     [Fact]
@@ -1487,7 +1728,7 @@ public sealed class TuiViewTests
     {
         (App app, _) = Ready();
         Screen screen = new(width, height);
-        for (int tab = 1; tab < 8; tab++)
+        for (int tab = 1; tab < 9; tab++)
         {
             app.ShowTab(tab);
             app.Draw(screen);
@@ -1520,6 +1761,191 @@ public sealed class TuiViewTests
     }
 
     [Fact]
+    public void AUnitWithRawCaptureHasItsToggleOnEachInputAndLineIn()
+    {
+        DaemonLink link = new();
+        List<string> sent = [];
+        link.Sent += json => sent.Add(json);
+        link.Receive(StateJson.Replace("\"auxInput\": true,", "\"auxInput\": true, \"lineInput\": true, \"rawCapture\": true,", StringComparison.Ordinal)
+            .Replace("\"auxLevelLock\": false,", "\"auxLevelLock\": false, \"lineInGainDb\": 20, \"lineInLevelLock\": false, \"rawCapture\": true, \"lineInRawCapture\": false,", StringComparison.Ordinal));
+        App app = new(link, Theme.Material);
+        app.ShowTab(2);
+        Screen screen = new(150, 42);
+        app.Draw(screen);
+        for (int i = 0; i < 60; i++) app.Handle(new KeyPress(Key.Down));
+        app.Draw(screen);
+        Assert.Contains("Raw capture", Frame(screen), StringComparison.Ordinal);
+        // The last row is Line In's raw capture.
+        app.Handle(new KeyPress(Key.Char, ' '));
+        JsonElement command = Command(sent);
+        Assert.Equal("set", Text(command, "cmd"));
+        Assert.Equal("lineInRawCapture", Text(command, "control"));
+        Assert.True(command.GetProperty("value").GetBoolean());
+        // XLR 1's, the first raw capture row from the top, reads back on; a press turns it off.
+        for (int i = 0; i < 80; i++) app.Handle(new KeyPress(Key.Up));
+        string? control = null;
+        for (int i = 0; i < 40 && control != "rawCapture"; i++)
+        {
+            sent.Clear();
+            app.Handle(new KeyPress(Key.Char, ' '));
+            control = sent.Count > 0 && Command(sent) is { } pressed && pressed.TryGetProperty("control", out JsonElement name) ? name.GetString() : null;
+            app.Handle(new KeyPress(Key.Down));
+        }
+        command = Command(sent);
+        Assert.Equal("rawCapture", Text(command, "control"));
+        Assert.False(command.GetProperty("value").GetBoolean());
+    }
+
+    [Fact]
+    public void TheProsLineInHasAGainOfItsOwnAtTheEndOfTheHardwareTab()
+    {
+        DaemonLink link = new();
+        List<string> sent = [];
+        link.Sent += json => sent.Add(json);
+        link.Receive(StateJson.Replace("\"auxInput\": true,", "\"auxInput\": true, \"lineInput\": true,", StringComparison.Ordinal)
+            .Replace("\"auxLevelLock\": false,", "\"auxLevelLock\": false, \"lineInGainDb\": 20, \"lineInLevelLock\": false,", StringComparison.Ordinal));
+        App app = new(link, Theme.Material);
+        app.ShowTab(2);
+        Screen screen = new(150, 42);
+        app.Draw(screen);
+        for (int i = 0; i < 60; i++) app.Handle(new KeyPress(Key.Down));
+        app.Draw(screen);
+        string frame = Frame(screen);
+        Assert.Contains("Line In", frame, StringComparison.Ordinal);
+        Assert.Contains("20 dB", frame, StringComparison.Ordinal);
+        // The last row is the level lock: a press turns on the Line In's own lock.
+        app.Handle(new KeyPress(Key.Char, ' '));
+        JsonElement command = Command(sent);
+        Assert.Equal("set", Text(command, "cmd"));
+        Assert.Equal("lineInLevelLock", Text(command, "control"));
+        Assert.True(command.GetProperty("value").GetBoolean());
+        // The row above it is the gain: a step up writes one dB more as the Line In's own control.
+        sent.Clear();
+        app.Handle(new KeyPress(Key.Up));
+        app.Handle(new KeyPress(Key.Char, '+'));
+        command = Command(sent);
+        Assert.Equal("set", Text(command, "cmd"));
+        Assert.Equal("lineInGain", Text(command, "control"));
+        Assert.Equal(21, command.GetProperty("value").GetInt32());
+
+        // A unit without the input has no such group.
+        (App plain, _) = Ready(2);
+        Screen other = new(150, 42);
+        for (int i = 0; i < 60; i++) plain.Handle(new KeyPress(Key.Down));
+        plain.Draw(other);
+        Assert.DoesNotContain("Line In", Frame(other), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheLineInGainStopsAtTheCapTheDaemonReports()
+    {
+        // A unit set to 52 dB elsewhere shows its own gain; a step either way
+        // writes the cap, the highest gain the daemon writes.
+        DaemonLink link = new();
+        List<string> sent = [];
+        link.Sent += json => sent.Add(json);
+        link.Receive(StateJson.Replace("\"auxInput\": true,", "\"auxInput\": true, \"lineInput\": true, \"lineInGainMaxDb\": 40,", StringComparison.Ordinal)
+            .Replace("\"auxLevelLock\": false,", "\"auxLevelLock\": false, \"lineInGainDb\": 52,", StringComparison.Ordinal));
+        App app = new(link, Theme.Material);
+        app.ShowTab(2);
+        Screen screen = new(150, 42);
+        for (int i = 0; i < 60; i++) app.Handle(new KeyPress(Key.Down));
+        app.Handle(new KeyPress(Key.Up));
+        app.Draw(screen);
+        Assert.Contains("52 dB", Frame(screen), StringComparison.Ordinal);
+        app.Handle(new KeyPress(Key.Char, '+'));
+        JsonElement command = Command(sent);
+        Assert.Equal("lineInGain", Text(command, "control"));
+        Assert.Equal(40, command.GetProperty("value").GetInt32());
+        sent.Clear();
+        app.Handle(new KeyPress(Key.End));
+        Assert.Equal(40, Command(sent).GetProperty("value").GetInt32());
+    }
+
+    [Fact]
+    public void ACaptureInputsOwnGainIsARowOnTheHardwareTab()
+    {
+        // A webcam on a stereo pair with a hardware capture control, and a USB
+        // microphone on one port with a software level, each with the gain the
+        // daemon reports; a third capture input carries a unit and has none.
+        var root = System.Text.Json.Nodes.JsonNode.Parse(StateJson)!;
+        var channels = (System.Text.Json.Nodes.JsonArray)root["mixer"]!["channels"]!;
+        foreach (string json in new[]
+        {
+            """{"id":"brio","name":"Brio","captureSource":"alsa_input.usb-webcam","captureConnected":true,"microphone":false,"levels":{"monitor":1},"mutedIn":[],"captureGain":{"gainDb":36,"minDb":18,"maxDb":54,"hardware":true}}""",
+            """{"id":"usbmic","name":"USB mic","captureSource":"alsa_input.usb-mic","captureMonoChannel":0,"captureConnected":true,"microphone":true,"levels":{"monitor":1},"mutedIn":[],"captureGain":{"gainDb":-6,"minDb":-60,"maxDb":10,"hardware":false}}""",
+            """{"id":"dock","name":"Dock mic","captureSource":"alsa_input.usb-Elgato_dock","captureMonoChannel":0,"captureConnected":true,"microphone":true,"levels":{"monitor":1},"mutedIn":[],"unitInput":{"unit":"0fd9:0070","input":1,"primary":false}}""",
+        }) channels.Add(System.Text.Json.Nodes.JsonNode.Parse(json));
+        string state = root.ToJsonString();
+
+        // Step down the tab until a turn sends a capture gain, for each input in turn.
+        var found = new Dictionary<string, double>();
+        string frame = "";
+        for (int downs = 0; downs < 80 && found.Count < 2; downs++)
+        {
+            DaemonLink link = new();
+            List<string> sent = [];
+            link.Sent += json => sent.Add(json);
+            link.Receive(state);
+            App app = new(link, Theme.Material);
+            app.ShowTab(2);
+            Screen screen = new(150, 42);
+            app.Draw(screen);
+            for (int i = 0; i < downs; i++) app.Handle(new KeyPress(Key.Down));
+            app.Draw(screen);
+            sent.Clear();
+            app.Handle(new KeyPress(Key.Char, '+'));
+            if (sent.Count != 1) continue;
+            JsonElement command = JsonDocument.Parse(sent[0]).RootElement;
+            if (Text(command, "cmd") != "setCaptureGain") continue;
+            string channel = Text(command, "channel")!;
+            if (found.TryAdd(channel, command.GetProperty("value").GetDouble()) && channel == "brio") frame = Frame(screen);
+        }
+        Assert.Equal(new Dictionary<string, double> { ["brio"] = 37, ["usbmic"] = -5 }, found);
+        Assert.Contains("Device gain", frame, StringComparison.Ordinal);
+        Assert.Contains("36 dB", frame, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACaptureInputsOwnMuteIsARowUnderItsGain()
+    {
+        // The webcam's source is muted, the USB microphone's is not, and a
+        // stereo input from an older daemon reports its gain without a mute.
+        var root = System.Text.Json.Nodes.JsonNode.Parse(StateJson)!;
+        var channels = (System.Text.Json.Nodes.JsonArray)root["mixer"]!["channels"]!;
+        foreach (string json in new[]
+        {
+            """{"id":"brio","name":"Brio","captureSource":"alsa_input.usb-webcam","captureConnected":true,"microphone":false,"levels":{"monitor":1},"mutedIn":[],"captureGain":{"gainDb":36,"minDb":18,"maxDb":54,"hardware":true,"muted":true}}""",
+            """{"id":"usbmic","name":"USB mic","captureSource":"alsa_input.usb-mic","captureMonoChannel":0,"captureConnected":true,"microphone":true,"levels":{"monitor":1},"mutedIn":[],"captureGain":{"gainDb":-6,"minDb":-60,"maxDb":10,"hardware":false,"muted":false}}""",
+            """{"id":"older","name":"Older","captureSource":"alsa_input.usb-older","captureConnected":true,"microphone":false,"levels":{"monitor":1},"mutedIn":[],"captureGain":{"gainDb":0,"minDb":-60,"maxDb":10,"hardware":false}}""",
+        }) channels.Add(System.Text.Json.Nodes.JsonNode.Parse(json));
+        string state = root.ToJsonString();
+
+        // Step down the tab until a press sends a capture mute, for each input in turn.
+        var found = new Dictionary<string, bool>();
+        for (int downs = 0; downs < 90; downs++)
+        {
+            DaemonLink link = new();
+            List<string> sent = [];
+            link.Sent += json => sent.Add(json);
+            link.Receive(state);
+            App app = new(link, Theme.Material);
+            app.ShowTab(2);
+            Screen screen = new(150, 42);
+            app.Draw(screen);
+            for (int i = 0; i < downs; i++) app.Handle(new KeyPress(Key.Down));
+            app.Draw(screen);
+            sent.Clear();
+            app.Handle(new KeyPress(Key.Char, ' '));
+            if (sent.Count != 1) continue;
+            JsonElement command = JsonDocument.Parse(sent[0]).RootElement;
+            if (Text(command, "cmd") != "setCaptureMuted") continue;
+            found.TryAdd(Text(command, "channel")!, command.GetProperty("value").GetBoolean());
+        }
+        Assert.Equal(new Dictionary<string, bool> { ["brio"] = false, ["usbmic"] = true }, found);
+    }
+
+    [Fact]
     public void FineBracketsAlsoWorkOnHardwareAndOutputFaders()
     {
         (App app, List<string> sent) = Ready(3);
@@ -1545,10 +1971,10 @@ public sealed class TuiViewTests
         app.Draw(screen);
         string frame = Frame(screen);
         // A compact terminal scrolls the full table, including plugin controls.
-        for (int i = 0; i < 4; i++) app.Handle(new KeyPress(Key.Down));
+        for (int i = 0; i < 9; i++) app.Handle(new KeyPress(Key.Down));
         app.Draw(screen);
         frame += Frame(screen);
-        foreach (string command in new[] { "Ctrl+Left/Right", "c capture input", "m sink mute", "f forget",
+        foreach (string command in new[] { "Ctrl+Left/Right", "c capture input", "S stop all", "m sink mute", "f forget",
             "e open editor", "r defaults", "Space/Enter toggle/choice", "s overwrite", "R reload skins", "Ctrl+C" })
             Assert.Contains(command, frame, StringComparison.Ordinal);
         app.Handle(new KeyPress(Key.Char, 'q'));

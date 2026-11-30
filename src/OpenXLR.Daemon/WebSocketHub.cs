@@ -11,7 +11,7 @@ namespace OpenXLR.Daemon;
 /// "set" commands into the <see cref="DeviceManager"/>. One client's change is
 /// broadcast to all, so the UI, the OpenDeck plugin, and any CLI stay in sync.
 /// </summary>
-public sealed class WebSocketHub
+public sealed partial class WebSocketHub
 {
     private const int MaxCommandBytes = 64 * 1024;
     private static readonly JsonSerializerOptions Json = new()
@@ -71,6 +71,9 @@ public sealed class WebSocketHub
             if (_clients.IsEmpty) return;                    // nobody watching
             IReadOnlyDictionary<string, double[]>? levels = _mixer.Meters();
             if (levels is { Count: > 0 }) Broadcast(new MetersMessage(levels));
+            // A finished take's waveform goes out once; a client that missed
+            // it asks with getSoundCheckTake.
+            if (_mixer.NewSoundCheckTake() is { } take) Broadcast(SoundCheckTakeMessage.From(take));
         };
     }
 
@@ -100,39 +103,85 @@ public sealed class WebSocketHub
             // the device and mixer controls away from connected clients.
             profileWarning = $"Profiles could not be read: {ex.Message}";
         }
+        OpenXLR.Core.Mixing.EqProfilesState eqProfiles = OpenXLR.Core.Mixing.EqProfileStore.State();
         return state with
         {
             DaemonVersion = OpenXLR.Daemon.DaemonVersion.Current,
-            Warning = string.Join(" ", new[] { _devices.Warning, _waveInterfaces?.Warning, _mixer.GraphWarning, _mixer.InputWarning, _mixer.PersistenceWarning, profileWarning }.Where(w => w is not null)) is { Length: > 0 } w ? w : null,
+            Warning = string.Join(" ", new[] { _devices.Warning, _waveInterfaces?.Warning, _mixer.GraphWarning, _mixer.InputWarning, _mixer.ClockWarning, _mixer.PersistenceWarning, profileWarning }.Where(w => w is not null)) is { Length: > 0 } w ? w : null,
             ActiveProfile = _activeProfile.TryGetValue(deviceId, out string? ap) ? ap : null,
             Mixer = _mixer.Snapshot(),
             Ducking = _mixer.Ducking(),
             MixerWaiting = _mixer.WaitingForAudio,
+            MixerRebuilding = _mixer.RebuildingGraph,
             Devices = _mixer.Devices(),
             Profiles = profiles,
             RecallOnConnect = recall,
+            EqProfiles = eqProfiles.Profiles,
+            EqProfileProblem = eqProfiles.Problem,
             Detected = [.. _devices.Detected().Select(d => new DetectedDevice(d.UsbId, d.Name, d.Active))],
             WaveInterfaces = _waveInterfaces?.Snapshot(),
+            History = History.State(),
         };
     }
+
+    // The last reason a state could not be built, so a failure that repeats
+    // for every client and every read is a warning once.
+    private string? _snapshotFailure;
+
+    /// <summary>
+    /// <see cref="Snapshot"/>, or null with the reason when it cannot be
+    /// built, as while the audio server is away. The first failure of each
+    /// kind is logged as a warning and its repeats at debug level.
+    /// </summary>
+    internal StateMessage? TrySnapshot(out string? failure)
+    {
+        try
+        {
+            StateMessage state = Snapshot();
+            Volatile.Write(ref _snapshotFailure, null);
+            failure = null;
+            return state;
+        }
+        catch (Exception ex)
+        {
+            failure = ex.Message;
+            if (Interlocked.Exchange(ref _snapshotFailure, ex.Message) != ex.Message)
+                _log.LogWarning(ex, "The state could not be built (repeats logged at debug level)");
+            else _log.LogDebug("The state could not be built again: {msg}", ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The first state for a client while the whole one cannot be built: the
+    /// device half the manager has published, which reads nothing, with the
+    /// mixer left out and the failure in the warning. The full state follows
+    /// with the next broadcast that can build it, or a getState.
+    /// </summary>
+    private StateMessage PartialSnapshot(string failure) => _devices.Snapshot() with
+    {
+        DaemonVersion = OpenXLR.Daemon.DaemonVersion.Current,
+        Warning = string.Join(" ", new[] { _devices.Warning, $"The daemon could not read its full state: {failure}" }.Where(w => w is not null)),
+        MixerWaiting = _mixer.SubmixerEnabled,
+        MixerRebuilding = _mixer.RebuildingGraph,
+        History = History.State(),
+    };
 
     /// <summary>A correlation id longer than this is refused rather than echoed.</summary>
     internal const int MaxRequestId = 64;
 
-    /// <summary>A client has this long to present the token before it is dropped.</summary>
-    private static readonly TimeSpan AuthDeadline = TimeSpan.FromSeconds(5);
-
     /// <summary>Serve one client for the life of its socket.</summary>
     public async Task HandleAsync(WebSocket socket)
     {
-        if (!await AuthenticateAsync(socket)) return;
         var client = new Client(socket, _stopping);
         try
         {
             // The first thing a client reads is a whole state: register it
             // for broadcasts only once that is queued, so no meters frame
-            // can slip in ahead of it.
-            Task initialState = client.SendAsync(Serialize(Snapshot()));
+            // can slip in ahead of it. A state that cannot be built is no
+            // reason to drop the client: it gets the device half meanwhile.
+            StateMessage first = TrySnapshot(out string? failure) ?? PartialSnapshot(failure!);
+            Task initialState = client.SendAsync(Serialize(first));
             _clients[client.Id] = client;
             // Include changes made while the first snapshot was being built,
             // and subscribe before waiting for its network write to finish.
@@ -151,34 +200,10 @@ public sealed class WebSocketHub
         {
             _clients.TryRemove(client.Id, out _);
             _mixer.RemoveBrowserSession(client.Id);
+            // A client that went away with a key down must not leave its clip playing.
+            _mixer.ReleaseHeldClips(client.Id);
             client.Dispose();
         }
-    }
-
-    /// <summary>
-    /// The first message must be the token (see <see cref="ApiToken"/>);
-    /// nothing is sent before it. A peer that presents anything else, or
-    /// nothing within the deadline, is closed with 1008 and told why.
-    /// </summary>
-    private async Task<bool> AuthenticateAsync(WebSocket socket)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_stopping);
-        deadline.CancelAfter(AuthDeadline);
-        (SocketGuard.Outcome outcome, byte[]? message) = await SocketGuard.ReceiveMessageAsync(
-            socket, new byte[4 * 1024], MaxCommandBytes, SocketGuard.MessageDeadline, deadline.Token);
-        if (outcome != SocketGuard.Outcome.Message || message is null)
-        {
-            if (!_stopping.IsCancellationRequested)
-                await SocketGuard.CloseAsync(socket, WebSocketCloseStatus.PolicyViolation, "authentication timeout");
-            return false;
-        }
-        if (!ApiToken.Accepts(message))
-        {
-            _log.LogWarning("control API: a client presented no valid token and was refused");
-            await SocketGuard.CloseAsync(socket, WebSocketCloseStatus.PolicyViolation, "unauthorized");
-            return false;
-        }
-        return true;
     }
 
     private async Task ReceiveLoop(Client client)
@@ -202,7 +227,7 @@ public sealed class WebSocketHub
     }
 
     private Task Dispatch(Client client, string text)
-        => DispatchAsync(message => client.SendAsync(Serialize(message)), text, client.Id);
+        => DispatchAsync(message => client.SendAsync(Serialize(message)), text, client.Id, client);
 
     internal async Task<ApiCommandResult> ExecuteForApiAsync(string text)
     {
@@ -214,11 +239,21 @@ public sealed class WebSocketHub
     internal static string? OperationError(object message) => message switch
     {
         PluginInstallMessage { Ok: false } result => result.Message,
+        ClipImportMessage { Ok: false } result => result.Message,
+        SoundboardExportMessage { Ok: false } result => result.Message,
+        SoundboardImportMessage { Ok: false } result => result.Message,
+        StarterSoundsMessage { Ok: false } result => result.Message,
         WindowsPluginFilesMessage { Ok: false } result => result.Message,
         _ => null,
     };
 
-    private async Task DispatchAsync(Func<object, Task> reply, string text, Guid? browserOwner = null)
+    /// <param name="connection">
+    /// The WebSocket the command came on, null over HTTP. A slow command it
+    /// sends, <c>importClip</c>, <c>exportSoundboard</c>,
+    /// <c>importSoundboard</c> or <c>restoreStarterSounds</c>, runs beside
+    /// the connection's later commands.
+    /// </param>
+    private async Task DispatchAsync(Func<object, Task> reply, string text, Guid? browserOwner = null, Client? connection = null)
     {
         Command? cmd;
         try { cmd = JsonSerializer.Deserialize<Command>(text, Json); }
@@ -231,6 +266,49 @@ public sealed class WebSocketHub
             return;
         }
 
+        try { await ExecuteAsync(reply, cmd, browserOwner, connection); }
+        catch (Exception ex) when (Answerable(ex, connection)) { await AnswerFailureAsync(reply, cmd, ex); }
+    }
+
+    /// <summary>
+    /// Whether a command's failure is the daemon's to answer: anything but
+    /// its connection going away or the daemon stopping. A send that fails
+    /// aborts the socket before it reports the failure (see
+    /// <see cref="Client"/>), so a socket still open means the daemon failed.
+    /// </summary>
+    private bool Answerable(Exception ex, Client? connection)
+        => (connection is null || connection.Socket.State == WebSocketState.Open)
+           && !(ex is OperationCanceledException && _stopping.IsCancellationRequested);
+
+    /// <summary>
+    /// Answer a command that failed inside the daemon the way a refused one
+    /// is answered, so the client is not left waiting: with a request id the
+    /// state and a failed commandResult, without one an error and the state,
+    /// so an optimistic edit snaps back. The failure is logged here, once.
+    /// </summary>
+    private async Task AnswerFailureAsync(Func<object, Task> reply, Command cmd, Exception ex)
+    {
+        _log.LogWarning(ex, "{cmd} failed inside the daemon", cmd.Cmd);
+        string error = $"{cmd.Cmd}: {ex.Message}";
+        // The state is often what failed; then the answer goes without it.
+        StateMessage? state = null;
+        try { state = Snapshot(); }
+        catch (Exception) { }
+        if (cmd.RequestId is not null)
+        {
+            if (state is not null) await reply(state);
+            await reply(new CommandResultMessage(cmd.RequestId, error));
+        }
+        else
+        {
+            await reply(new ErrorMessage(error));
+            if (state is not null) await reply(state);
+        }
+    }
+
+    /// <summary>Run one parsed command and answer it; <see cref="DispatchAsync"/> answers a failure inside it.</summary>
+    private async Task ExecuteAsync(Func<object, Task> reply, Command cmd, Guid? browserOwner, Client? connection)
+    {
         // Every command ends here with one outcome. A requestId gets the
         // state that reflects it and then a commandResult, success or not;
         // without one, a failure is an error message, followed by the state
@@ -244,8 +322,6 @@ public sealed class WebSocketHub
         }
         switch (cmd.Cmd)
         {
-            case "auth":
-                break;   // already authenticated on this socket; a repeat is harmless
             case "getState":
                 await reply(Snapshot());
                 break;
@@ -270,6 +346,77 @@ public sealed class WebSocketHub
                 break;
             case "getDiagnostics":
                 await reply(new DiagnosticsMessage(_devices.DumpBlocks()));
+                break;
+            case "getRuntimeDiagnostics":
+                await reply(new RuntimeDiagnosticsMessage(OpenXLR.Core.RuntimeSnapshot.Capture()));
+                break;
+            case "markGlitch":
+                error = CommandValidation.CheckMarkGlitch(cmd);
+                if (error is not null) break;
+                GlitchMarker marker = _devices.Timeline.Mark(cmd.Label);
+                // One journal line, so the moment can be found beside the
+                // audio server's own messages in the archive.
+                _log.LogInformation("the user marked a glitch{from}", marker.Label is null ? "" : $" ({marker.Label})");
+                break;
+            case "getTimeline":
+                await reply(_devices.Timeline.Snapshot());
+                break;
+            case "getSoundCheckTake":
+                await reply(SoundCheckTakeMessage.From(_mixer.CurrentSoundCheckTake()));
+                break;
+            case "getSoundboard":
+                if (_mixer.Soundboard() is { } soundboard) await reply(new SoundboardMessage(soundboard));
+                else error = _mixer.NotBuiltError;
+                break;
+            case "importClip" when connection is not null:
+                // Copying and checking the file takes as long as the file and
+                // its helper do, so it runs beside the connection's later
+                // commands: a key coming up for a held clip, or another
+                // press, is not kept waiting behind it. Its reply, and its
+                // state and commandResult, follow when it ends. A second
+                // import on the connection waits for the first.
+                await connection.RunImportAsync(async () =>
+                {
+                    try
+                    {
+                        await ReplyOperationAsync(await Task.Run(() => _mixer.ImportClip(cmd)));
+                        await FinishAsync();
+                    }
+                    catch (Exception ex) when (Answerable(ex, connection)) { await AnswerFailureAsync(reply, cmd, ex); }
+                }, ex => _log.LogWarning(ex, "soundboard: an import failed"));
+                return;
+            case "importClip":
+                // Copying and checking the file runs a helper; keep it off the socket loop's thread.
+                await ReplyOperationAsync(await Task.Run(() => _mixer.ImportClip(cmd)));
+                break;
+            case "exportSoundboard" or "importSoundboard" or "restoreStarterSounds" when connection is not null:
+                // A library archive is written or read clip by clip, each
+                // clip checked by the helper on import, and the starter
+                // sounds are checked the same way: the connection's later
+                // commands go on beside it, as for importClip.
+                await connection.RunImportAsync(async () =>
+                {
+                    try
+                    {
+                        await ReplyOperationAsync(await Task.Run<object>(() => cmd.Cmd switch
+                        {
+                            "exportSoundboard" => _mixer.ExportSoundboard(cmd),
+                            "importSoundboard" => _mixer.ImportSoundboard(cmd),
+                            _ => _mixer.RestoreStarterSounds(cmd),
+                        }));
+                        await FinishAsync();
+                    }
+                    catch (Exception ex) when (Answerable(ex, connection)) { await AnswerFailureAsync(reply, cmd, ex); }
+                }, ex => _log.LogWarning(ex, "soundboard: a library {command} failed", cmd.Cmd));
+                return;
+            case "exportSoundboard":
+                await ReplyOperationAsync(await Task.Run(() => _mixer.ExportSoundboard(cmd)));
+                break;
+            case "importSoundboard":
+                await ReplyOperationAsync(await Task.Run(() => _mixer.ImportSoundboard(cmd)));
+                break;
+            case "restoreStarterSounds":
+                await ReplyOperationAsync(await Task.Run(() => _mixer.RestoreStarterSounds(cmd)));
                 break;
             case "listPlugins":
                 // The first call may block on lilv's scan; keep it off the socket loop's thread.
@@ -298,10 +445,10 @@ public sealed class WebSocketHub
                 await reply(new NativeEditorRulesMessage(_mixer.EditorPolicy.Rules, error ?? _mixer.EditorPolicy.Error));
                 break;
             case "getPluginDiagnostics":
-                await reply(new PluginDiagnosticsMessage(await Task.Run(() => new OpenXLR.Core.Mixing.PluginInstaller().Diagnostics())));
+                await reply(new PluginDiagnosticsMessage(await Task.Run(() => new OpenXLR.Core.Mixing.PluginInstaller().Diagnostics(DiagnosticInserts()))));
                 break;
             case "getPluginSetup":
-                await reply(new PluginSetupMessage(await Task.Run(() => new OpenXLR.Core.Mixing.PluginInstaller().Setup())));
+                await reply(new PluginSetupMessage(await Task.Run(() => new OpenXLR.Core.Mixing.PluginInstaller().Setup(DiagnosticInserts()))));
                 break;
             case "setPluginWineTrace":
                 error = CommandValidation.CheckPluginWineTrace(cmd);
@@ -316,10 +463,32 @@ public sealed class WebSocketHub
                         // remains the user's override. Rescan retries failed bundles;
                         // changing this switch neither scans nor clears good cache entries.
                         Environment.SetEnvironmentVariable("OPENXLR_PLUGIN_WINE_TRACE", cmd.Value.GetBoolean() ? "1" : null);
-                        return new PluginSetupMessage(new OpenXLR.Core.Mixing.PluginInstaller().Setup());
+                        return new PluginSetupMessage(new OpenXLR.Core.Mixing.PluginInstaller().Setup(DiagnosticInserts()));
                     }
                 }));
                 break;
+            case "setWindowsHostDefault":
+            {
+                error = CommandValidation.CheckWindowsHostDefault(cmd);
+                if (error is not null) break;
+                string host = cmd.Value.GetString()!;
+                (string? Error, PluginSetupMessage? Setup) changed = await Task.Run<(string?, PluginSetupMessage?)>(() =>
+                {
+                    lock (_installGate)
+                    {
+                        // Saved first, the way the plugin folders are, so a
+                        // restart keeps what the running daemon now does.
+                        if (OpenXLR.Core.DaemonSettings.SaveWindowsHostDefault(host) is { } refused) return (refused, null);
+                        _mixer.SetWindowsHostDefault(host);
+                        return (null, new PluginSetupMessage(new OpenXLR.Core.Mixing.PluginInstaller().Setup(DiagnosticInserts())));
+                    }
+                });
+                error = changed.Error;
+                if (changed.Setup is not { } setup) break;
+                await reply(setup);
+                Broadcast(setup);
+                break;
+            }
             case "installPlugin":
                 if (string.IsNullOrWhiteSpace(cmd.Path)) { error = "installPlugin: missing 'path'"; break; }
                 await ReplyOperationAsync(await Task.Run(() => InstallPlugin(installer => installer.Install(cmd.Path))));
@@ -331,7 +500,8 @@ public sealed class WebSocketHub
                 await ReplyOperationAsync(await Task.Run(() => InstallPlugin(installer =>
                     cmd.Cmd == "addWindowsPluginFolder"
                         ? installer.AddWindowsFolder(cmd.Path!)
-                        : installer.RemoveWindowsFolder(cmd.Path!, InsertPluginPaths()))));
+                        : installer.RemoveWindowsFolder(cmd.Path!, InsertPluginPaths()),
+                    removes: cmd.Cmd == "removeWindowsPluginFolder")));
                 break;
             case "getWindowsPluginFiles":
                 error = CommandValidation.CheckPluginPath(cmd);
@@ -360,10 +530,24 @@ public sealed class WebSocketHub
                 await ReplyOperationAsync(await Task.Run(() => InstallPlugin(installer =>
                     cmd.Cmd == "setWindowsPluginEnabled"
                         ? installer.SetWindowsPluginEnabled(cmd.Path!, cmd.Value.GetBoolean(), InsertPluginPaths())
-                        : installer.DeleteWindowsPlugin(cmd.Path!, InsertPluginPaths()))));
+                        : installer.DeleteWindowsPlugin(cmd.Path!, InsertPluginPaths()),
+                    removes: true)));
                 break;
             case "syncWindowsPlugins":
-                await ReplyOperationAsync(await Task.Run(() => InstallPlugin(installer => installer.SyncWindows(InsertPluginPaths()))));
+                await ReplyOperationAsync(await Task.Run(() => InstallPlugin(installer =>
+                {
+                    // yabridge's own sync runs without the insert gate. The
+                    // cleanup after it takes the gate, and reads the plugins
+                    // the inserts use only then: they may have changed while
+                    // yabridge ran.
+                    var inUse = new List<string>();
+                    return installer.SyncWindows(inUse, cleanup => RemovingPlugins(installer, () =>
+                    {
+                        inUse.AddRange(InsertPluginPaths());
+                        cleanup();
+                        return true;
+                    }));
+                })));
                 break;
             case "addPluginSearchPath":
             case "removePluginSearchPath":
@@ -380,12 +564,21 @@ public sealed class WebSocketHub
             case "setInserts":
                 // Profile recall and input binding changes share this gate.
                 // A folder cannot be removed between checking its users and
-                // creating an insert from it on another client.
-                lock (_installGate) error = _mixer.Apply(cmd);
+                // creating an insert from it on another client. A plugin scan
+                // does not hold it. The connection only tells the undo
+                // history who sent it.
+                lock (_insertGate) error = ApplyMixer(cmd, browserOwner);
                 stateOnError = true;
                 break;
+            case "setMixing" when cmd.Check.ValueKind == JsonValueKind.True:
+                // A dry run changes nothing and needs no built graph.
+                error = CommandValidation.CheckMixing(cmd);
+                if (error is null) await reply(new MixingPlanMessage(_mixer.DryRunMixing(cmd.Value.GetString()!)));
+                break;
             case "set":
-                error = cmd.Control is null ? "set: missing 'control'" : _devices.Apply(cmd.Control, cmd.Value);  // broadcasts on success
+                // Broadcasts on success; a control on DeviceHistory's list records an undo step.
+                error = cmd.Control is null ? "set: missing 'control'"
+                    : ApplyDevice(cmd.Control, browserOwner, () => _devices.ApplyRecorded(cmd.Control, cmd.Value));
                 break;
             case "createCaptureChannel":
             case "createChannel":
@@ -402,6 +595,11 @@ public sealed class WebSocketHub
             case "setLevel":
             case "setChannelMuted":
             case "setChannelVolume":
+            case "setLinkedSends":
+            case "setCaptureGain":
+            case "setCaptureMuted":
+            case "setCaptureOwnClock":
+            case "toggleCaptureMuted":
             case "setMixVolume":
             case "setMixMuted":
             case "adjustOutputVolume":
@@ -412,6 +610,10 @@ public sealed class WebSocketHub
             case "assignStream":
             case "assignApp":
             case "assignBrowserTab":
+            case "setAppVolume":
+            case "setBrowserTabVolume":
+            case "setRouteAppsByDefault":
+            case "setBlockSize":
             case "setPreserveBrowserOutputs":
             case "forgetApp":
             case "setMonitorOutput":
@@ -420,14 +622,22 @@ public sealed class WebSocketHub
             case "setMonitorMuteMicrophones":
             case "toggleMonitorMuted":
             case "setMonitorFeed":
+            case "setMonitorIdleRelease":
             case "setOutputVolume":
+            case "setOutputVolumeLock":
             case "setEnforcedDefaults":
             case "setAuxPortEnabled":
+            case "setMixing":
             case "setLowCutHz":
             case "setSoftClipGuard":
             case "setMixLatencyCompensation":
             case "soundCheck":
+            case "setSoundCheckRaw":
+            case "setSoundCheckHearMyself":
+            case "watchInputMeter":
             case "setInsertBypass":
+            case "setInsertOwnBlock":
+            case "setInsertWindowsHost":
             case "setInsertParam":
             case "renameInsert":
             case "showInsertUi":
@@ -435,13 +645,36 @@ public sealed class WebSocketHub
             case "setEqEnabled":
             case "setEqBand":
             case "setEqProcessing":
+            case "loadEqProfile":
+            case "setNoiseRemoval":
+            case "setVoiceChanger":
+            case "setCompressor":
+            case "setExpander":
+            case "setMonitorDry":
+            case "setMixMaximizer":
+            case "setDynamicsProcessing":
+            case "watchDynamics":
             case "setDucking":
             case "setDuckingProcessing":
-                error = _mixer.Apply(cmd);                     // broadcasts on success
+            case "setSoundboard":
+            case "updateClip":
+            case "renameClipPage":
+            case "deleteClip":
+            case "setClipOrder":
+            case "playClip":
+            case "releaseClip":
+            case "stopClip":
+            case "stopClips":
+            case "auditionClip":
+            case "stopAudition":
+                // On a WebSocket, browserOwner is that connection's id: a clip
+                // pressed in hold mode belongs to it until released.
+                error = ApplyMixer(cmd, browserOwner);       // broadcasts on success; records an undo step
                 stateOnError = true;
                 break;
             case "setActiveDevice":
                 error = cmd.Device is null ? "setActiveDevice: missing 'device'" : _devices.SetActiveDevice(cmd.Device);
+                if (error is null) ClearHistory();
                 break;
             case "setWaveInterfaceEnabled":
             {
@@ -455,28 +688,71 @@ public sealed class WebSocketHub
                 if (error is null && !enable && cmd.Device != _devices.PublishedInfo?.InstanceId && _mixer.Snapshot() is { } mixer)
                     foreach (string channel in WaveInterfaces.CaptureChannelsFrom(mixer.Channels, sources, cmd.Device,
                         cmd.KeepChannels.ValueKind == JsonValueKind.True))
-                        if ((error = _mixer.Apply(new Command { Cmd = "deleteChannel", Channel = channel })) is not null) break;
+                        if ((error = ApplyMixer(new Command { Cmd = "deleteChannel", Channel = channel }, null)) is not null) break;
                 stateOnError = true;
                 if (error is null) Broadcast(Snapshot());
                 break;
             }
             case "setWaveControl":
                 error = CommandValidation.CheckWave(cmd)
-                    ?? (_waveInterfaces is null ? "additional interfaces are not available" : _waveInterfaces.Apply(cmd.Device!, cmd.Control!, cmd.Value));
+                    ?? (_waveInterfaces is null ? "additional interfaces are not available"
+                        : ApplyDevice(cmd.Control!, browserOwner, () => _waveInterfaces.ApplyRecorded(cmd.Device!, cmd.Control!, cmd.Value)));
+                break;
+            case "listEqProfiles":
+            {
+                // Read the file again, for a hand edit, and send the list
+                // to everyone when it changed, else to the one who asked.
+                OpenXLR.Core.Mixing.EqProfilesState? before = OpenXLR.Core.Mixing.EqProfileStore.Listed;
+                OpenXLR.Core.Mixing.EqProfilesState after = OpenXLR.Core.Mixing.EqProfileStore.State(reread: true);
+                if (before is not null && SameEqProfiles(before, after)) { if (cmd.RequestId is null) await reply(Snapshot()); }
+                else Broadcast(Snapshot());
+                break;
+            }
+            case "saveEqProfile":
+            case "renameEqProfile":
+            case "deleteEqProfile":
+                error = CommandValidation.CheckEqProfile(cmd) ?? ChangeEqProfiles(cmd);
+                // Every client lists the same profiles; a refusal can come from a file changed by hand.
+                Broadcast(Snapshot());
                 break;
             case "saveProfile":
             case "loadProfile":
             case "deleteProfile":
-                lock (_installGate) error = HandleProfile(cmd);
+                lock (_insertGate) error = HandleProfile(cmd);
+                if (error is null && HistoryPolicy.ClassOf(cmd.Cmd) == HistoryClass.Barrier) ClearHistory();
                 if (error is null) Broadcast(Snapshot());   // list (and loaded state) changed
                 break;
+            case "undo":
+            case "redo":
+                error = CommandValidation.CheckHistory(cmd);
+                if (error is null) lock (_insertGate) error = ApplyHistory(cmd);
+                stateOnError = true;
+                break;
             case "setRecallOnConnect":
-                lock (_installGate) error = HandleRecallOnConnect(cmd);
+                lock (_insertGate) error = HandleRecallOnConnect(cmd);
                 if (error is null) Broadcast(Snapshot());
+                break;
+            case "setLed":
+                error = CommandValidation.CheckLed(cmd) ?? _devices.ApplyLed(CommandValidation.LedChange(cmd));   // broadcasts on success
                 break;
             case "resetDevice":
                 error = _devices.ResetToDefaults();   // the state change broadcasts itself
+                if (error is null) ClearHistory();
                 if (error is null) _log.LogInformation("reset {dev} to its firmware defaults", ActiveDeviceId());
+                break;
+            case "recoverCapture":
+                // A USB reset can take a few seconds; not on the socket's thread.
+                error = await Task.Run(_mixer.RecoverCapture);
+                break;
+            case "setAudioClock":
+                // Writes or deletes the WirePlumber rule; restarts nothing.
+                error = CommandValidation.CheckAudioClock(cmd)
+                    ?? _mixer.SetAudioClock(cmd.Value.ValueKind == JsonValueKind.String ? cmd.Value.GetString() : null);
+                stateOnError = true;
+                break;
+            case "restartAudioServices":
+                // Off the socket's thread: systemctl waits for WirePlumber to stop and start.
+                error = await Task.Run(_mixer.RestartAudioServicesAsync);
                 break;
             case "restartDaemon":
                 // A daemon the UI did not start (the Flatpak's user service)
@@ -489,17 +765,53 @@ public sealed class WebSocketHub
                 error = $"unknown cmd '{cmd.Cmd}'";
                 break;
         }
-        if (cmd.RequestId is not null)
+        await FinishAsync();
+
+        async Task FinishAsync()
         {
-            await reply(Snapshot());
-            await reply(new CommandResultMessage(cmd.RequestId, error));
-        }
-        else if (error is not null)
-        {
-            await reply(new ErrorMessage(error));
-            if (stateOnError) await reply(Snapshot());
+            if (cmd.RequestId is not null)
+            {
+                await reply(Snapshot());
+                await reply(new CommandResultMessage(cmd.RequestId, error));
+            }
+            else if (error is not null)
+            {
+                await reply(new ErrorMessage(error));
+                if (stateOnError) await reply(Snapshot());
+            }
         }
     }
+
+    /// <summary>Save, rename or delete a saved EQ profile, after <see cref="CommandValidation.CheckEqProfile"/>. Null on success.</summary>
+    private static string? ChangeEqProfiles(Command cmd)
+    {
+        try
+        {
+            switch (cmd.Cmd)
+            {
+                case "saveEqProfile":
+                    var eq = CommandValidation.ReadEqProfile(cmd, out _)!;
+                    OpenXLR.Core.Mixing.EqProfileStore.Save(cmd.Name!, eq.Bands, cmd.Replace == true, eq.GainDb);
+                    break;
+                case "renameEqProfile":
+                    OpenXLR.Core.Mixing.EqProfileStore.Rename(cmd.Name!, cmd.NewName!);
+                    break;
+                default:
+                    OpenXLR.Core.Mixing.EqProfileStore.Delete(cmd.Name!);
+                    break;
+            }
+            return null;
+        }
+        catch (Exception ex) when (OpenXLR.Core.Mixing.EqProfileStore.IsFailure(ex))
+        {
+            return $"{cmd.Cmd}: {ex.Message}";
+        }
+    }
+
+    private static bool SameEqProfiles(OpenXLR.Core.Mixing.EqProfilesState a, OpenXLR.Core.Mixing.EqProfilesState b)
+        => a.Problem == b.Problem && a.Profiles.Count == b.Profiles.Count
+           && a.Profiles.Zip(b.Profiles).All(p => p.First.Id == p.Second.Id && p.First.Name == p.Second.Name
+               && p.First.GainDb == p.Second.GainDb && p.First.Bands.SequenceEqual(p.Second.Bands));
 
     /// <summary>
     /// Recall a saved profile onto the device and the mixer. Both halves are
@@ -511,7 +823,7 @@ public sealed class WebSocketHub
     {
         if (devId == GenericProfileId)
         {
-            lock (_installGate)
+            lock (_insertGate)
             {
                 if (ActiveDeviceId() != GenericProfileId) return "an interface connected before profile recall";
                 OpenXLR.Core.Profile? generic = OpenXLR.Core.ProfileStore.Load(devId, name);
@@ -523,7 +835,7 @@ public sealed class WebSocketHub
         }
         if (_devices.CurrentConnection is not { } connection || connection.DeviceId != devId)
             return "the active device changed before profile recall";
-        lock (_installGate)
+        lock (_insertGate)
         {
             OpenXLR.Core.Profile? profile = OpenXLR.Core.ProfileStore.Load(devId, name);
             string? error = profile is null ? $"no profile named '{name}'" : ApplyLoadedProfile(connection, name, profile);
@@ -536,7 +848,7 @@ public sealed class WebSocketHub
     private string? ApplyLoadedProfile(DeviceManager.Connection connection, string name, OpenXLR.Core.Profile p)
     {
         string? devErr = "the active device changed before profile recall";
-        // Never wait for the install gate while holding the device gate.
+        // Never wait for the insert gate while holding the device gate.
         // Only hardware restoration holds both; native plugin startup and
         // graph rewiring must not prevent the device poller making progress.
         if (!_devices.WithConnection(connection, () =>
@@ -617,12 +929,13 @@ public sealed class WebSocketHub
             }
             else
             {
-                lock (_installGate)
+                lock (_insertGate)
                 {
                     // Re-check after both waits, including a replug of the same model.
                     if (_stopping.IsCancellationRequested || _devices.CurrentConnection != connection ||
                         Interlocked.Read(ref _manualProfileRevision) != expectedRevision) return;
                     string? err = ApplyLoadedProfile(connection, name!, profile);
+                    if (err is null) ClearHistory();
                     if (err is null) _log.LogInformation("recalled profile '{name}' on connect of {dev}", name, devId);
                     else _log.LogWarning("recall of profile '{name}' on connect of {dev}: {err}", name, devId, err);
                 }
@@ -652,25 +965,32 @@ public sealed class WebSocketHub
     /// <summary>
     /// Run one install step, then read the catalogues again and say what
     /// they gained. Installs are serialised: two at once would copy over
-    /// each other and race yabridge.
+    /// each other and race yabridge. A step that <paramref name="removes"/>
+    /// plugin files checks the inserts' plugins first, so it runs under the
+    /// insert gate too; the scan after it does not.
     /// </summary>
-    private PluginInstallMessage InstallPlugin(Func<OpenXLR.Core.Mixing.PluginInstaller, OpenXLR.Core.Mixing.InstallOutcome> step)
+    private PluginInstallMessage InstallPlugin(Func<OpenXLR.Core.Mixing.PluginInstaller, OpenXLR.Core.Mixing.InstallOutcome> step, bool removes = false)
     {
         lock (_installGate)
         {
             // Only the plugins' identities are kept across the rescan: the
-            // catalogue itself is large, and holding the old one while the
-            // new is built would not fit in the daemon's heap.
-            HashSet<(string Kind, string Plugin)> before = OpenXLR.Core.Mixing.PluginCatalog.Identities();
+            // catalogue itself is large, and holding the old one here would
+            // keep it alive after the refresh has replaced it.
+            HashSet<(string Kind, string Plugin)> before = [.. Catalogue().Select(p => (p.Kind, p.Plugin))];
             OpenXLR.Core.Mixing.InstallOutcome outcome;
-            try { outcome = step(new OpenXLR.Core.Mixing.PluginInstaller()); }
+            try
+            {
+                var installer = new OpenXLR.Core.Mixing.PluginInstaller();
+                outcome = removes ? RemovingPlugins(installer, () => step(installer)) : step(installer);
+            }
             catch (Exception ex) { outcome = new(false, ex.Message, []); }
-            if (outcome.RefreshCatalogue) OpenXLR.Core.Mixing.PluginCatalog.Refresh();
+            if (outcome.RefreshCatalogue) RefreshCatalogue();
             // What this install brought: plugins not listed before, and when
             // the install landed somewhere, only those found there, so
             // plugins that arrived by other means are not credited to it.
-            int added = OpenXLR.Core.Mixing.PluginCatalog.CountUnder(outcome.Destinations ?? [], before);
-            int total = OpenXLR.Core.Mixing.PluginCatalog.Plugins.Count;
+            IReadOnlyList<OpenXLR.Core.Mixing.PluginInfo> catalogue = Catalogue();
+            int added = OpenXLR.Core.Mixing.PluginCatalog.CountUnder(catalogue, outcome.Destinations ?? [], before);
+            int total = catalogue.Count;
             if (outcome.Ok) _log.LogInformation("plugins: {message} {added} new in the catalogue", outcome.Message, added);
             else _log.LogInformation("plugins: {message}", outcome.Message);
             // A bundle the scan could not read costs the catalogue a plugin,
@@ -685,9 +1005,26 @@ public sealed class WebSocketHub
         }
     }
 
+    /// <summary>
+    /// Run a removal of plugin files under the insert gate, and take the
+    /// bridge wrappers it removed out of the catalogue before letting go.
+    /// The scan that follows runs without the gate, and until it is done an
+    /// insert is checked against the catalogue from before the removal.
+    /// </summary>
+    private T RemovingPlugins<T>(OpenXLR.Core.Mixing.PluginInstaller installer, Func<T> removal)
+    {
+        lock (_insertGate)
+        {
+            try { return removal(); }
+            finally { OpenXLR.Core.Mixing.PluginCatalog.WithdrawMissing(installer.WrapperDirectories); }
+        }
+    }
+
     private PluginInstallMessage RemoveWindowsPluginInserts(string path)
     {
+        // The wrappers are read under the install gate, the inserts changed under the insert gate.
         lock (_installGate)
+        lock (_insertGate)
         {
             try
             {
@@ -713,7 +1050,39 @@ public sealed class WebSocketHub
             .Select(id => OpenXLR.Core.Mixing.PluginCatalog.Find(id.Kind, id.Plugin)?.Path)
             .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
 
+    /// <summary>The mixer's inserts with the names of their chains, for the plugin diagnostics.</summary>
+    private IReadOnlyList<OpenXLR.Core.Mixing.ChainInsert> DiagnosticInserts()
+    {
+        if (_mixer.Snapshot() is not { } state) return [];
+        string Name(string key) => (key.StartsWith("mix:", StringComparison.Ordinal)
+            ? state.Mixes.FirstOrDefault(m => m.Id == key[4..])?.Name
+            : state.Channels.FirstOrDefault(c => c.Id == key)?.Name) ?? key;
+        return [.. state.Inserts.SelectMany(chain => chain.Value.Select(status =>
+            new OpenXLR.Core.Mixing.ChainInsert(chain.Key, Name(chain.Key), status.Insert)))];
+    }
+
+    /// <summary>
+    /// Held for the whole of an install step and the catalogue scan after it,
+    /// which can take minutes: two at once would copy over each other and race
+    /// yabridge. Taken before <see cref="_insertGate"/> when both are held,
+    /// never after it.
+    /// </summary>
     private readonly object _installGate = new();
+
+    /// <summary>
+    /// Held briefly by whatever makes inserts (a chain, an input binding, a
+    /// scene from a profile or the history) and by whatever removes plugin
+    /// files, from its check of the plugins the inserts use until the removed
+    /// plugins have left the catalogue. A file in use is never removed, and an
+    /// insert is never made from one that was. No scan runs under it.
+    /// </summary>
+    private readonly object _insertGate = new();
+
+    /// <summary>The catalogue an install is counted against; a test hands in its own.</summary>
+    internal Func<IReadOnlyList<OpenXLR.Core.Mixing.PluginInfo>> Catalogue { get; set; } = () => OpenXLR.Core.Mixing.PluginCatalog.Plugins;
+
+    /// <summary>Read the plugin directories again and swap the new catalogue in; a test hands in a scan it holds.</summary>
+    internal Action RefreshCatalogue { get; set; } = () => OpenXLR.Core.Mixing.PluginCatalog.Refresh();
 
     /// <summary>Save, load, or delete a named profile (per device). Null on success.</summary>
     private string? HandleProfile(Command cmd)
@@ -726,7 +1095,10 @@ public sealed class WebSocketHub
             switch (cmd.Cmd)
             {
                 case "saveProfile":
-                    OpenXLR.Core.MixerScene? scene = _mixer.ExportScene();
+                    (OpenXLR.Core.MixerScene? scene, string? refused) = _mixer.ExportScene();
+                    // A mixer being built holds no scene worth keeping, and a
+                    // profile saved without it would drop the user's mix.
+                    if (refused is not null) return refused;
                     // With no interface connected a profile is the mixer scene
                     // alone, so it needs a running mixer.
                     bool generic = devId == GenericProfileId;
@@ -734,7 +1106,7 @@ public sealed class WebSocketHub
                         return "saveProfile: with no interface connected a profile holds only the mixer, which is not running";
                     OpenXLR.Core.ProfileStore.Save(devId, name, new OpenXLR.Core.Profile
                     {
-                        Device = generic ? null : _devices.Snapshot().State,
+                        Device = generic ? null : _devices.SavedState(),
                         AdditionalDevices = !generic && _waveInterfaces?.CaptureProfile() is { Count: > 0 } additional ? additional : null,
                         Mixer = scene,
                     });
@@ -800,6 +1172,28 @@ public sealed class WebSocketHub
         public Guid Id { get; } = Guid.NewGuid();
         public WebSocket Socket { get; }
         public CommandBudget Budget { get; } = new();
+        // The import running for this connection. Only the receive loop
+        // starts one, so it needs no lock.
+        private Task _import = Task.CompletedTask;
+
+        /// <summary>
+        /// Start <paramref name="import"/> beside the receive loop, once the
+        /// connection's earlier import has ended, so one runs at a time and
+        /// a client that sends many is held back as before. Returns once it
+        /// has started. A reply that cannot be sent, the connection gone, is
+        /// dropped; <paramref name="failed"/> hears of any other failure.
+        /// </summary>
+        public async Task RunImportAsync(Func<Task> import, Action<Exception> failed)
+        {
+            await _import;
+            _import = Task.Run(async () =>
+            {
+                try { await import(); }
+                catch (Exception ex) when (ex is WebSocketException or OperationCanceledException
+                                           or IOException or InvalidOperationException or ObjectDisposedException) { }
+                catch (Exception ex) { failed(ex); }
+            });
+        }
         private readonly Channel<PendingSend> _outgoing;
         private readonly CancellationTokenSource _lifetime;
         private readonly Task _sendPump;
@@ -859,8 +1253,11 @@ public sealed class WebSocketHub
             catch (Exception ex)
             {
                 failure = ex;
-                active?.Completion?.TrySetException(ex);
+                // Abort before the sender hears of it: a command awaiting
+                // this send then finds the socket closed and ends the
+                // connection, rather than answering it as a daemon failure.
                 try { Socket.Abort(); } catch (ObjectDisposedException) { }
+                active?.Completion?.TrySetException(ex);
             }
             finally
             {

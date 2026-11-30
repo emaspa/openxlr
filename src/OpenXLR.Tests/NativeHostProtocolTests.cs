@@ -6,10 +6,54 @@ namespace OpenXLR.Tests;
 public sealed class NativeHostProtocolTests
 {
     private static NativePluginHost Start(string script, TimeSpan? startupTimeout = null,
-        TimeSpan? patience = null, IReadOnlySet<string>? meters = null)
-        => new(new InsertDefinition { Id = "test", Kind = "lv2", Plugin = "urn:test" },
+        TimeSpan? patience = null, IReadOnlySet<string>? meters = null, string kind = "lv2")
+        => new(new InsertDefinition { Id = "test", Kind = kind, Plugin = "urn:test" },
             "test", 2, 48000, "/usr/bin/python3", ["-u", "-c", script], startupTimeout, patience,
             meterSymbols: meters);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACompletedTakeStaysWholeWhileTheNextTakesMetersArrive(bool unchangedTail)
+    {
+        using var host = Start($$"""
+            import sys
+            print('ready')
+            for i in range(200): print('meter', 'p' + str(i), 0.25)
+            print('meter takeFrames 48000')
+            print('meter take 1')
+            print('meter checkpoint 1')
+            for line in sys.stdin:
+                if line.startswith('set next '):
+                    for i in range(100): print('meter', 'p' + str(i), 0.75)
+                    print('meter takeFrames 96000')
+                    print('meter checkpoint 2')
+                elif line.startswith('set finish '):
+                    if {{(unchangedTail ? "False" : "True")}}:
+                        for i in range(100, 200): print('meter', 'p' + str(i), 0.75)
+                    print('meter take 2')
+                    print('meter checkpoint 3')
+            """, kind: "soundcheck");
+
+        void WaitFor(int checkpoint) => Assert.True(SpinWait.SpinUntil(
+            () => host.Meters.GetValueOrDefault("checkpoint") == checkpoint, TimeSpan.FromSeconds(5)));
+        void Check(int number, double seconds, double peak, double tail)
+        {
+            SoundCheckTake take = Assert.IsType<SoundCheckTake>(Mixer.TakeFrom("xlr1", host.Meters, 48000));
+            Assert.Equal(number, take.Take);
+            Assert.Equal(seconds, take.Seconds);
+            for (int i = 0; i < take.Peaks.Count; i++) Assert.Equal(i < 100 ? peak : tail, take.Peaks[i]);
+        }
+
+        WaitFor(1);
+        Check(1, 1, .25, .25);
+        host.SetControl("next", 1);
+        WaitFor(2);
+        Check(1, 1, .25, .25);
+        host.SetControl("finish", 1);
+        WaitFor(3);
+        Check(2, 2, .75, unchangedTail ? .25 : .75);
+    }
 
     [Theory]
     [InlineData("\n\n")]
@@ -105,6 +149,36 @@ public sealed class NativeHostProtocolTests
         host.ShowUi(); Assert.Null(host.LatencyMilliseconds);
         host.ShowUi(); Assert.Equal(0, host.LatencyMilliseconds);
         host.ShowUi(); Assert.Null(host.LatencyMilliseconds);
+    }
+
+    [Fact]
+    public void TheMeasuredDelayIsReadApartFromThePluginsMeters()
+    {
+        using var host = Start("""
+            import sys
+            print('ready')
+            count = 0
+            for line in sys.stdin:
+                if line.strip() == 'show':
+                    count += 1
+                    if count == 2:
+                        print('meter host.measured_latency 2400')
+                        print('meter peak 0.25')
+                        print('meter host.other 1')
+                    if count == 3: print('meter host.measured_latency 961')
+                    if count == 4: print('meter host.measured_latency -1')
+                    if count == 5: print('meter host.measured_latency 0')
+                    print('ui opened')
+            """, meters: new HashSet<string>(StringComparer.Ordinal) { "peak" });
+        host.ShowUi(); Assert.Null(host.MeasuredLatencyMilliseconds);
+        host.ShowUi(); Assert.Equal(50, host.MeasuredLatencyMilliseconds);
+        // The figure is the host's own, so it is no meter of the plugin's, and
+        // a host-level name the helper does not use is refused like any other.
+        Assert.Equal(new Dictionary<string, double> { ["peak"] = 0.25 }, host.Meters);
+        Assert.Null(host.LatencyMilliseconds);
+        host.ShowUi(); Assert.Equal(961 * 1000.0 / 48000, host.MeasuredLatencyMilliseconds);
+        host.ShowUi(); Assert.Null(host.MeasuredLatencyMilliseconds);
+        host.ShowUi(); Assert.Equal(0, host.MeasuredLatencyMilliseconds);
     }
 
     [Theory]

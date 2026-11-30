@@ -30,6 +30,43 @@ public sealed record InsertDefinition
     /// <summary>Explicit opt-in; omitted in old settings and profiles means filter-chain.</summary>
     public bool NativeHost { get; init; }
 
+    /// <summary>
+    /// The plugin runs on a block of its own: the native host calls it with
+    /// 1024 frames at a time on a worker thread, apart from PipeWire's cycle,
+    /// for a plugin that cannot finish a short block in time. It adds a fixed
+    /// delay, which the insert's latency includes. Only the native host can
+    /// do this, so an LV2 insert with it on runs there whatever
+    /// <see cref="NativeHost"/> says. Off by default and in older settings.
+    /// </summary>
+    public bool OwnBlock { get; init; }
+
+    /// <summary>Whether the insert runs in the native host: its saved choice, its format, or its own block.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NeedsNativeHost => RunsNatively || OwnBlock;
+
+    /// <summary>
+    /// Which host runs a Windows plugin that is in the catalogue through its
+    /// yabridge bundle. <see cref="WindowsPluginHost.OpenXlr"/> pins the
+    /// Windows plugin host built into OpenXLR, <see cref="WindowsPluginHost.Yabridge"/>
+    /// pins yabridge, and absent follows the daemon's default
+    /// (<see cref="WindowsPluginHost.Default"/>). Any other value, one a newer
+    /// build wrote for instance, reads as absent. An older build, which knew
+    /// only the first value, reads a saved yabridge pin as absent, which is
+    /// yabridge to it, so the file stays readable both ways. Set with
+    /// <c>setInsertWindowsHost</c>. A pin the build cannot honour when the
+    /// chain is built runs through yabridge and stays saved.
+    /// </summary>
+    public string? WindowsHost
+    {
+        get => _windowsHost;
+        init => _windowsHost = WindowsPluginHost.IsHost(value) ? value : null;
+    }
+    private readonly string? _windowsHost;
+
+    /// <summary>Whether the insert is pinned to the Windows plugin host.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool OnWindowsHost => WindowsHost == WindowsPluginHost.OpenXlr;
+
     /// <summary>Control values by port symbol; ports not listed keep defaults.</summary>
     public Dictionary<string, double> Params { get; init; } = [];
 
@@ -44,6 +81,13 @@ public sealed record InsertStatus(InsertDefinition Insert, string? Error,
 {
     /// <summary>The plugin's processing latency in milliseconds, zero when bypassed, null when it gives no figure.</summary>
     public double? LatencyMilliseconds { get; init; }
+    /// <summary>
+    /// The delay the native host measured between the audio entering the
+    /// insert's node and leaving it, in milliseconds; null until it has a
+    /// confident figure, and always for an insert that is bypassed or runs in
+    /// PipeWire's filter chain.
+    /// </summary>
+    public double? MeasuredLatencyMilliseconds { get; init; }
     public bool NativeUiBlocked { get; init; }
     public string? NativeUiBlockReason { get; init; }
     /// <summary>
@@ -51,6 +95,14 @@ public sealed record InsertStatus(InsertDefinition Insert, string? Error,
     /// host runs it instead; null when it runs in the host it was saved to.
     /// </summary>
     public string? FilterChainError { get; init; }
+    /// <summary>Whether the insert's plugin is running on the Windows plugin host built into OpenXLR.</summary>
+    public bool WindowsHostRunning { get; init; }
+    /// <summary>
+    /// Why an insert that should run on the Windows plugin host, pinned there
+    /// or following a default that means it, runs through yabridge instead;
+    /// null when it runs where it should.
+    /// </summary>
+    public string? WindowsHostError { get; init; }
 }
 
 /// <summary>A control port of a plugin, enough to build a sensible slider.</summary>
@@ -92,6 +144,14 @@ public sealed record PluginInfo(
 
     /// <summary>CLAP and VST3: the bundle the plugin is loaded from. Null for LV2, which lilv locates.</summary>
     public string? Path { get; init; }
+
+    /// <summary>
+    /// A Windows plugin found in a Windows plugin folder rather than through
+    /// a yabridge wrapper, so <see cref="Path"/> is the Windows bundle itself
+    /// and only the Windows plugin host built into OpenXLR runs it. False for
+    /// every other plugin, a bridged one included.
+    /// </summary>
+    public bool WindowsHostOnly { get; init; }
 
     /// <summary>
     /// The chain widths, in channels, the native helper found the plugin's

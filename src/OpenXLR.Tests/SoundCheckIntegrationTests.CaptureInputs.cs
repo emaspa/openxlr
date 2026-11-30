@@ -13,6 +13,53 @@ public sealed partial class SoundCheckIntegrationTests
     [MonitorPipeWireFact]
     public Task AMonoCaptureTakeLoopsThroughLiveInsertEdits() => CheckCaptureLoop(withInsert: true);
 
+    [MonitorPipeWireFact]
+    public async Task AFailedRecordingKeepsItsNativeReasonAndRestoresTheLiveMicrophone()
+    {
+        const string reason = "unsupported audio quantum or sample-rate change";
+        var notes = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var pw = new PipeWireAdapter(() => { }, notes.Enqueue);
+        using var registry = pw.WatchGraph();
+        using var mixer = BuildCapture(pw, out _);
+        using var stop = new CancellationTokenSource();
+        Task<ProcessResult> play = PlayCapture(.25, stop.Token);
+        try
+        {
+            AssertCapture(.25);
+            mixer.SoundCheck("capture", "record");
+            CaptureChainFixture.Wait(() => mixer.Snapshot().SoundCheck.Seconds >= .1);
+            // A non-finite sample reaches the take as silence, so the helper
+            // is made to fail by a graph rate it was not started at.
+            pw.Run("pw-metadata", "-n", "settings", "0", "clock.force-rate", "44100");
+            CaptureChainFixture.Wait(() =>
+            {
+                mixer.EnsureFilterRoutes();
+                return mixer.SoundCheckChannel is null;
+            });
+            pw.Run("pw-metadata", "-n", "settings", "0", "clock.force-rate", "0");
+            SoundCheckState state = mixer.Snapshot().SoundCheck;
+            Assert.Equal("capture", state.Channel);
+            Assert.Equal("idle", state.Mode);
+            Assert.Contains(reason, state.Error);
+            Assert.Contains(notes, line => line.Contains("Sound Check on capture stopped", StringComparison.Ordinal)
+                && line.Contains(reason, StringComparison.Ordinal));
+            AssertCapture(.25);
+            mixer.SoundCheck("capture", "stop");
+            Assert.Null(mixer.Snapshot().SoundCheck.Error);
+            mixer.SoundCheck("capture", "record");
+            CaptureChainFixture.Wait(() => mixer.Snapshot().SoundCheck.Seconds >= .1);
+            Assert.Null(mixer.Snapshot().SoundCheck.Error);
+            mixer.SoundCheck("capture", "stop");
+            AssertCapture(.25);
+        }
+        finally
+        {
+            pw.Run("pw-metadata", "-n", "settings", "0", "clock.force-rate", "0");
+            stop.Cancel();
+            await play;
+        }
+    }
+
     private static async Task CheckCaptureLoop(bool withInsert)
     {
         var pw = new PipeWireAdapter();
@@ -49,6 +96,12 @@ public sealed partial class SoundCheckIntegrationTests
                 mixer.SetInsertBypass("capture", "gain", true);
                 AssertCapture(.25);
                 mixer.SetInsertBypass("capture", "gain", false);
+                AssertCapture(.125);
+                // Raw goes past the insert to both sides of the channel, and
+                // processed brings the insert back on the same take.
+                mixer.SetSoundCheckRaw("capture", true);
+                AssertCapture(.25);
+                mixer.SetSoundCheckRaw("capture", false);
                 AssertCapture(.125);
             }
             double gain = withInsert ? .5 : 1;
