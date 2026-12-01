@@ -23,7 +23,11 @@
 			],
 			"SupportedInMultiActions": true,
 			"PropertyInspectorPath": "propertyInspector/toggle.html",
+			"DisableAutomaticStates": true,
 			"States": [
+				{
+					"Image": "icons/toggle"
+				},
 				{
 					"Image": "icons/toggle"
 				}

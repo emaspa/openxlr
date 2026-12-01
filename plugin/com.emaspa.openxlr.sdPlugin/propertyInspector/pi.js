@@ -7,7 +7,7 @@
 // The key's target is only ever changed by a choice in the target list. The
 // list may not hold the saved target (the daemon is offline, or its output,
 // insert or profile is gone), and then it reads empty or shows the
-// "Unavailable" entry; a change of icon or press mode keeps the target.
+// "Unavailable" entry; a change of icon, press mode or image keeps the target.
 "use strict";
 
 let ws = null, piUuid = null, actionContext = null;
@@ -28,6 +28,9 @@ function connect(inPort, inPropertyInspectorUUID, inRegisterEvent, inInfo, inAct
     const modeSel = document.getElementById("voiceMode");
     const modeRow = document.getElementById("voice-mode-row");
     const showMode = () => { if (modeRow) modeRow.hidden = !wanted.startsWith("voice:"); };
+    // Which of the key's two states show the user's own image.
+    const imageSels = ["offImage", "onImage"].map(id => document.getElementById(id)).filter(Boolean);
+    for (const s of imageSels) s.value = settings[s.id] === "own" ? "own" : "";
     selectTarget(sel, wanted);
     if (iconSel && settings.icon) iconSel.value = settings.icon;
     if (modeSel) modeSel.value = settings.voiceMode === "hold" ? "hold" : "toggle";
@@ -36,6 +39,7 @@ function connect(inPort, inPropertyInspectorUUID, inRegisterEvent, inInfo, inAct
       settings.target = wanted;
       if (iconSel) settings.icon = iconSel.value;
       if (modeSel) settings.voiceMode = modeSel.value;
+      for (const s of imageSels) settings[s.id] = s.value;
       showMode();
       // Insert options carry {plugin, index} so the key survives a chain
       // rebuild that hands the insert a new id.
@@ -51,6 +55,7 @@ function connect(inPort, inPropertyInspectorUUID, inRegisterEvent, inInfo, inAct
     sel.addEventListener("change", () => { wanted = sel.value; selectTarget(sel, wanted); save(); });
     iconSel?.addEventListener("change", save);
     modeSel?.addEventListener("change", save);
+    for (const s of imageSels) s.addEventListener("change", save);
     // Ask the plugin for the live output-device list, the insert chains and
     // the saved profiles.
     for (const request of ["layout", "outputs", "inserts", "profiles"])

@@ -77,6 +77,19 @@
     <option value="knob">Knob</option>
     <option value="eq">EQ curve</option>
   </select>
+  <!-- OpenDeck keeps an image per state, set in its icon editor. A state
+       left to OpenXLR is drawn by the plugin, which would replace an image
+       set there. -->
+  <label for="offImage" style="margin-top:12px">Image when off</label>
+  <select id="offImage">
+    <option value="">OpenXLR's</option>
+    <option value="own">My own, set in the icon editor</option>
+  </select>
+  <label for="onImage" style="margin-top:12px">Image when on (for a mute, when muted)</label>
+  <select id="onImage">
+    <option value="">OpenXLR's</option>
+    <option value="own">My own, set in the icon editor</option>
+  </select>
   <script src="layout-options.js"></script>
   <script src="pi.js"></script>
 </body></html>

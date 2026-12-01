@@ -17,7 +17,12 @@ function page(settings) {
   const voiceMode = new Element("select"); voiceMode.id = "voiceMode";
   for (const value of ["toggle", "hold"]) voiceMode.appendChild(option(value));
   const modeRow = new Element("div"); modeRow.id = "voice-mode-row";
-  const roots = [target, icon, voiceMode, modeRow];
+  const [offImage, onImage] = ["offImage", "onImage"].map(id => {
+    const select = new Element("select"); select.id = id;
+    for (const value of ["", "own"]) select.appendChild(option(value));
+    return select;
+  });
+  const roots = [target, icon, voiceMode, modeRow, offImage, onImage];
   const all = node => [node, ...node.children.flatMap(all)];
   const document = {createElement: tag => new Element(tag),
     getElementById: id => roots.flatMap(all).find(node => node.id === id)};
@@ -36,7 +41,7 @@ function page(settings) {
   const deliver = payload => socket.onmessage({data: JSON.stringify({event: "sendToPropertyInspector", payload})});
   const saved = () => socket.messages.filter(m => m.event === "setSettings").at(-1)?.payload;
   const unavailable = () => document.getElementById("unavailable-layout-target");
-  return {target, icon, voiceMode, deliver, saved, unavailable};
+  return {target, icon, voiceMode, offImage, onImage, deliver, saved, unavailable};
 }
 
 // Every kind of target a toggle key can hold, with the plugin's answer that
@@ -70,7 +75,7 @@ for (const [wanted, listed] of kinds)
     assert.equal(key.target.value, wanted);
     assert.equal(key.unavailable().disabled, true);
     key.icon.choose("knob");
-    assert.deepEqual(key.saved(), {target: wanted, icon: "knob", custom: "keep", voiceMode: "toggle"});
+    assert.deepEqual(key.saved(), {target: wanted, icon: "knob", custom: "keep", voiceMode: "toggle", offImage: "", onImage: ""});
 
     // Online, with the option gone.
     const online = page({target: wanted, icon: ""});
@@ -152,4 +157,19 @@ test("a later insert or profile list replaces the earlier one and keeps the key'
   profile.deliver({profiles: [{target: "profile|Evening", label: "Evening"}, {target: "profile|Morning", label: "Morning"}]});
   assert.equal(profile.unavailable(), undefined);
   assert.equal(profile.target.value, "profile|Morning");
+});
+
+// OpenDeck keeps an image per state; each can stay OpenXLR's or be the
+// user's own, and the choice leaves the target alone.
+test("each state's image choice is loaded and saved with the target", () => {
+  const key = page({target: "mute", onImage: "own"});
+  assert.equal(key.offImage.value, "");
+  assert.equal(key.onImage.value, "own");
+  key.offImage.choose("own");
+  assert.deepEqual({...key.saved()}, {target: "mute", offImage: "own", onImage: "own", icon: "", voiceMode: "toggle"});
+  key.onImage.choose("");
+  assert.equal(key.saved().onImage, "");
+  assert.equal(key.saved().target, "mute");
+  // A value the page does not know reads as OpenXLR's.
+  assert.equal(page({target: "mute", offImage: "other"}).offImage.value, "");
 });
