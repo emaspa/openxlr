@@ -1,3 +1,9 @@
+openxlr (0.9.8) resolute; urgency=medium
+
+  * The OpenDeck Toggle key has an off and an on state that follow OpenXLR, and each state can show an image of the user's own from OpenDeck's icon editor.
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Tue, 01 Dec 2026 22:25:48 +0000
+
 openxlr (0.9.7) resolute; urgency=medium
 
   * Wave Neo support: gain, mute, the touch mute, headphone volume and the brightness of the light behind the touch mute, without detaching the kernel's audio driver.
