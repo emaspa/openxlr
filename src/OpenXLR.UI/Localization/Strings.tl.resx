@@ -1326,7 +1326,7 @@
     <value>Buksan ang sariling editor ng plugin</value>
   </data>
   <data name="OpenSourceControlSuiteForElgatoXLRInterfaces" xml:space="preserve">
-    <value>Open-source na control suite para sa mga Elgato XLR interface at USB microphone sa Linux (Wave XLR Pro, XLR Dock, XLR Dock MK.2, Wave XLR, Wave XLR MK.2, Wave:3, Wave:3 MK.2, Wave:1): hardware control sa pamamagitan ng sinuring mga protocol, PipeWire submixer na gaya ng Wave Link na may channel bawat app at mga virtual microphone, monitoring sa maraming output, nakalaang mix para sa pangalawang computer sa USB Aux port, at OpenDeck plugin para sa Stream Deck.</value>
+    <value>Open-source na control suite para sa mga Elgato XLR interface at USB microphone sa Linux (Wave XLR Pro, XLR Dock, XLR Dock MK.2, Wave XLR, Wave XLR MK.2, Wave:3, Wave:3 MK.2, Wave:1, Wave Neo): hardware control sa pamamagitan ng sinuring mga protocol, PipeWire submixer na gaya ng Wave Link na may channel bawat app at mga virtual microphone, monitoring sa maraming output, nakalaang mix para sa pangalawang computer sa USB Aux port, at OpenDeck plugin para sa Stream Deck.</value>
   </data>
   <data name="OpenTheManualSectionOnInstallingPlugins" xml:space="preserve">
     <value>Buksan ang gabay sa pag-install ng plugin</value>

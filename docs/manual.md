@@ -179,9 +179,8 @@ either moves the other. The desktop's mute for the Neo's headphones shows
 in the state, and OpenXLR leaves it alone. The desktop has no control for
 the Neo's gain, so only OpenXLR changes it; the gain lock is offered as on
 every unit without a gain dial. The headphones play the computer only,
-since the Neo has no direct monitoring of its microphone. On the
-maintainer's unit OpenXLR wrote the light's brightness and the headphone
-level and read them back. Gain, mute and the touch mute are not yet checked
+since the Neo has no direct monitoring of its microphone. All of it is
+verified on the maintainer's unit
 ([hardware support](hardware-support.md#wave-neo-0fd90098)).
 
 On the Wave XLR MK.2 and the XLR Dock MK.2 with firmware 1.0.15 or

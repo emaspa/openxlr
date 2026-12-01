@@ -1683,8 +1683,8 @@ ring's controls. A refused command writes and keeps nothing.
 The brightness is kept in `leds.json` as the ring's fields are and written
 back at every connect. The desk unit read 0x32 when it came back from a
 virtual machine although it had been left at 0, so the unit may not keep
-the brightness when it enumerates again; a replug test on the desk is still
-owed. The Neo's factory brightness is not known, so `reset` there forgets
+the brightness when it enumerates again. After a replug on the desk the
+light came back at the set brightness, with the daemon's write logged. The Neo's factory brightness is not known, so `reset` there forgets
 the kept brightness and leaves the light as it is.
 
 ### Card profile

@@ -148,10 +148,8 @@ brightness of the light behind the touch mute, from a backend of its own
 ([mapped](hardware-support.md#wave-neo-0fd90098) on the maintainer's
 unit and from Wave Link captures). The headphone mute is read. A tap of
 the touch mute shows in the UI within a poll. The headphone level is the
-same control as the desktop's volume for the Neo's headphones. On the
-maintainer's unit OpenXLR wrote the light's brightness and the headphone
-level and read them back. Gain, mute and the touch mute are not yet checked
-through OpenXLR. The unit has no dial, so the UI offers the daemon's gain
+same control as the desktop's volume for the Neo's headphones. All of them are
+verified on the maintainer's unit, including the light after a replug. The unit has no dial, so the UI offers the daemon's gain
 lock. The daemon drives it after every other supported device.
 
 The XLR Dock MK.2 and the Wave XLR MK.2 run OpenXLR's

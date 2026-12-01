@@ -1326,7 +1326,7 @@
     <value>Отвори изворни уређивач додатка</value>
   </data>
   <data name="OpenSourceControlSuiteForElgatoXLRInterfaces" xml:space="preserve">
-    <value>Отворени софтвер за контролу Elgato XLR интерфејса и USB микрофона на Linux-у (Wave XLR Pro, XLR Dock, XLR Dock MK.2, Wave XLR, Wave XLR MK.2, Wave:3, Wave:3 MK.2, Wave:1): хардверске контроле преко анализираних протокола, PipeWire подмиксер налик Wave Link-у с каналима по апликацији и виртуелним микрофонима, слушање на више излаза, наменски микс за други рачунар на USB Aux порту и OpenDeck додатак за Stream Deck контролу.</value>
+    <value>Отворени софтвер за контролу Elgato XLR интерфејса и USB микрофона на Linux-у (Wave XLR Pro, XLR Dock, XLR Dock MK.2, Wave XLR, Wave XLR MK.2, Wave:3, Wave:3 MK.2, Wave:1, Wave Neo): хардверске контроле преко анализираних протокола, PipeWire подмиксер налик Wave Link-у с каналима по апликацији и виртуелним микрофонима, слушање на више излаза, наменски микс за други рачунар на USB Aux порту и OpenDeck додатак за Stream Deck контролу.</value>
   </data>
   <data name="OpenTheManualSectionOnInstallingPlugins" xml:space="preserve">
     <value>Отвори одељак упутства о инсталирању додатака</value>

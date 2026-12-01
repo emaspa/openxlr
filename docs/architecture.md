@@ -297,13 +297,17 @@ refused.
 
 ## The device protocols
 
-The eight devices use vendor-block and class-request protocols plus ALSA
+The nine devices use vendor-block and class-request protocols plus ALSA
 controls, all reached without detaching the kernel's audio driver:
 
 - Wave:3 and Wave:1: the Wave XLR's class-request dialect (`wIndex
   0x3303`) with a 16-byte config block at `wValue 0` and a device info
   block at `wValue 0x000A`; the Wave:1 runs the Wave:3's backend under its
   own product id
+- Wave Neo: the same dialect's memory requests at `wIndex 0x3300`,
+  with a 19-byte block. snd-usb-audio owns its interface 0 and it has no
+  vendor interface, so the requests go to the device as the recipient
+  (`bmRequestType 0xA0/0x20`), which usbfs passes without a claim
 
 - Wave XLR Pro, Wave XLR MK.2, XLR Dock MK.2 and Wave:3 MK.2: a vendor
   block bank on the unclaimed interface (`bmRequestType 0x41/0xC1`,
