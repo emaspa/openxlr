@@ -87,4 +87,31 @@ public sealed class LedRingViewModelTests
         Assert.False(led.Available);
         Assert.False(led.HasError);
     });
+
+    [Fact]
+    public void AMuteLightShowsItsBrightnessAloneAndSendsBrightness() => TestUi.Run(() =>
+    {
+        var sent = new Recorder();
+        var led = new LedRingViewModel(sent);
+        Assert.False(led.MuteLight);
+
+        // The Wave Neo: muteLight and a state's led with the brightness only. The ring's window stays hidden.
+        led.Apply(false, JsonNode.Parse("""{"brightness":20}"""), muteLight: true);
+        Assert.True(led.MuteLight);
+        Assert.False(led.Available);
+        Assert.Equal((20, "20%"), (led.Brightness, led.BrightnessText));
+        SliderSync.FlushPending();
+        Assert.Empty(sent.Sent);
+
+        led.Brightness = 0;
+        SliderSync.FlushPending();
+        Assert.Equal([("brightness", (object?)0)], sent.Sent.ToArray());
+
+        // An LED ring is not a mute light, and a disconnect hides the row.
+        led.Apply(true, Led(), muteLight: false);
+        Assert.False(led.MuteLight);
+        led.Apply(false, JsonNode.Parse("""{"brightness":50}"""), muteLight: true);
+        led.Reset();
+        Assert.False(led.MuteLight);
+    });
 }

@@ -141,7 +141,18 @@ volume mirror, and a second run showed the gain, mute and headphone
 volume set from the UI taking effect on the microphone. ClipGuard and
 the mic/PC mix still await an archive collected with them changed. A
 block of another length is still refused before writing anything.
-The daemon drives it after every other supported device.
+The daemon drives it after every other supported device but the Wave Neo.
+
+Wave Neo: gain (0 to 30 dB), mute, the headphone level and the
+brightness of the light behind the touch mute, from a backend of its own
+([mapped](hardware-support.md#wave-neo-0fd90098) on the maintainer's
+unit and from Wave Link captures). The headphone mute is read. A tap of
+the touch mute shows in the UI within a poll. The headphone level is the
+same control as the desktop's volume for the Neo's headphones. On the
+maintainer's unit OpenXLR wrote the light's brightness and the headphone
+level and read them back. Gain, mute and the touch mute are not yet checked
+through OpenXLR. The unit has no dial, so the UI offers the daemon's gain
+lock. The daemon drives it after every other supported device.
 
 The XLR Dock MK.2 and the Wave XLR MK.2 run OpenXLR's
 [microphone EQ](#software-controls) on their own DSP from firmware 1.0.15,
@@ -405,6 +416,11 @@ physical gain dial.
   the daemon keeps what was set per unit in `leds.json` and writes it back
   at every connect. Measured on the desk on 2026-11-11; the XLR Dock MK.2
   and the Wave:3 MK.2 are not driven.
+- Mute light on the Wave Neo: the brightness of the light behind its touch
+  mute, 0 % for off, from the **Light** slider in the HEADPHONES card or
+  [`setLed`](api.md#mute-light) with `brightness`. The daemon keeps it per
+  unit in `leds.json` and writes it back at every connect, since the unit
+  may not keep it when it enumerates again (not yet checked by a replug).
 
 The software low cut and limiter appear when XLR 1 is bound to another
 source or the backend does not expose the corresponding hardware control.
@@ -687,7 +703,7 @@ muted. The binding is machine wiring, independent of profile recall.
 A strip on another source is named Mic 1 or Mic 2 and wears the
 microphone icon, or the headset for a Bluetooth headset; XLR 1 and XLR 2
 keep their names only on a real XLR jack, the primary interface's or
-another one's such as an XLR Dock's. A Wave:3, Wave:3 MK.2 or Wave:1 has a capsule
+another one's such as an XLR Dock's. A Wave:3, Wave:3 MK.2, Wave:1 or Wave Neo has a capsule
 rather than a jack, so its strip is Mic 1 too. The ids never change.
 
 The Elgato interface stays driven whatever the strips take: headphones,
@@ -991,7 +1007,7 @@ primary microphone or from a chain window on that input, and a
 up, an additional interface's included, stopping a session on the one it
 leaves. The window sizes itself to the step it shows, up to the screen's
 height. **Position** gives placement tips for
-the kind of unit the microphone is on (a Wave:3's, Wave:3 MK.2's or Wave:1's capsule, an
+the kind of unit the microphone is on (a Wave:3's, Wave:3 MK.2's, Wave:1's or Wave Neo's capsule, an
 XLR jack, or a device OpenXLR does not drive) and the unit's phantom power
 switch where it has one. **Level** shows the microphone before any processing on a large
 meter, with a band for speech, a clipping warning that holds until cleared and

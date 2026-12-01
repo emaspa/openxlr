@@ -1393,7 +1393,8 @@ public sealed partial class MainViewModel : ViewModelBase
             }
 
             LedRing.Apply(DeviceConnected && node["capabilities"]?["ledRing"] is JsonValue ledRing && ledRing.TryGetValue(out bool hasLeds) && hasLeds,
-                node["state"]?["led"]);
+                node["state"]?["led"],
+                DeviceConnected && node["capabilities"]?["muteLight"] is JsonValue muteLight && muteLight.TryGetValue(out bool hasLight) && hasLight);
 
             ApplyRawCapture(DeviceConnected ? node["capabilities"] : null, node["state"]);
             // Read outside the state block, so a unit that left takes its path with it.

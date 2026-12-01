@@ -12,7 +12,8 @@ namespace OpenXLR.Core;
 /// usbfs otherwise claims it itself on the first transfer and logs "did not
 /// claim interface 3 before use" once per open, and for the vendor-request
 /// dialects the claim states which interface the daemon owns. Claiming
-/// changes nothing on the wire.
+/// changes nothing on the wire. The Wave Neo has no vendor interface and
+/// nothing is claimed for it (InProcessUsbTransport.ClaimedInterface).
 /// Only <see cref="InProcessUsbTransport"/> calls into it; in the daemon that
 /// transport runs inside the USB helper process (see HelperUsbTransport).
 /// </summary>

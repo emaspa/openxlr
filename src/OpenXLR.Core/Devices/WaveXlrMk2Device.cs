@@ -706,6 +706,8 @@ public class WaveXlrMk2Device : IAudioDevice
     {
         if (!Capabilities.LedRing)
             throw new InvalidOperationException($"{Info.Model}: this unit has no LEDs OpenXLR can set");
+        if (change.Brightness is not null)
+            throw new InvalidOperationException($"{Info.Model}: this unit has an LED ring and no mute light; set ringBrightness or meterBrightness");
         lock (_lock)
         {
             byte[] b = Read(WaveFxLed.Block, WaveFxLed.Length, WaveFxLed.Length);

@@ -4978,6 +4978,12 @@ Quand la fenêtre est dans la zone de notification, rouvrez-la depuis l'icône O
   <data name="LedRingResetTip" xml:space="preserve">
     <value>Pleine luminosité et blanc dans tous les modes, comme à la sortie d'usine. OpenXLR cesse de réécrire ses propres LED.</value>
   </data>
+  <data name="MuteLightBrightness" xml:space="preserve">
+    <value>Voyant</value>
+  </data>
+  <data name="MuteLightBrightnessTip" xml:space="preserve">
+    <value>La luminosité du voyant derrière la sourdine tactile du micro, blanc quand il est actif et rouge quand il est coupé. 0 % l'éteint. Chaque changement part aussitôt vers le micro, et OpenXLR le réécrit à chaque connexion du micro.</value>
+  </data>
   <data name="AddMicMuteKey" xml:space="preserve">
     <value>Ajouter un raccourci qui met les microphones en sourdine et les réactive</value>
   </data>

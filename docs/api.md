@@ -192,21 +192,23 @@ The state message in full. At the top level: `daemonVersion`, `daemonBuildId`, `
 `connected`, `device` (`vendor`, `model`, `usbId`; when the unit is driven differently from the usual, `note`: today an XLR Dock taking a control through its config block, an XLR Dock MK.2 that answered on its other USB control bank or on neither, or a Wave XLR, Wave:3 or Wave:1 whose ALSA card was not found, so the desktop's volume controls are not kept in step; and `firmware`, the version the unit reports, on a model that reports one, today the Wave:3, the Wave:1, the MK.2 family, the Wave:3 MK.2 (in its own numbering, 0.2.x) and the Wave XLR Pro), `capabilities` (`gain`,
 `mute`, `lowCut`, `expander`, `voiceTune`, `hpVolume`, `lowImpedance`,
 `crossfade`, `phantom`, `clipGuard`, `compressor`, `outputRouting`,
-`auxInput`, `lineInput` (the analog Line In with a gain of its own, separate from the USB Aux input: true on the Wave XLR Pro only), `lineInGainMaxDb` (the highest Line In gain in dB that `lineInGain` takes, from 0: 40 on the Wave XLR Pro, whose unit takes 80 but hisses above about 20; 0 on a model without `lineInput`), `xlrInputs`, `xlrJacks` (false on the Wave:3, Wave:3 MK.2 and Wave:1, whose one input is the microphone's own capsule rather than an XLR jack), `hpOutputs`, `physicalControls`, `retainsSettings`, `hardwareEq` (the unit's DSP runs the [microphone EQ](#microphone-eq) and the driver can write it: true on the Wave XLR MK.2 and the XLR Dock MK.2 from firmware 1.0.15, on the Wave:3 MK.2 from its firmware 0.2.3 and on the Wave XLR Pro from firmware 1.0.14, false on every other model and on older firmware), `hardwareDynamics` (the unit's DSP runs the microphone's [compressor and expander](#where-the-compressor-and-expander-run) and the driver can write their settings: true where `hardwareEq` is true and the unit's compressor and expander fields hold values it takes), `dynamicsMeters` (the unit reports the levels of the compressor and expander it runs, which then reach `exp:<id>` and `comp:<id>`: true on the Wave XLR MK.2 from firmware 1.0.15 where `hardwareDynamics` is true, false on every other model; the XLR Dock MK.2 and the Wave:3 MK.2 have the same meter block, not yet checked), `hardwareGainLock` (the unit has a gain lock of its own, which the daemon holds with the gain lock: true on the Wave XLR MK.2 and the XLR Dock MK.2 from firmware 1.0.15, false on every other model, on older firmware and on a unit whose version was not read), `ducking` (the unit can run [ducking](#ducking) on its own processor: true on the Wave XLR Pro only), `rawCapture` (the unit can send the computer its inputs before its own processing, see [raw capture](#raw-capture): true on the Wave XLR Pro from firmware 1.0.14 and the Wave XLR MK.2 from firmware 1.0.15, false on every other model, the XLR Dock MK.2 and the Wave:3 MK.2 included, on older firmware and on a unit whose version was not read), `hardwareMixing` (the unit can build the mixes its outputs play, see [hardware mixing](#hardware-mixing): true on the Wave XLR Pro only),
-`builtInDefaults`, `ledRing` (the unit's LED ring can be set with [`setLed`](#led-ring): true on the Wave XLR MK.2 from firmware 1.0.15 once its LED block has answered in full at connect, false on every other model, the XLR Dock MK.2 and the Wave:3 MK.2 among them, on older firmware and on a unit whose version was not read), `captureRecovery` (the daemon brings the unit's microphone back by a USB reset when its capture stalls under its own playback, and takes `recoverCapture`, which first links the capture again: true on the Wave:3 MK.2 only), and `gainMaxDb`, the highest gain in dB that `gain` and
+`auxInput`, `lineInput` (the analog Line In with a gain of its own, separate from the USB Aux input: true on the Wave XLR Pro only), `lineInGainMaxDb` (the highest Line In gain in dB that `lineInGain` takes, from 0: 40 on the Wave XLR Pro, whose unit takes 80 but hisses above about 20; 0 on a model without `lineInput`), `xlrInputs`, `xlrJacks` (false on the Wave:3, Wave:3 MK.2, Wave:1 and Wave Neo, whose one input is the microphone's own capsule rather than an XLR jack), `hpOutputs`, `physicalControls`, `retainsSettings`, `hardwareEq` (the unit's DSP runs the [microphone EQ](#microphone-eq) and the driver can write it: true on the Wave XLR MK.2 and the XLR Dock MK.2 from firmware 1.0.15, on the Wave:3 MK.2 from its firmware 0.2.3 and on the Wave XLR Pro from firmware 1.0.14, false on every other model and on older firmware), `hardwareDynamics` (the unit's DSP runs the microphone's [compressor and expander](#where-the-compressor-and-expander-run) and the driver can write their settings: true where `hardwareEq` is true and the unit's compressor and expander fields hold values it takes), `dynamicsMeters` (the unit reports the levels of the compressor and expander it runs, which then reach `exp:<id>` and `comp:<id>`: true on the Wave XLR MK.2 from firmware 1.0.15 where `hardwareDynamics` is true, false on every other model; the XLR Dock MK.2 and the Wave:3 MK.2 have the same meter block, not yet checked), `hardwareGainLock` (the unit has a gain lock of its own, which the daemon holds with the gain lock: true on the Wave XLR MK.2 and the XLR Dock MK.2 from firmware 1.0.15, false on every other model, on older firmware and on a unit whose version was not read), `ducking` (the unit can run [ducking](#ducking) on its own processor: true on the Wave XLR Pro only), `rawCapture` (the unit can send the computer its inputs before its own processing, see [raw capture](#raw-capture): true on the Wave XLR Pro from firmware 1.0.14 and the Wave XLR MK.2 from firmware 1.0.15, false on every other model, the XLR Dock MK.2 and the Wave:3 MK.2 included, on older firmware and on a unit whose version was not read), `hardwareMixing` (the unit can build the mixes its outputs play, see [hardware mixing](#hardware-mixing): true on the Wave XLR Pro only),
+`builtInDefaults`, `ledRing` (the unit's LED ring can be set with [`setLed`](#led-ring): true on the Wave XLR MK.2 from firmware 1.0.15 once its LED block has answered in full at connect, false on every other model, the XLR Dock MK.2 and the Wave:3 MK.2 among them, on older firmware and on a unit whose version was not read), `muteLight` (the unit has one light, behind its touch mute, whose brightness can be set with [`setLed`](#led-ring): true on the Wave Neo only), `captureRecovery` (the daemon brings the unit's microphone back by a USB reset when its capture stalls under its own playback, and takes `recoverCapture`, which first links the capture again: true on the Wave:3 MK.2 only), and `gainMaxDb`, the highest gain in dB that `gain` and
 `gain2` take, from 0: 80 on the Wave XLR Pro and the MK.2 family, 75 on the
-Wave XLR and the first XLR Dock, 40 on the Wave:3, Wave:3 MK.2 and Wave:1; a higher value is held
+Wave XLR and the first XLR Dock, 40 on the Wave:3, Wave:3 MK.2 and Wave:1, 30 on the Wave Neo; a higher value is held
 to it), `state` (the hardware settings: `gainDb`, `mute`,
 `lowCut`, `expander`, `voiceTune`, `voiceTuneStrength`, `hpVolumeDb`,
 `hp2VolumeDb`, `hpMute` (read-only: the headphone mute the Wave:3's and Wave:1's
 firmware keeps and asserts at the headphone floor, released by a level
-written above it; false on every other model), `lowImpedance`,
+written above it; on the Wave Neo the headphone mute the desktop sets on the
+unit's playback, which a level written through `hpVolumeDb` leaves as it is;
+false on every other model), `lowImpedance`,
 `crossfade`, `phantom`, `clipGuard`,
 `compressor`, their `2` variants for XLR 2, `outHp1`, `outHp2`, `outUsbAux`,
 `outLineOut`, `lineOutLevelDb` (the Wave XLR Pro's Line Out level in dB, block 0x0005 byte 4, 0 at the top and lower in quarter-dB steps down to -60, the floor, where the jack is silent; 0 on every other model; set through `set`), `hpMixMonitorReturn` (the Wave XLR Pro's Monitor return in the mix its headphone jacks and Line Out play, true only at 0 dB with the Line In jack's own path and every other USB playback pair, the Aux mix's stream among them, out of that mix, which is how the daemon sets it while a jack is a monitor output), `hpMixMicDirect` (XLR 1 in that mix: the Pro's zero-latency microphone path), `hpMixMicLevelDb` (that path's level in dB, -60 to +12 in half-dB steps; 0 on every other model), `hpMixMic2Direct` and `hpMixMic2LevelDb` (the same for XLR 2), `auxReturnEnabled`,
 `auxLevelDb`, `auxLevelLock`, `lineInGainDb` (the Line In's gain in dB as the unit reads it back, 0 to `lineInGainMaxDb` once OpenXLR has written it and up to 80 on a unit set higher elsewhere, on a model with `lineInput`; absent on every other model), `lineInLevelLock` (the Line In's level lock, on a model with `lineInput`: while true the unit ignores Line In gain writes through its ALSA control, so the desktop mixer and other applications cannot move the gain, while `lineInGain` still applies; absent on every other model), `clipGuardAndMixRead` (true on the original Wave XLR, whose `clipGuard` and `crossfade` are read from its config block; absent on every other model and in a saved state or profile from before OpenXLR read them, whose recall leaves the unit's ClipGuard and crossfade as they are), `unitGainLock` (the unit's own gain lock as the unit reads it back, block 0x0004 byte 2 bit 0x04, on a model with `hardwareGainLock`: while true the unit ignores gain written through its ALSA control, so the desktop mixer and WirePlumber's restore cannot move the gain, while `gain` still applies; the daemon sets it while `gainLocked` is true and clears it while it is false, at every connect too; absent on every other model and left out of saved settings and profiles), `micConnected` and `headphonesConnected` (read only: whether a microphone is plugged into the unit's XLR jack and headphones into its headphone jack, block 0x0006 byte 0 bits 0 and 1, read with each poll on the Wave XLR MK.2 from firmware 1.0.15; absent on every other model, on older firmware and after a read of the block failed, and left out of saved settings and profiles), `rawCapture`, `rawCapture2` and `lineInRawCapture` (XLR 1, XLR 2 and Line In sent to the computer before the unit's processing, as the unit reads it back, on a model with `rawCapture` and the input, see [raw capture](#raw-capture); absent on every other model and input and left out of saved settings and profiles), plus the daemon-stamped `gainLocked`,
 `phantomSettling`, `phantomSettling2`, `phantomSettleSeconds` and
-`phantomSettleSeconds2`, and `led`, the unit's LEDs as it reads them back on a model with `ledRing`, see [LED ring](#led-ring); absent on every other model and left out of saved settings and profiles), `ducking` (present whenever the daemon runs, see [ducking](#ducking)),
+`phantomSettleSeconds2`, and `led`, the unit's LEDs as it reads them back on a model with `ledRing` or `muteLight`, see [LED ring](#led-ring); absent on every other model and left out of saved settings and profiles), `ducking` (present whenever the daemon runs, see [ducking](#ducking)),
 `cardProfile` (see [card profile](#card-profile)),
 `mixer`, `mixerWaiting`, `mixerRebuilding`, `devices`, `profiles`, `activeProfile`, `recallOnConnect`,
 `history` (see [undo and redo](#undo-and-redo)),
@@ -428,7 +430,7 @@ failure in that final acknowledgement (or an `error` without a request id):
 | `setRecallOnConnect` | `name` | the profile recalled whenever the active device connects fresh (daemon start, replug, switch to it); empty clears it. With none chosen, a device whose capabilities say `retainsSettings: false` gets the last settings the daemon saw on it instead. Refused while no interface is connected |
 | `setDucking` | `value` | change the [ducking](#ducking) setup: an object with any of `enabled`, `keys` (or `key`, one key, as older clients send it), `channels`, `mixes`, `sensitivity`, `amount`, `speed`; the fields it leaves out keep their values and an unknown one is refused. Saved in `mixer.json` before it applies. Needs the software mixer, on any device or none |
 | `setDuckingProcessing` | `value` | where [ducking](#ducking) should run: `device` (the default) on the unit when the setup fits it, or `software` on this computer. On the Wave XLR Pro `device` runs ducking on the unit when the setup fits it, and in software otherwise, with the reason in `ducking.device.reason` (see [where ducking runs](#ducking)). Saved in `mixer.json`, never in a profile |
-| `setLed` | `control`, `value` | set the unit's LED ring on a unit with `ledRing`: `ringBrightness` or `meterBrightness` with a whole percentage from 0 to 100, `gainColour`, `headphoneColour` or `mixColour` with a colour as `#rrggbb`, or `reset` with no value for the factory LEDs. The daemon keeps what was set per unit and writes it back at every connect; see [LED ring](#led-ring) |
+| `setLed` | `control`, `value` | set the unit's LED ring on a unit with `ledRing`: `ringBrightness` or `meterBrightness` with a whole percentage from 0 to 100, `gainColour`, `headphoneColour` or `mixColour` with a colour as `#rrggbb`, or `reset` with no value for the factory LEDs; on a unit with `muteLight` (the Wave Neo), `brightness` with a whole percentage from 0 to 100. The daemon keeps what was set per unit and writes it back at every connect; see [LED ring](#led-ring) |
 | `resetDevice` | none | write the recorded defaults back to a device using connect-time restoration and forget its last settings (an error until the daemon has seen the device connect after a power cycle once); on the Wave XLR Pro, which keeps its own settings, write OpenXLR's baseline instead: gain 30 dB on both inputs, every processing stage and phantom off, headphones and aux level at half, routing, the microphone's level in the jacks' mix and the Line In gain and level lock untouched, refused while the gain lock is on. The capabilities say `builtInDefaults` when a model has a baseline |
 | `recoverCapture` | none | bring back the driven unit's microphone. First every link OpenXLR made out of the unit's capture is removed and made again, which leaves the mixes on the unit's own output playing; after 2 seconds the daemon asks the kernel whether the capture runs, and stops there when it does. Only a capture still stopped or missing goes on to the reset: every mix comes off the unit's own output, the unit is reset on USB, and the mixes go back once the reconnected unit's capture runs, or after 30 seconds without it. Only on a unit whose capabilities say `captureRecovery`; an error otherwise, while a recovery is under way, or when the reset fails, in which case the mixes go straight back. The daemon resets the unit by itself, without the relink, when the kernel keeps the capture stopped for 3 seconds while PipeWire runs it and a mix plays into the unit, at most once every 2 minutes and 3 times in 30 minutes |
 | `setAudioClock` | `value` | make one ALSA device the audio clock by its node name, or with `null` or no `value` go back to Automatic. The node must be one of `mixer.clockChoice.options` or the one already chosen; a name other than `alsa_input.` or `alsa_output.` followed by letters, digits, `_`, `-` and `.` is refused. Writes `~/.config/wireplumber/wireplumber.conf.d/57-openxlr-clock.conf`, or for Automatic deletes it, and restarts nothing; the rule applies when WirePlumber next starts. A file of that name OpenXLR did not write is neither replaced nor deleted. Refused in the Flatpak. See [audio clock](#audio-clock) |
@@ -1473,7 +1475,7 @@ on a Wave XLR Pro, a Wave XLR of either model or an XLR Dock, or such a
 unit's input that the strip is bound to, which keeps the strip's own name
 (a strip bound to an XLR Dock is `XLR 1` or `XLR 2`). A strip bound to any
 other source is `Mic 1` or `Mic 2`, and so is the strip on a Wave:3's,
-Wave:3 MK.2's or Wave:1's built-in capsule, whose `capabilities.xlrJacks` is false, the
+Wave:3 MK.2's, Wave:1's or Wave Neo's built-in capsule, whose `capabilities.xlrJacks` is false, the
 driven unit's or another one's. The daemon learns what a bound unit's
 inputs are when the unit is attached, and keeps that by model for the rest
 of the run. With
@@ -1641,8 +1643,8 @@ daemon reads the LED block once at connect and again with each write.
 Each write is one read of the unit's LED block and one write of the whole
 block, with every byte other than the field set written back as read; a
 value the unit already holds is not written. On a unit without `ledRing`
-the daemon answers `setLed: the active device has no LEDs OpenXLR can set`.
-The command acts on the primary interface.
+or `muteLight` the daemon answers `setLed: the active device has no LEDs
+OpenXLR can set`. The command acts on the primary interface.
 
 The daemon keeps the fields set through `setLed` in
 `~/.config/openxlr/leds.json`, per unit by its USB id, and writes them back
@@ -1650,6 +1652,40 @@ each time the unit connects, so a unit changed elsewhere meanwhile comes
 back as OpenXLR left it. A field never set from OpenXLR is left as the unit
 holds it, and after `reset` nothing is written back. Profiles and saved
 settings do not carry the LEDs.
+
+#### Mute light
+
+The Wave Neo has no ring. Its capabilities report `muteLight` instead: one
+light behind the touch mute, white while the microphone is live and red
+while it is muted. Its `led` holds the brightness alone:
+
+```json
+"led": { "brightness": 20 }
+```
+
+`brightness` is 0 (off) to 100 %, what the unit reads back from byte 16 of
+its settings block. Bytes 16 and 17 always read and are always written as
+an equal pair. `setLed` sets it:
+
+```json
+{"cmd":"setLed","control":"brightness","value":46}
+```
+
+The daemon writes a percentage as the nearest byte from 0x00 to 0xff, 100
+as 0xff and 0 as 0x00, which turns the light off, so each percentage reads
+back as itself. A write is one read of the settings block and one write of
+the whole block, with every byte other than the pair as read. A value the
+unit already holds is not written. On the Neo the daemon refuses the ring's
+controls with `setLed: this unit has one light, set with brightness`. On a
+unit with a ring it refuses `brightness` with a message that names the
+ring's controls. A refused command writes and keeps nothing.
+
+The brightness is kept in `leds.json` as the ring's fields are and written
+back at every connect. The desk unit read 0x32 when it came back from a
+virtual machine although it had been left at 0, so the unit may not keep
+the brightness when it enumerates again; a replug test on the desk is still
+owed. The Neo's factory brightness is not known, so `reset` there forgets
+the kept brightness and leaves the light as it is.
 
 ### Card profile
 

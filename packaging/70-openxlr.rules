@@ -9,3 +9,5 @@ SUBSYSTEM=="usb", ATTRS{idVendor}=="0fd9", ATTRS{idProduct}=="0070", MODE="0660"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="0fd9", ATTRS{idProduct}=="00ca", MODE="0660", TAG+="uaccess"
 # Wave:1: the Wave:3's backend under its own id; gain, mute and headphone volume confirmed by an owner
 SUBSYSTEM=="usb", ATTRS{idVendor}=="0fd9", ATTRS{idProduct}=="006e", MODE="0660", TAG+="uaccess"
+# Wave Neo: its own backend, its settings block read and written on the maintainer's unit
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0fd9", ATTRS{idProduct}=="0098", MODE="0660", TAG+="uaccess"

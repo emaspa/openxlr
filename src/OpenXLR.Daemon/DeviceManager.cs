@@ -320,6 +320,7 @@ public sealed partial class DeviceManager : BackgroundService
             GainColour = WaveFxLed.Normalize(led.GainColour),
             HeadphoneColour = WaveFxLed.Normalize(led.HeadphoneColour),
             MixColour = WaveFxLed.Normalize(led.MixColour),
+            Brightness = led.Brightness is >= 0 and <= 100 ? led.Brightness : null,
         };
     }
 
@@ -2075,11 +2076,15 @@ public sealed partial class DeviceManager : BackgroundService
     /// <summary>
     /// A unit just opened with LEDs OpenXLR sets gets the ones a user set
     /// for it, the fields it does not hold already. A failed write is said
-    /// once and tried again at the next connect.
+    /// once and tried again at the next connect. The Wave Neo's mute light
+    /// is written back the same way; whether the unit keeps its brightness
+    /// over a replug is not yet known (<see cref="WaveNeoDevice"/>).
     /// </summary>
     private void ConnectLedLocked(IAudioDevice dev)
     {
-        if (!dev.Capabilities.LedRing || !LoadLeds().TryGetValue(DevId(dev), out DeviceLedChange? saved) || saved.IsEmpty) return;
+        if (!LoadLeds().TryGetValue(DevId(dev), out DeviceLedChange? saved)) return;
+        saved = LedFieldsOf(dev.Capabilities, saved);
+        if (saved is null || saved.IsEmpty) return;
         try
         {
             if (dev.SetLed(saved)) _log.LogInformation("{dev}: the LEDs set in OpenXLR written back", dev.Info.DisplayName);
@@ -2095,18 +2100,27 @@ public sealed partial class DeviceManager : BackgroundService
     /// The setLed command, after <see cref="CommandValidation.CheckLed"/>:
     /// write <paramref name="change"/> to the active unit and keep it for
     /// that unit, or with null write the unit's factory LEDs and forget what
-    /// was kept. Null on success, else the reason.
+    /// was kept. The Wave Neo's factory brightness is not known, so a reset
+    /// there forgets the kept brightness and leaves the light as it is. A
+    /// change that sets a field the unit does not have is refused before
+    /// anything is written or kept. Null on success, else the reason.
     /// </summary>
     public string? ApplyLed(DeviceLedChange? change)
     {
         lock (_gate)
         {
             if (_device is null || !_device.Connected) return "no device connected";
-            if (!_device.Capabilities.LedRing) return "setLed: the active device has no LEDs OpenXLR can set";
+            DeviceCapabilities caps = _device.Capabilities;
+            if (!caps.LedRing && !caps.MuteLight) return "setLed: the active device has no LEDs OpenXLR can set";
+            if (change is not null && LedFieldsOf(caps, change) != change)
+                return caps.LedRing
+                    ? "setLed: brightness is the Wave Neo's mute light; this unit takes ringBrightness, meterBrightness and the colours"
+                    : "setLed: this unit has one light, set with brightness";
             string id = DevId(_device);
             try
             {
-                _device.SetLed(change ?? WaveFxLed.Factory);
+                DeviceLedChange? write = change ?? (caps.LedRing ? WaveFxLed.Factory : null);
+                if (write is not null) _device.SetLed(write);
             }
             catch (UsbHungException ex)
             {
@@ -2132,6 +2146,16 @@ public sealed partial class DeviceManager : BackgroundService
             return null;
         }
     }
+
+    /// <summary>
+    /// The fields of <paramref name="led"/> a unit with these capabilities
+    /// has: the ring's on a unit with an LED ring, the brightness on a unit
+    /// with a mute light, null on a unit with neither.
+    /// </summary>
+    internal static DeviceLedChange? LedFieldsOf(DeviceCapabilities caps, DeviceLedChange led)
+        => caps.LedRing ? led with { Brightness = null }
+            : caps.MuteLight ? new DeviceLedChange { Brightness = led.Brightness }
+            : null;
 
     /// <summary>A unit just opened: once ducking is managed, it gets the last target posted for it, or off.</summary>
     private void ConnectDuckingLocked(IAudioDevice dev)

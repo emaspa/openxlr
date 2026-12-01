@@ -18,6 +18,8 @@ public interface ILedCommands
 /// XLR MK.2 from firmware 1.0.15): the ring's and the level meter's
 /// brightness and the ring's colour in each of the dial's modes. Each change
 /// is a <c>setLed</c>; the state's <c>led</c> is what the unit reads back.
+/// On a unit whose capabilities report <c>muteLight</c> (the Wave Neo) it
+/// holds that light's brightness alone, sent as <c>brightness</c>.
 /// </summary>
 public sealed class LedRingViewModel(ILedCommands client) : ViewModelBase
 {
@@ -38,9 +40,31 @@ public sealed class LedRingViewModel(ILedCommands client) : ViewModelBase
     private string _headphoneColour = "#ffffff";
     private string _mixColour = "#ffffff";
     private string? _error;
+    private bool _muteLight;
+    private int _brightness = 100;
 
     /// <summary>The driven unit has LEDs OpenXLR sets.</summary>
     public bool Available { get => _available; private set => Set(ref _available, value); }
+
+    /// <summary>The driven unit has a mute light whose brightness OpenXLR sets.</summary>
+    public bool MuteLight { get => _muteLight; private set => Set(ref _muteLight, value); }
+
+    /// <summary>The mute light's brightness, 0 (off) to 100 %.</summary>
+    public int Brightness
+    {
+        get => _brightness;
+        set
+        {
+            if (!Set(ref _brightness, value)) return;
+            Raise(nameof(BrightnessText));
+            if (_applying) return;
+            int v = value;
+            SliderSync.Touch("ledLight");
+            SliderSync.Send("ledLight", () => Send("brightness", v));
+        }
+    }
+
+    public string BrightnessText => $"{_brightness}%";
 
     public int RingBrightness
     {
@@ -104,12 +128,18 @@ public sealed class LedRingViewModel(ILedCommands client) : ViewModelBase
         Error = await client.SetLedAsync("reset", null);
     }
 
-    /// <summary>Take the daemon's word on whether the unit has LEDs and what it holds.</summary>
-    internal void Apply(bool available, JsonNode? led)
+    /// <summary>
+    /// Take the daemon's word on whether the unit has an LED ring
+    /// (<paramref name="available"/>) or a mute light
+    /// (<paramref name="muteLight"/>), and what it holds.
+    /// </summary>
+    internal void Apply(bool available, JsonNode? led, bool muteLight = false)
     {
         _applying = true;
         try
         {
+            MuteLight = muteLight && led is JsonObject;
+            if (MuteLight && !SliderSync.RecentlyTouched("ledLight")) Brightness = led!["brightness"]?.GetValue<int>() ?? 100;
             Available = available && led is JsonObject;
             if (!Available) return;
             if (!SliderSync.RecentlyTouched("ledRing")) RingBrightness = led!["ringBrightness"]?.GetValue<int>() ?? 100;
@@ -126,6 +156,7 @@ public sealed class LedRingViewModel(ILedCommands client) : ViewModelBase
     internal void Reset()
     {
         Available = false;
+        MuteLight = false;
         Error = null;
     }
 }

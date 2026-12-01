@@ -3,26 +3,32 @@ using System.Globalization;
 namespace OpenXLR.Core.Devices;
 
 /// <summary>
-/// The unit's LEDs as the state reports them: the ring's brightness, the
+/// The unit's LEDs as the state reports them. On a unit with
+/// <see cref="DeviceCapabilities.LedRing"/>: the ring's brightness, the
 /// moving level meter's brightness, each in percent, and the ring's colour in
-/// each of the dial's three modes as <c>#rrggbb</c>.
+/// each of the dial's three modes as <c>#rrggbb</c>. On a unit with
+/// <see cref="DeviceCapabilities.MuteLight"/>: the mute light's brightness
+/// alone. A field the unit does not have is null and left out of the state.
 /// </summary>
 public sealed record DeviceLed
 {
     /// <summary>The ring's static display, 0 to 100 %.</summary>
-    public int RingBrightness { get; init; }
+    public int? RingBrightness { get; init; }
 
     /// <summary>The moving microphone level meter on the ring, 0 to 100 %.</summary>
-    public int MeterBrightness { get; init; }
+    public int? MeterBrightness { get; init; }
 
     /// <summary>The ring's colour while the dial sets the gain.</summary>
-    public string GainColour { get; init; } = WaveFxLed.White;
+    public string? GainColour { get; init; }
 
     /// <summary>The ring's colour while the dial sets the headphone level.</summary>
-    public string HeadphoneColour { get; init; } = WaveFxLed.White;
+    public string? HeadphoneColour { get; init; }
 
     /// <summary>The ring's colour while the dial sets the mix.</summary>
-    public string MixColour { get; init; } = WaveFxLed.White;
+    public string? MixColour { get; init; }
+
+    /// <summary>The mute light's brightness, 0 (off) to 100 %, on a unit with <see cref="DeviceCapabilities.MuteLight"/>.</summary>
+    public int? Brightness { get; init; }
 }
 
 /// <summary>
@@ -38,6 +44,9 @@ public sealed record DeviceLedChange
     public string? HeadphoneColour { get; init; }
     public string? MixColour { get; init; }
 
+    /// <summary>The mute light's brightness in percent, on a unit with <see cref="DeviceCapabilities.MuteLight"/>.</summary>
+    public int? Brightness { get; init; }
+
     /// <summary>This change with every field <paramref name="later"/> sets taken from it.</summary>
     public DeviceLedChange With(DeviceLedChange later) => new()
     {
@@ -46,12 +55,17 @@ public sealed record DeviceLedChange
         GainColour = later.GainColour ?? GainColour,
         HeadphoneColour = later.HeadphoneColour ?? HeadphoneColour,
         MixColour = later.MixColour ?? MixColour,
+        Brightness = later.Brightness ?? Brightness,
     };
+
+    /// <summary>True when a field of the LED ring is set.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool SetsRing => RingBrightness is not null || MeterBrightness is not null
+        || GainColour is not null || HeadphoneColour is not null || MixColour is not null;
 
     /// <summary>True when no field is set.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsEmpty => RingBrightness is null && MeterBrightness is null
-        && GainColour is null && HeadphoneColour is null && MixColour is null;
+    public bool IsEmpty => !SetsRing && Brightness is null;
 }
 
 /// <summary>

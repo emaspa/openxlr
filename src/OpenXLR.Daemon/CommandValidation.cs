@@ -44,24 +44,27 @@ public static class CommandValidation
             : "setMixing: check must be a boolean";
 
     /// <summary>
-    /// <c>setLed</c>: a <c>control</c> of <c>ringBrightness</c> or
-    /// <c>meterBrightness</c> with a whole percentage from 0 to 100,
-    /// <c>gainColour</c>, <c>headphoneColour</c> or <c>mixColour</c> with a
-    /// colour as <c>#rrggbb</c>, or <c>reset</c> with no value.
+    /// <c>setLed</c>: a <c>control</c> of <c>ringBrightness</c>,
+    /// <c>meterBrightness</c> or <c>brightness</c> with a whole percentage
+    /// from 0 to 100, <c>gainColour</c>, <c>headphoneColour</c> or
+    /// <c>mixColour</c> with a colour as <c>#rrggbb</c>, or <c>reset</c> with
+    /// no value. Which of them the active unit has is the device manager's
+    /// check.
     /// </summary>
     internal static string? CheckLed(Command cmd) => cmd.Control switch
     {
-        "ringBrightness" or "meterBrightness" => cmd.Value.ValueKind == JsonValueKind.Number && cmd.Value.TryGetInt32(out int percent)
+        "ringBrightness" or "meterBrightness" or "brightness" => cmd.Value.ValueKind == JsonValueKind.Number && cmd.Value.TryGetInt32(out int percent)
             && percent is >= 0 and <= 100 ? null : $"setLed: {cmd.Control} must be a whole number from 0 to 100",
         "gainColour" or "headphoneColour" or "mixColour" => cmd.Value.ValueKind == JsonValueKind.String && WaveFxLed.IsColour(cmd.Value.GetString())
             ? null : $"setLed: {cmd.Control} must be a colour as #rrggbb",
         "reset" => null,
-        _ => "setLed: control must be ringBrightness, meterBrightness, gainColour, headphoneColour, mixColour or reset",
+        _ => "setLed: control must be ringBrightness, meterBrightness, gainColour, headphoneColour, mixColour, brightness or reset",
     };
 
     /// <summary>The change a <c>setLed</c> that passed <see cref="CheckLed"/> asks for; null for <c>reset</c>.</summary>
     internal static DeviceLedChange? LedChange(Command cmd) => cmd.Control switch
     {
+        "brightness" => new() { Brightness = cmd.Value.GetInt32() },
         "ringBrightness" => new() { RingBrightness = cmd.Value.GetInt32() },
         "meterBrightness" => new() { MeterBrightness = cmd.Value.GetInt32() },
         "gainColour" => new() { GainColour = WaveFxLed.Normalize(cmd.Value.GetString()) },

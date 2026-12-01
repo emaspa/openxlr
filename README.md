@@ -53,6 +53,7 @@ These Elgato devices also get their hardware controls over USB:
 | Wave:3 | 0fd9:0070 | gain, mute, ClipGuard, headphone volume and the monitor balance, each written and read back on the maintainer's unit; gain, mute, the monitor balance and the desktop volume controls verified there |
 | Wave:3 MK.2 | 0fd9:00ca | gain, mute, headphone volume, crossfade, the EQ on the unit, low cut, compressor and voice tune verified on the maintainer's unit; the compressor and expander settings on the unit written and read back there; ClipGuard mapped from the Wave XLR MK.2 |
 | Wave:1 | 0fd9:006e | the Wave:3's controls; gain, mute and headphone volume confirmed by an owner |
+| Wave Neo | 0fd9:0098 | gain, mute, headphone volume and the mute light's brightness; the light and headphone volume written and read back on the maintainer's unit, gain and mute not yet checked |
 
 [Hardware support](docs/hardware-support.md) has every control's state,
 including what is coded but not yet run on hardware. If you own an

@@ -17,15 +17,19 @@ brand works in the mixer without hardware controls; see
 | Wave:3 | `0fd9:0070` | coded from public protocol research; on the maintainer's unit every control writes and reads back, and the gain, mute, the monitor balance and the desktop volume controls are verified |
 | Wave:3 MK.2 | `0fd9:00ca` | the Wave XLR MK.2's backend; on the maintainer's unit gain, mute, headphone volume, the crossfade, the microphone EQ, the low cut, the compressor and voice tune on the unit are verified, the compressor and expander settings on the unit are written and read back, ClipGuard is mapped from the XLR MK.2; phantom power is not exposed |
 | Wave:1 | `0fd9:006e` | the Wave:3's backend under the Wave:1's id; an owner's two archives showed the Wave:3's block, firmware line and desktop volume mirror, and the gain, mute and headphone volume writes taking effect; ClipGuard and the mix are not yet confirmed |
+| Wave Neo | `0fd9:0098` | a backend of its own, mapped from the maintainer's unit and Wave Link captures; the settings block reads through it, and the mute light and headphone level write and read back there; gain, mute, the touch mute and the light's brightness after a replug are not yet checked through OpenXLR |
 
 ## USB access
 
 The udev rule ([packaging/70-openxlr.rules](../packaging/70-openxlr.rules))
-grants the logged-in user access to the eight product ids above. Every
+grants the logged-in user access to the nine product ids above. Every
 backend opens its device through libusb and claims the vendor-specific
 interface 3 before the first control transfer, both when libusb runs in
 the daemon and in the USB helper process. No kernel driver owns that
-interface on any model in the family, so nothing is detached. A claim
+interface on any model in the family, so nothing is detached. The Wave
+Neo is the exception: it has no vendor interface, its interface 3 is HID
+and belongs to usbhid, so nothing is claimed for it and its requests go
+to the device as the recipient ([Wave Neo](#wave-neo-0fd90098)). A claim
 that fails closes the handle, says why on stderr and reports the device
 as not opened. A device that opens but fails a state read is dropped and
 reopened after 2 s; the wait doubles on each failed read that follows,
@@ -901,6 +905,78 @@ while its headphones play with rule 55 installed; and, with Wave Link on
 Windows or macOS, capture the ClipGuard switch to confirm its offset,
 and note the firmware version Wave Link shows.
 
+## Wave Neo (0fd9:0098)
+
+A USB microphone with a headphone jack and a touch mute, and no dial.
+`WaveNeoDevice` is a backend of its own. Its input is the capsule, so its
+strip is Mic 1, as on the Wave:3. The headphone jack plays the computer
+only; the unit has no direct monitoring of the microphone.
+
+The maintainer's unit (`bcdDevice 3.50`) is a UAC1 device at high speed.
+Interface 0 is audio control, with a status interrupt endpoint (`0x87`),
+1 the capture (mono, S24_3LE, 48 or 96 kHz), 2 the headphone playback
+(stereo, the same formats), 3 HID (consumer and telephony keys; a tap of
+the mute sends nothing there) and 4 DFU. There is no vendor interface.
+snd-usb-audio binds interfaces 0 to 2 and usbhid binds 3. The microphone
+path runs through an extension unit (9) that stalls every request, so the
+kernel builds no control for the microphone's feature unit (7): ALSA shows
+only 'PCM Playback Volume' and 'PCM Playback Switch', the headphones'
+feature unit (8), -60 to 0 dB in 0.375 dB steps. There is no microphone
+gain or mute in ALSA, and the desktop's volume for the Neo's input is
+PipeWire's own.
+
+USB captures of Wave Link on Windows show the memory requests of the
+original Wave XLR's dialect (read `0x85`, write `0x05`, `wValue 0`) at
+`wIndex 0x3300`, with a 19-byte block that Wave Link reads every 100 ms
+and writes whole for every change. snd-usb-audio owns interface 0, and
+Linux refuses a request addressed to an interface the caller has not
+claimed, so OpenXLR sends them with the device as the recipient
+(`bmRequestType 0xA0` to read, `0x20` to write), which usbfs passes on
+without a claim. Nothing is detached and no interface is claimed.
+
+| Byte | Meaning | Source |
+|---|---|---|
+| 0 and 1 | microphone gain, signed little-endian in 1/256 dB, 0 to `0x1E00` (0 to 30 dB). Wave Link writes whole dB | captures; the feature unit's own volume read back the same value at once after a block write on the desk |
+| 4 | microphone mute, 0 or 1; the touch mute flips it. Muted capture is digital zero, and the mute survived a USB reset | captures and the desk |
+| 7 and 8 | headphone level, signed little-endian in 1/256 dB, `0xC400` to 0 (-60 to 0 dB); the ALSA 'PCM Playback Volume' | captures and the desk |
+| 9 | headphone mute, 0 or 1; the ALSA 'PCM Playback Switch' | captures |
+| 16 and 17 | the mute light's brightness, 0 to 255, always written as an equal pair. Wave Link's 0 %, 17 %, 46 % and 100 % wrote `00`, `2B`, `76` and `FF` | captures and the desk |
+| 2, 3, 5, 6, 10 to 15, 18 | zero in every capture and read; meaning unknown, written back as read | |
+
+The unit raises a UAC1 status interrupt when a feature unit changes (`80
+07` for the microphone, `80 08` for the headphones). The daemon reads the
+block every 100 ms, as it polls every unit, and that is how a tap of the
+touch mute reaches the UI; the interrupt endpoint is not read.
+
+| Control | State | Notes |
+|---|---|---|
+| Reading the block through OpenXLR | measured on the unit | 2026-12-01, snd-usb-audio and usbhid attached: the backend opened the unit without claiming an interface and read `000f000000000060e800000000000000323200`, gain 15 dB, live, headphones at -23.625 dB, the light at 20 % |
+| Gain 0 to 30 dB | coded, not yet checked through OpenXLR | whole dB in bytes 0 and 1, every other byte as read |
+| Mute | coded, not yet checked through OpenXLR | byte 4 |
+| The touch mute in the UI | coded, not yet checked through OpenXLR | read with the block every 100 ms |
+| Headphone level, -60 to 0 dB | written and read back through OpenXLR | 2026-12-01: a level 3 dB lower written through the backend read back as -26.625 dB, and the ALSA control (97 to 89) and the PipeWire sink's volume (-23.63 to -26.63 dB) followed at once; the original bytes were put back. A level is rounded to the unit's 0.375 dB step. OpenXLR's headphone slider and the desktop's volume for the Neo's headphones are one control. Not yet heard |
+| Headphone mute | read only | byte 9, in the state as `hpMute`; set by the desktop's mute of the Neo's playback. A level written from OpenXLR leaves it as it is |
+| Mute light brightness | written and read back through OpenXLR | 2026-12-01: 100 % through the backend wrote `FF FF` and read back as 100 %, a second write of the same value sent nothing, and the unit's `32 32` went back afterwards. Nobody watched the light itself during the test. Set from the **Light** slider in the hardware panel or `setLed` with `brightness` ([API](api.md#mute-light)) |
+| Brightness after a replug | coded, not yet checked | the unit read `32` when it came back from a virtual machine although it had been left at `00`, so it may not keep the brightness when it enumerates again. The daemon writes the brightness set from OpenXLR at every connect |
+
+OpenXLR does not build Wave Link's Gain Lock, which stops other
+applications changing the gain. No ALSA control reaches the Neo's gain, so
+on Linux only OpenXLR changes it. The UI offers the daemon's own gain lock,
+as it does on every unit without a gain dial.
+
+The daemon ranks the Neo after every XLR interface and the other
+microphones. It drives the Neo when it is the only supported unit on the
+bus, when the user picks it from the header, or through
+`OPENXLR_DEVICE=0098` when nothing is picked. The node-name fragment is
+`Wave_Neo`.
+
+What is left for the maintainer: gain and mute from the UI, with the light
+and the recorded level following; a tap of the touch mute showing in the UI
+within a moment; the light's brightness by eye, 0 % off; a replug after
+setting the brightness, to see whether the daemon's write is what brings it
+back; the headphone level by ear; and the Neo's capture and headphones as
+the mixer's microphone and monitor output.
+
 <a name="other-microphones"></a>
 ## Other microphones and interfaces
 
@@ -1124,7 +1200,7 @@ following, each result with the diagnostics archive:
    `waveInterfaces`, unplug one, plug it into another port: a unit with
    a serial keeps its id.
 2. Pick each in turn as the primary: the first input strip (XLR 1, or
-   Mic 1 on a Wave:3, Wave:3 MK.2 or Wave:1) carries that unit's
+   Mic 1 on a Wave:3, Wave:3 MK.2, Wave:1 or Wave Neo) carries that unit's
    microphone, never the other's, and the daemon log names no fallback
    to the model name. If it does, include the `pactl list short sources`
    output; it shows how udev spelled the serial.
