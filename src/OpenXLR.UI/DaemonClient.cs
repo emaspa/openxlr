@@ -171,7 +171,8 @@ public sealed class DaemonClient : IAsyncDisposable, IEqCommands, IEqProfileComm
 
     /// <summary>
     /// Set one of the unit's LEDs (<c>ringBrightness</c>, <c>meterBrightness</c>,
-    /// <c>gainColour</c>, <c>headphoneColour</c>, <c>mixColour</c>), or with
+    /// <c>gainColour</c>, <c>headphoneColour</c>, <c>mixColour</c>, or the Wave
+    /// Neo's <c>brightness</c>), or with
     /// <c>reset</c> and no value write its factory LEDs. Null once the unit has it.
     /// </summary>
     public Task<string?> SetLedAsync(string control, object? value)

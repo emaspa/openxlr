@@ -991,6 +991,21 @@
           <skin:LitText x:Name="CrossfadeValue" Grid.Column="2" Text="{Binding CrossfadeText}" Classes="val"
                         MinWidth="{DynamicResource UiText.CrossfadeReadoutWidth}" TextAlignment="Right" VerticalAlignment="Center" HorizontalAlignment="Right"/>
         </Grid>
+        <!-- the Wave Neo's mute light: its brightness, 0 for off -->
+        <Grid Name="MuteLightRow" IsVisible="{Binding LedRing.MuteLight}">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*" MaxWidth="{DynamicResource Ox.Main.FaderMaxWidth}"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="{loc:Text Key=MuteLightBrightness}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"
+                     ToolTip.Tip="{loc:Text Key=MuteLightBrightnessTip}"/>
+          <Slider Name="MuteLightSlider" vm:FaderInput.Step="1" Grid.Column="1" Minimum="0" Maximum="100"
+                  Value="{Binding LedRing.Brightness, Mode=TwoWay}"
+                  AutomationProperties.Name="{loc:Text Key=MuteLightBrightness}" ToolTip.Tip="{loc:Text Key=MuteLightBrightnessTip}"/>
+          <skin:LitText Name="MuteLightValue" Grid.Column="2" Text="{Binding LedRing.BrightnessText}" Classes="val"
+                        MinWidth="{DynamicResource UiText.CrossfadeReadoutWidth}" TextAlignment="Right" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+        </Grid>
         <!-- the blend mixes the interface's own microphone into its jack, wherever that microphone plays in the mixer -->
         <TextBlock Name="CrossfadeNote" Text="{Binding CrossfadeNote}" Classes="hint" FontSize="{DynamicResource UiText.FontSize11}" TextWrapping="Wrap"
                    Margin="90,0,0,0" IsVisible="{Binding HasCrossfadeNote}"/>

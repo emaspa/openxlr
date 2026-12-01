@@ -125,9 +125,10 @@ public interface IAudioDevice : IDisposable
     /// one read of the LED block and one write of the whole block, every
     /// other byte as read. False when the unit already held them and nothing
     /// was written. A unit whose capabilities report
-    /// <see cref="DeviceCapabilities.LedRing"/> overrides it.
+    /// <see cref="DeviceCapabilities.LedRing"/> or
+    /// <see cref="DeviceCapabilities.MuteLight"/> overrides it.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The unit has no LEDs OpenXLR can set, or a transfer failed.</exception>
+    /// <exception cref="InvalidOperationException">The unit has no LEDs OpenXLR can set, the change sets a field the unit lacks, or a transfer failed.</exception>
     bool SetLed(DeviceLedChange change) => throw new InvalidOperationException("this unit has no LEDs OpenXLR can set");
 
     /// <summary>
@@ -360,6 +361,16 @@ public sealed record DeviceCapabilities
     /// version was not read.
     /// </summary>
     public bool LedRing { get; init; }
+
+    /// <summary>
+    /// The unit has one light, behind its touch mute, whose brightness
+    /// OpenXLR sets and nothing else about it: the Wave Neo, whose light
+    /// shows white while the microphone is live and red while it is muted.
+    /// The brightness is <see cref="DeviceLed.Brightness"/>, set through
+    /// <see cref="IAudioDevice.SetLed"/> with
+    /// <see cref="DeviceLedChange.Brightness"/>. False on every other model.
+    /// </summary>
+    public bool MuteLight { get; init; }
 
     /// <summary>
     /// The unit can send the computer its inputs before its own processing

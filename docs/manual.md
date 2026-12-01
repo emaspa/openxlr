@@ -128,7 +128,7 @@ work as the rest of this manual describes. Profiles are kept under
 Gain controls in the UI, the terminal mixer and the Stream Deck dials
 cover the connected interface's own range: 0 to 80 dB on the Wave XLR Pro
 and the MK.2 family, 0 to 75 dB on the original Wave XLR and the first
-XLR Dock, 0 to 40 dB on the Wave:3, Wave:3 MK.2 and Wave:1. The Wave XLR Pro's Line In
+XLR Dock, 0 to 40 dB on the Wave:3, Wave:3 MK.2 and Wave:1, 0 to 30 dB on the Wave Neo. The Wave XLR Pro's Line In
 gain stops at 40 dB ([Line In](#line-in)). Options → Audio shows the
 firmware version under INTERFACE on an interface that reports one: the Wave XLR
 Pro, the MK.2 family, the Wave:3, the Wave:3 MK.2 and the Wave:1. On the Wave:3 and Wave:1
@@ -167,6 +167,22 @@ it on connect. Its microphone can stall while its own headphones play,
 giving silence or a buzz: OpenXLR resets it by itself, and Options →
 Audio → INTERFACE has **Recover microphone** for a stall it misses
 ([section 5.2](#dock-silent)).
+
+The Wave Neo has gain, mute, a headphone level and a light behind its
+touch mute, and no dial. OpenXLR sets all four. The **Light** slider in
+the HEADPHONES card sets the light's brightness, and 0% turns it off.
+OpenXLR writes that brightness back every time the microphone connects,
+because the microphone may forget it when it is plugged in again. A tap on
+the touch mute shows in the UI within a moment. The Neo's headphone level
+and the desktop's volume for its headphones are one control, so moving
+either moves the other. The desktop's mute for the Neo's headphones shows
+in the state, and OpenXLR leaves it alone. The desktop has no control for
+the Neo's gain, so only OpenXLR changes it; the gain lock is offered as on
+every unit without a gain dial. The headphones play the computer only,
+since the Neo has no direct monitoring of its microphone. On the
+maintainer's unit OpenXLR wrote the light's brightness and the headphone
+level and read them back. Gain, mute and the touch mute are not yet checked
+([hardware support](hardware-support.md#wave-neo-0fd90098)).
 
 On the Wave XLR MK.2 and the XLR Dock MK.2 with firmware 1.0.15 or
 later, OpenXLR up to 0.6.5 did not turn ClipGuard off: the switch set the
@@ -406,8 +422,8 @@ shortened name to read it in full.
 chain on each XLR input, a mono or stereo chain on each capture input,
 a stereo chain on each mix. On an interface whose
 backend exposes no hardware low cut or ClipGuard, OpenXLR offers the
-missing one in software on XLR 1: both on the first XLR Dock, the low cut
-on the original Wave XLR, the Wave:3 and Wave:1.
+missing one in software on XLR 1: both on the first XLR Dock and the Wave
+Neo, the low cut on the original Wave XLR, the Wave:3 and Wave:1.
 Intermediate DSP and mix-delay nodes are hidden from desktop device pickers
 and ignore saved desktop volume and mute. Use the channel sends, mix
 masters and physical output controls for level and mute changes. Rebuilding a chain starts these
@@ -620,7 +636,7 @@ from three places:
 
 The dialog lists the interface's own input first, **Interface jack (XLR 1)**,
 or **Built-in microphone** with the unit's name in brackets on a Wave:3,
-Wave:3 MK.2 or Wave:1. Every other capture
+Wave:3 MK.2, Wave:1 or Wave Neo. Every other capture
 source follows, other Elgato interfaces included, except OpenXLR's own
 nodes and the primary interface's own. An unplugged bound source stays in the list, marked
 "(not connected)" and named after its device, such as "Shure MV7".
@@ -640,7 +656,7 @@ while it feeds the strip it stays in its headset profile, which lowers its
 playback quality until the strip takes another source.
 
 The chip says what feeds the strip: the interface's jack, the built-in
-microphone of a Wave:3, Wave:3 MK.2 or Wave:1, or the source's description, with the
+microphone of a Wave:3, Wave:3 MK.2, Wave:1 or Wave Neo, or the source's description, with the
 port when the source has more than one. Its light is on while the strip is
 linked to that feed. When the source is missing or ambiguous, the light is
 off and a line under the chip says why.
@@ -648,7 +664,7 @@ off and a line under the chip says why.
 A strip fed by another source is named Mic 1 or Mic 2 and wears the
 microphone icon, or the headset for a Bluetooth headset. Back on the
 interface's jack it is XLR 1 or XLR 2 again, with the XLR microphone icon.
-A Wave:3, Wave:3 MK.2 or Wave:1 has no XLR jack: its input is the microphone's own
+A Wave:3, Wave:3 MK.2, Wave:1 or Wave Neo has no XLR jack: its input is the microphone's own
 capsule, so its strip is Mic 1 on the unit too. The ids stay `xlr1` and
 `xlr2`, so profiles, skins, the layout file and Stream Deck keys keep
 working, and an icon you chose in the layout editor stays.
@@ -708,7 +724,7 @@ they act on that unit, not on the primary. Stop driving the unit and the
 controls leave the strip; the binding stays, and the strip keeps its audio.
 
 A strip on another interface's XLR jack, such as an XLR Dock's, keeps its
-XLR name; a strip on a Wave:3's, Wave:3 MK.2's or Wave:1's capsule is Mic 1 or Mic 2.
+XLR name; a strip on a Wave:3's, Wave:3 MK.2's, Wave:1's or Wave Neo's capsule is Mic 1 or Mic 2.
 
 Driving an interface, switching its card profile or plugging it in again
 can rename its source. A strip bound to an Elgato interface follows that
@@ -7003,7 +7019,7 @@ Mic setup remains a UI control.
 The Bindings card chooses what feeds XLR 1 and XLR 2, the choice the UI
 makes in [Use another microphone on XLR 1 or XLR 2](#input-bindings).
 Each strip has four rows. The source lists the interface's own input first,
-Interface jack (XLR 1) or Built-in microphone on a Wave:3, Wave:3 MK.2 or Wave:1. Every
+Interface jack (XLR 1) or Built-in microphone on a Wave:3, Wave:3 MK.2, Wave:1 or Wave Neo. Every
 capture source the daemon accepts follows, leaving out OpenXLR's own nodes,
 monitor taps and the primary interface's own nodes. Another Elgato
 interface's microphone is listed too, and for one OpenXLR does not drive

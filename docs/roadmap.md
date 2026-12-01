@@ -251,12 +251,16 @@ land at any time.
 
 ### Devices
 
-- [ ] The Wave Neo, which has no backend yet. The maintainer has a unit
-  on the way, so the work starts on his desk: its USB identity and
-  descriptors, which protocol it speaks, its controls mapped from Wave
-  Link captures on Windows, then a backend. Each control is marked
-  verified in [hardware-support.md](hardware-support.md) once it passes
-  on the unit.
+- [ ] The Wave Neo on the maintainer's desk. Its descriptors, its
+  settings block and a request that reaches it beside the kernel's audio
+  driver are mapped from his unit and from Wave Link captures, and a
+  backend drives the gain, the mute, the headphone level and the
+  brightness of the light behind the touch mute. The light and the
+  headphone level write and read back on the unit. Left: gain, mute and
+  the touch mute through OpenXLR, the light after a replug, and the
+  microphone and headphones in the mixer. Each control is marked verified
+  in [hardware-support.md](hardware-support.md) once it passes on the
+  unit.
 - [ ] Last settings, the gain lock, LEDs and raw capture kept per unit,
   not per model, so a second unit of one model does not take the first
   one's values when it is picked.

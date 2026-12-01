@@ -217,7 +217,7 @@ public sealed class Mk2LedTests
     [InlineData("mixColour", "\"blue\"", "setLed: mixColour must be a colour as #rrggbb")]
     [InlineData("headphoneColour", "12", "setLed: headphoneColour must be a colour as #rrggbb")]
     [InlineData("reset", "null", null)]
-    [InlineData("byte1", "8", "setLed: control must be ringBrightness, meterBrightness, gainColour, headphoneColour, mixColour or reset")]
+    [InlineData("byte1", "8", "setLed: control must be ringBrightness, meterBrightness, gainColour, headphoneColour, mixColour, brightness or reset")]
     public void SetLedIsValidated(string control, string value, string? error)
     {
         using var json = JsonDocument.Parse(value);

@@ -29,7 +29,9 @@ public sealed class InProcessUsbTransport : IUsbTransport
         _handle = location is null ? LibUsb.libusb_open_device_with_vid_pid(_ctx, vendorId, productId)
             : LibUsb.OpenAt(_ctx, vendorId, productId, location.Bus, location.Address);
         if (_handle == IntPtr.Zero) return false;
-        int claim = LibUsb.libusb_claim_interface(_handle, LibUsb.VendorInterface);
+        _claimed = ClaimedInterface(vendorId, productId);
+        if (_claimed < 0) return true;
+        int claim = LibUsb.libusb_claim_interface(_handle, _claimed);
         if (claim != 0)
         {
             LibUsb.libusb_close(_handle);
@@ -38,19 +40,34 @@ public sealed class InProcessUsbTransport : IUsbTransport
             // say why on stderr (the daemon forwards the helper's to its log,
             // and in the daemon itself it is the journal) and report the
             // device as not opened.
-            Console.Error.WriteLine($"usb: claiming interface {LibUsb.VendorInterface} failed: {LibUsb.StrError(claim)}");
+            Console.Error.WriteLine($"usb: claiming interface {_claimed} failed: {LibUsb.StrError(claim)}");
+            _claimed = -1;
             return false;
         }
         return true;
     }
 
+    // The interface claimed by the open device, -1 for none.
+    private int _claimed = -1;
+
+    /// <summary>
+    /// The interface an open claims for this model, or -1 for none. Every
+    /// model has its vendor interface claimed (<see cref="LibUsb.VendorInterface"/>)
+    /// but the Wave Neo, which has none: its interface 3 is HID and bound by
+    /// usbhid, so a claim fails with LIBUSB_ERROR_BUSY. Its requests go to
+    /// the device recipient, which usbfs sends without a claim.
+    /// </summary>
+    internal static int ClaimedInterface(ushort vendorId, ushort productId)
+        => vendorId == Devices.WaveNeoDevice.VendorId && productId == Devices.WaveNeoDevice.ProductId ? -1 : LibUsb.VendorInterface;
+
     public void Close()
     {
         if (_handle != IntPtr.Zero)
         {
-            LibUsb.libusb_release_interface(_handle, LibUsb.VendorInterface);
+            if (_claimed >= 0) LibUsb.libusb_release_interface(_handle, _claimed);
             LibUsb.libusb_close(_handle);
             _handle = IntPtr.Zero;
+            _claimed = -1;
         }
     }
 
