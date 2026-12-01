@@ -1246,7 +1246,9 @@ loading an EQ profile on a microphone or a mix, lit while its EQ holds
 that profile, and undo and redo. An undo or redo key names the step it
 would take, is grey while its side of the history is empty, and sends any
 pending dial turn before the undo. Each key
-can pick its icon, and a typed title replaces the built-in label. A key or
+can pick its icon, and a typed title replaces the built-in label. A Toggle
+key has an off and an on state in OpenDeck that follow OpenXLR, and either
+state can show an image of the user's own from OpenDeck's icon editor. A key or
 dial on a channel or mix shows the icon and colour that channel or mix was
 given in the layout editor, unless the key has its own icon; a group key
 shows its heard member's. A key keeps its target while the daemon is

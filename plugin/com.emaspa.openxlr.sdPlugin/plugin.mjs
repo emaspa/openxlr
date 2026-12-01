@@ -279,8 +279,14 @@ const host = new WebSocket(`ws://localhost:${port}`);
 // OpenDeck merges each payload into what the strip already shows.
 const sentImage = new Map();      // context -> the last setImage payload, as JSON
 const sentFeedback = new Map();   // context -> Map(feedback item -> its value as JSON)
+const sentState = new Map();      // context -> the last setState index
 function unchanged(o) {
   if (typeof o.context !== "string") return false;
+  if (o.event === "setState") {
+    if (sentState.get(o.context) === o.payload?.state) return true;
+    sentState.set(o.context, o.payload?.state);
+    return false;
+  }
   if (o.event === "setImage") {
     const json = JSON.stringify(o.payload);
     if (sentImage.get(o.context) === json) return true;
@@ -299,7 +305,7 @@ function unchanged(o) {
   if (o.event === "setFeedbackLayout") sentFeedback.delete(o.context);
   return false;
 }
-function forgetSent(context) { sentImage.delete(context); sentFeedback.delete(context); }
+function forgetSent(context) { sentImage.delete(context); sentFeedback.delete(context); sentState.delete(context); }
 const send = (o) => { if (!unchanged(o)) host.send(JSON.stringify(o)); };
 host.onopen = () => send({ event: registerEvent, uuid: pluginUUID });
 host.onclose = () => process.exit(0);
@@ -507,6 +513,9 @@ function onHostMessage(m) {
         const previous = eqBinding(inst);
         inst.settings = settingsOf(m.payload);
         if (eqBinding(inst) !== previous) clearEqTurns(m.context);
+        // A state handed back from the user's own image to the plugin's
+        // holds the user's image now, whatever was last sent.
+        forgetSent(m.context);
         refresh(m.context);
         refreshEqMeter(m.context);
       }
@@ -2001,6 +2010,12 @@ setInterval(() => {
   }
 }, 350);
 
+// Which of a Toggle key's states show the user's own image rather than the
+// plugin's: settings offImage and onImage, "own" or anything else.
+function ownImages(settings) {
+  return { off: settings?.offImage === "own", on: settings?.onImage === "own" };
+}
+
 function refresh(context) {
   const inst = instances.get(context);
   if (!inst) return;
@@ -2021,8 +2036,18 @@ function refresh(context) {
     // A glyph picked on the key itself wins over the channel's icon. An EQ
     // profile key wears the EQ glyph in its microphone's colour.
     const appearance = { ...targetAppearance(mixer(), t), ...(hasIcon || isEqProfileTarget(t) ? { icon: "", path: null } : {}) };
-    send({ event: "setImage", context,
-           payload: { image: keySvg(v === true, isMuteLike(t), v !== null && daemonUp, glyphName, badge, label, offColor, appearance) } });
+    const image = keySvg(v === true, isMuteLike(t), v !== null && daemonUp, glyphName, badge, label, offColor, appearance);
+    // The action has an off state (0) and an on state (1), and OpenDeck keeps
+    // one image per state, the same one its icon editor sets. A state the
+    // user gave an image of their own is never drawn over. With both states
+    // the plugin's, the image goes to every state, which also reaches a key
+    // placed while the action had a single state.
+    const state = v === true ? 1 : 0;
+    const own = ownImages(inst.settings);
+    if (!own.off && !own.on) send({ event: "setImage", context, payload: { image } });
+    else if (!own[state ? "on" : "off"]) send({ event: "setImage", context, payload: { image, state } });
+    // The state follows OpenXLR; an unknown value leaves it where it is.
+    if (v !== null && daemonUp) send({ event: "setState", context, payload: { state } });
   } else if (inst.action === CLIP_ACTION) {
     const key = clipKey(mixer(), inst.settings);
     const word = !daemonUp ? daemonNotice ?? "offline" : key.word;

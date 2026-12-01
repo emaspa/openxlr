@@ -5047,6 +5047,17 @@ channel or a mix with an icon or colour from the layout editor
 ([Appearance](#layout)) shows that icon and colour unless the key has its
 own icon chosen. An exclusive group key shows those of the member that is
 heard.
+A Toggle key has two states in OpenDeck, off and on, and the plugin puts
+it in the one that matches OpenXLR, wherever the change was made. For a
+mute, on means muted; a key with no on or off, such as undo, stays off.
+The plugin draws both states. To use an image of your own for one, set
+**Image when off** or **Image when on** to **My own** in the key's
+settings, then choose the image for that state in OpenDeck's icon editor.
+The plugin leaves that state's image alone, so it shows no grey offline
+look and no low cut frequency. OpenDeck keeps a copy of the action's
+states with each key when it is placed, so a Toggle key placed with plugin
+0.9.7 or earlier has a single state. Remove it and place it again to get
+both. OpenDeck also keeps a typed title per state, so type it in both.
 A key keeps its target until you choose another in its settings. While
 OpenXLR is offline, or the output, insert, profile or channel the key names
 is gone, the settings list the target as Unavailable under its saved name.
