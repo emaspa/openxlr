@@ -17,7 +17,7 @@ brand works in the mixer without hardware controls; see
 | Wave:3 | `0fd9:0070` | coded from public protocol research; on the maintainer's unit every control writes and reads back, and the gain, mute, the monitor balance and the desktop volume controls are verified |
 | Wave:3 MK.2 | `0fd9:00ca` | the Wave XLR MK.2's backend; on the maintainer's unit gain, mute, headphone volume, the crossfade, the microphone EQ, the low cut, the compressor and voice tune on the unit are verified, the compressor and expander settings on the unit are written and read back, ClipGuard is mapped from the XLR MK.2; phantom power is not exposed |
 | Wave:1 | `0fd9:006e` | the Wave:3's backend under the Wave:1's id; an owner's two archives showed the Wave:3's block, firmware line and desktop volume mirror, and the gain, mute and headphone volume writes taking effect; ClipGuard and the mix are not yet confirmed |
-| Wave Neo | `0fd9:0098` | a backend of its own, mapped from the maintainer's unit and Wave Link captures; the settings block reads through it, and the mute light and headphone level write and read back there; gain, mute, the touch mute and the light's brightness after a replug are not yet checked through OpenXLR |
+| Wave Neo | `0fd9:0098` | a backend of its own, mapped from the maintainer's unit and Wave Link captures; gain, mute, the touch mute, the headphone level and the mute light's brightness are verified there, the light after a replug included |
 
 ## USB access
 
@@ -951,13 +951,13 @@ touch mute reaches the UI; the interrupt endpoint is not read.
 | Control | State | Notes |
 |---|---|---|
 | Reading the block through OpenXLR | measured on the unit | 2026-12-01, snd-usb-audio and usbhid attached: the backend opened the unit without claiming an interface and read `000f000000000060e800000000000000323200`, gain 15 dB, live, headphones at -23.625 dB, the light at 20 % |
-| Gain 0 to 30 dB | coded, not yet checked through OpenXLR | whole dB in bytes 0 and 1, every other byte as read |
-| Mute | coded, not yet checked through OpenXLR | byte 4 |
-| The touch mute in the UI | coded, not yet checked through OpenXLR | read with the block every 100 ms |
-| Headphone level, -60 to 0 dB | written and read back through OpenXLR | 2026-12-01: a level 3 dB lower written through the backend read back as -26.625 dB, and the ALSA control (97 to 89) and the PipeWire sink's volume (-23.63 to -26.63 dB) followed at once; the original bytes were put back. A level is rounded to the unit's 0.375 dB step. OpenXLR's headphone slider and the desktop's volume for the Neo's headphones are one control. Not yet heard |
+| Gain 0 to 30 dB | verified | 2026-12-01: set from the UI on the desk, and the recorded level followed. Whole dB in bytes 0 and 1, every other byte as read |
+| Mute | verified | 2026-12-01: set from the UI, and the recording followed. Byte 4 |
+| The touch mute in the UI | verified | 2026-12-01: a tap showed in the UI. Read with the block every 100 ms |
+| Headphone level, -60 to 0 dB | verified | 2026-12-01: a level 3 dB lower written through the backend read back as -26.625 dB, and the ALSA control (97 to 89) and the PipeWire sink's volume (-23.63 to -26.63 dB) followed at once; the original bytes were put back. A level is rounded to the unit's 0.375 dB step. OpenXLR's headphone slider and the desktop's volume for the Neo's headphones are one control. Heard on the desk through the daemon |
 | Headphone mute | read only | byte 9, in the state as `hpMute`; set by the desktop's mute of the Neo's playback. A level written from OpenXLR leaves it as it is |
-| Mute light brightness | written and read back through OpenXLR | 2026-12-01: 100 % through the backend wrote `FF FF` and read back as 100 %, a second write of the same value sent nothing, and the unit's `32 32` went back afterwards. Nobody watched the light itself during the test. Set from the **Light** slider in the hardware panel or `setLed` with `brightness` ([API](api.md#mute-light)) |
-| Brightness after a replug | coded, not yet checked | the unit read `32` when it came back from a virtual machine although it had been left at `00`, so it may not keep the brightness when it enumerates again. The daemon writes the brightness set from OpenXLR at every connect |
+| Mute light brightness | verified | 2026-12-01: 100 % through the backend wrote `FF FF` and read back as 100 %, a second write of the same value sent nothing, and the unit's `32 32` went back afterwards. Checked by eye from the UI afterwards, 0 % off. Set from the **Light** slider in the hardware panel or `setLed` with `brightness` ([API](api.md#mute-light)) |
+| Brightness after a replug | verified | 2026-12-01: after a replug the daemon logged its write and the light came back at the brightness set in OpenXLR. The daemon writes it at every connect because the unit read `32` when it came back from a virtual machine although it had been left at `00`; whether the unit keeps the value by itself was not isolated |
 
 OpenXLR does not build Wave Link's Gain Lock, which stops other
 applications changing the gain. No ALSA control reaches the Neo's gain, so
@@ -970,12 +970,8 @@ bus, when the user picks it from the header, or through
 `OPENXLR_DEVICE=0098` when nothing is picked. The node-name fragment is
 `Wave_Neo`.
 
-What is left for the maintainer: gain and mute from the UI, with the light
-and the recorded level following; a tap of the touch mute showing in the UI
-within a moment; the light's brightness by eye, 0 % off; a replug after
-setting the brightness, to see whether the daemon's write is what brings it
-back; the headphone level by ear; and the Neo's capture and headphones as
-the mixer's microphone and monitor output.
+On the desk the Neo's capture and headphones ran as the mixer's microphone
+and monitor output on 2026-12-01.
 
 <a name="other-microphones"></a>
 ## Other microphones and interfaces

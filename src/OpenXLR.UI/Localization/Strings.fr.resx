@@ -1423,7 +1423,7 @@
     <value>Ouvrir l'éditeur propre à ce plugin</value>
   </data>
   <data name="OpenSourceControlSuiteForElgatoXLRInterfaces" xml:space="preserve">
-    <value>Suite de contrôle open source pour les interfaces XLR et les microphones USB Elgato sous Linux (Wave XLR Pro, XLR Dock, XLR Dock MK.2, Wave XLR, Wave XLR MK.2, Wave:3, Wave:3 MK.2, Wave:1) : contrôle du matériel par des protocoles obtenus par rétro-ingénierie, un sous-mixeur PipeWire dans l'esprit de Wave Link avec des canaux par application et des microphones virtuels, un monitoring multi-sorties, un mix dédié à un second ordinateur sur le port USB Aux, et un plugin OpenDeck pour le contrôle au Stream Deck.</value>
+    <value>Suite de contrôle open source pour les interfaces XLR et les microphones USB Elgato sous Linux (Wave XLR Pro, XLR Dock, XLR Dock MK.2, Wave XLR, Wave XLR MK.2, Wave:3, Wave:3 MK.2, Wave:1, Wave Neo) : contrôle du matériel par des protocoles obtenus par rétro-ingénierie, un sous-mixeur PipeWire dans l'esprit de Wave Link avec des canaux par application et des microphones virtuels, un monitoring multi-sorties, un mix dédié à un second ordinateur sur le port USB Aux, et un plugin OpenDeck pour le contrôle au Stream Deck.</value>
   </data>
   <data name="OpenTheManualSectionOnInstallingPlugins" xml:space="preserve">
     <value>Ouvrir la section du manuel sur l'installation des plugins</value>

@@ -50,7 +50,9 @@ is measured over one that is described.
   the unit, the low cut, the compressor and voice tune are verified; the
   expander's switch and settings read back at the documented bytes, and
   ClipGuard is driven at the Wave XLR MK.2's older offset, not yet
-  measured. The Wave XLR and the first XLR Dock get their last settings
+  measured. On the maintainer's Wave Neo the gain, the mute, the touch
+  mute, the headphone level and the light behind the touch mute are
+  verified. The Wave XLR and the first XLR Dock get their last settings
   back on connect. The Wave XLR also drives ClipGuard and the mic/PC
   crossfade at another project's offsets, not yet checked with OpenXLR.
   Up to four additional interfaces run beside the primary one, and the
@@ -251,16 +253,6 @@ land at any time.
 
 ### Devices
 
-- [ ] The Wave Neo on the maintainer's desk. Its descriptors, its
-  settings block and a request that reaches it beside the kernel's audio
-  driver are mapped from his unit and from Wave Link captures, and a
-  backend drives the gain, the mute, the headphone level and the
-  brightness of the light behind the touch mute. The light and the
-  headphone level write and read back on the unit. Left: gain, mute and
-  the touch mute through OpenXLR, the light after a replug, and the
-  microphone and headphones in the mixer. Each control is marked verified
-  in [hardware-support.md](hardware-support.md) once it passes on the
-  unit.
 - [ ] Last settings, the gain lock, LEDs and raw capture kept per unit,
   not per model, so a second unit of one model does not take the first
   one's values when it is picked.
