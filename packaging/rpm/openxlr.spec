@@ -12,7 +12,7 @@
 %global deepfilter_version 0.5.6
 
 Name:           openxlr
-Version: 0.9.6
+Version: 0.9.7
 Release:        1%{?dist}
 Summary:        Linux Wave Link replacement for Elgato XLR interfaces and Wave microphones
 # OpenXLR is GPL-3.0-only. The native helper links RNNoise (BSD-3-Clause),
@@ -280,6 +280,10 @@ MSG
 %{_datadir}/gnome-shell/extensions/openxlr-focus@emaspa.github.com/
 
 %changelog
+* Tue Dec 01 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.7-1
+- Wave Neo support: gain, mute, the touch mute, headphone volume and the brightness of the light behind the touch mute, without detaching the kernel's audio driver.
+- The Neo's light brightness is kept and written back every time the microphone connects.
+
 * Sun Nov 29 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.6-1
 - Every EQ has an overall gain from -20 to +20 dB, saved with each EQ profile; a Wave FX unit's EQ runs in software while it is not 0 dB.
 - Avalonia 12.2.

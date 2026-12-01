@@ -1,3 +1,10 @@
+openxlr (0.9.7) resolute; urgency=medium
+
+  * Wave Neo support: gain, mute, the touch mute, headphone volume and the brightness of the light behind the touch mute, without detaching the kernel's audio driver.
+  * The Neo's light brightness is kept and written back every time the microphone connects.
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Tue, 01 Dec 2026 13:04:31 +0000
+
 openxlr (0.9.6) resolute; urgency=medium
 
   * Every EQ has an overall gain from -20 to +20 dB, saved with each EQ profile; a Wave FX unit's EQ runs in software while it is not 0 dB.
