@@ -226,7 +226,9 @@ modules or custom drivers:
   bounded at 8 MiB. A disconnect discards every object before an id can
   be reused and reconnects with a delay growing from 250 ms to 5 s;
   while it reconnects, a one-shot `pw-dump` cached for 400 ms serves the
-  sweep, and standalone tools use that path alone. `wpctl` sets card
+  sweep, and standalone tools use that path alone. Both paths key a param
+  that an older `pw-dump` writes without a name (`unnamed-1`, ...) when
+  the output does not parse as written. `wpctl` sets card
   profiles (parking the Pro on pro-audio) and
   send-leg volumes; `pactl` sets sink, source and application-stream
   volumes and mutes; `pw-cli set-param` sets filter-chain controls; and

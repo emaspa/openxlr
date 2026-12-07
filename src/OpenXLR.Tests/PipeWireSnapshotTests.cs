@@ -36,6 +36,52 @@ public sealed class PipeWireSnapshotTests
         Assert.Equal("new", Assert.Single(result.RootElement.EnumerateArray()).GetProperty("type").GetString());
     }
 
+    // What pw-dump 1.4 writes for a port of a PipeWire 1.6 server: the
+    // Capability and PeerCapability params it has no name for have no key.
+    internal const string UnnamedParamsDump = """
+        [
+          {
+            "id": 90,
+            "type": "PipeWire:Interface:Port",
+            "info": {
+              "direction": "input",
+              "params": {
+                "EnumFormat": [ ],
+                "Tag": [ { "direction": "Input" } ],
+                [ ],
+                [
+                  { "id-0000017d": null }
+                ]
+              },
+              "props": { "port.name": "input_0", "format.dsp": "8 bit raw midi" }
+            }
+          }
+        ]
+        """;
+
+    [Fact]
+    public void MembersWithoutAKeyAreKeyedInsteadOfFailingTheDump()
+    {
+        using JsonDocument result = PipeWireSnapshot.Parse(Encoding.UTF8.GetBytes(UnnamedParamsDump));
+        JsonElement info = Assert.Single(result.RootElement.EnumerateArray()).GetProperty("info");
+        JsonElement parameters = info.GetProperty("params");
+        Assert.Equal(["EnumFormat", "Tag", "unnamed-1", "unnamed-2"], parameters.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(JsonValueKind.Null, parameters.GetProperty("unnamed-2")[0].GetProperty("id-0000017d").ValueKind);
+        Assert.Equal("input_0", info.GetProperty("props").GetProperty("port.name").GetString());
+    }
+
+    [Theory]
+    [InlineData("""[{"id":1,"info":{"props":{"a":"{,[\"","b":[{"c":"}"}]}}}]""")]
+    [InlineData("""[] [{"id":2,"x":{}}]""")]
+    public void ValidDumpsAreNotRewritten(string input)
+        => Assert.Null(PipeWireSnapshot.KeyUnnamedMembers(Encoding.UTF8.GetBytes(input)));
+
+    [Theory]
+    [InlineData("""[{"id":1,"a" 1}]""")]
+    [InlineData("""[{"id":1,"a":}]""")]
+    public void DumpsBrokenOtherwiseStillFail(string input)
+        => Assert.ThrowsAny<JsonException>(() => PipeWireSnapshot.Parse(Encoding.UTF8.GetBytes(input)));
+
     [Theory]
     [InlineData("")]
     [InlineData("{}")]
