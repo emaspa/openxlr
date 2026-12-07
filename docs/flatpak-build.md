@@ -7,8 +7,11 @@ manifest and its files with `python3 packaging/flatpak/test-package.py`,
 the NuGet and Rust crate source lists with `python3 packaging/flatpak/nuget-sources.py
 --check` and `python3 packaging/flatpak/cargo-sources.py --check`. The
 Flatpak workflow, which also validates the metainfo with
-`appstreamcli validate --no-net`, is switched off; the bundle on each
-release is built by hand with the steps below.
+`appstreamcli validate --no-net`, builds the Flatpak and tests it when
+the manifest, its files, the UI's Flatpak session code, its test
+scripts or the workflow change, and can be started by hand from the
+Actions tab. The bundle on each release is built by hand with the steps
+below.
 
 ```sh
 flatpak install --user flathub org.freedesktop.Sdk//25.08 org.freedesktop.Platform//25.08 org.freedesktop.Sdk.Extension.dotnet10//25.08 org.freedesktop.Sdk.Extension.rust-stable//25.08 org.flatpak.Builder

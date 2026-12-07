@@ -28,9 +28,10 @@ the private folder, and removes only the uniquely named test import.
 Window polling retries when an editor disappears between discovery and
 the X11 status query, including on XWayland.
 
-The Flatpak workflow, which ran this once per tree and published the
-tested bundle as the `openxlr-flatpak-x86_64` artifact, is switched off.
-Run `tools/test-flatpak.py` by hand before a release; the bundle on each
+The Flatpak workflow runs this when a Flatpak file changes (see
+[flatpak-build.md](flatpak-build.md)) and publishes the tested bundle as
+the `openxlr-flatpak-x86_64` artifact. Before a release, start it by hand
+from the Actions tab or run `tools/test-flatpak.py` locally; the bundle on each
 release is built by hand ([flatpak-build.md](flatpak-build.md)) and
 installed with `flatpak install --user ./openxlr-<version>-x86_64.flatpak`
 after `sha256sum -c SHA256SUMS-flatpak.txt`, which only guards against a

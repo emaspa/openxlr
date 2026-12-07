@@ -3,16 +3,14 @@ name: Flatpak
 on:
   push:
     branches: ["main", "codex/flatpak-*"]
+    # Only what is the Flatpak's own: a full build takes 7 minutes warm and
+    # 35 cold, too much for every change to the application. Run it by hand
+    # before a release.
     paths: &flatpak_paths
-      - 'src/**'
-      - 'native/**'
       - 'packaging/flatpak/**'
-      - 'packaging/5*-*.conf'
-      - 'packaging/70-openxlr.rules'
-      - 'packaging/openxlr.desktop'
+      - 'src/OpenXLR.UI/Flatpak*.cs'
       - 'tools/test-flatpak.py'
       - 'tools/test-flatpak-usb.py'
-      - 'tools/test-monitor-volume.py'
       - '.github/workflows/flatpak.yml'
   pull_request:
     paths: *flatpak_paths
