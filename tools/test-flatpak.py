@@ -299,7 +299,7 @@ def sandbox():
                     try:
                         api()
                         return False
-                    except urllib.error.URLError:
+                    except OSError:
                         return True
                 wait(daemon_stopped, 50)
                 wait(lambda: 'OpenXLR_' not in run('pactl', 'list', 'short', 'sinks'), 15)
