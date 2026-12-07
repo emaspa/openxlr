@@ -164,7 +164,8 @@
         "-Dtests=disabled",
         "-Dexamples=disabled",
         "-Dsession-managers=[]",
-        "-Dsystemd=disabled",
+        "-Dlibsystemd=disabled",
+        "-Dsystemd-user-service=disabled",
         "-Dpipewire-alsa=disabled",
         "-Dpipewire-jack=disabled",
         "-Dgstreamer=disabled",
@@ -177,8 +178,8 @@
       "sources": [
         {
           "type": "archive",
-          "url": "https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/1.4.9/pipewire-1.4.9.tar.gz",
-          "sha256": "8066a7b220069e4c6e3b02bd2b6ea303bba66df255023c07c99323449ba8fe3c"
+          "url": "https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/1.6.12/pipewire-1.6.12.tar.gz",
+          "sha256": "73dd5d5c7e67993d33de0930df5189bd5cb8883d8e3c81ab7866b1370f029eb3"
         }
       ]
     },
@@ -241,8 +242,8 @@
       "sources": [
         {
           "type": "archive",
-          "url": "https://gitlab.freedesktop.org/pipewire/wireplumber/-/archive/0.5.12/wireplumber-0.5.12.tar.gz",
-          "sha256": "0ce5cd48087bc5b559d7e1a947e9e0adb2a9b6f1dabd984af801f30fbba5e19c"
+          "url": "https://gitlab.freedesktop.org/pipewire/wireplumber/-/archive/0.5.19/wireplumber-0.5.19.tar.gz",
+          "sha256": "f9454eae3a5a6ca903c05ead2a7e47d7d3957fb0ffac3ebb11d92842603ae80f"
         }
       ]
     },
