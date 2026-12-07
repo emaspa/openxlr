@@ -319,7 +319,7 @@ internal sealed class PipeWireGraph : IDisposable
                     if (--depth == 0)
                     {
                         frame.Write(buffer, start, i - start + 1);
-                        using JsonDocument doc = JsonDocument.Parse(frame.GetBuffer().AsMemory(0, (int)frame.Length));
+                        using JsonDocument doc = PipeWireSnapshot.ParseBatch(frame.GetBuffer().AsMemory(0, (int)frame.Length));
                         if (doc.RootElement.ValueKind != JsonValueKind.Array) throw new JsonException("Expected array");
                         apply(doc.RootElement);
                         frame.SetLength(0);

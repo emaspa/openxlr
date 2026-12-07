@@ -1464,6 +1464,13 @@ taps on the Stream Deck + XL need OpenDeck newer than 2.14.0
   that snapshot and runs `pw-link` only for a link that is missing; a
   monitor, microphone or USB Aux route that came up with a side missing
   is linked again rather than kept as healthy
+- A `pw-dump` older than the PipeWire server, such as the 1.4 tools
+  inside the Flatpak on a 1.6 host, writes the params it has no name for
+  without a key, which is not JSON. The daemon and the diagnostics
+  archive give each such param a key of its own (`unnamed-1`, ...) and
+  read the rest of the graph, instead of losing the registry and with it
+  per-app routing. Tested with a dump in that shape and with a real
+  2.8 MB dump stripped of 962 param names
 - The daemon builds its graph again in place after a pipewire-pulse
   restart, or when any one mix, post sink or virtual microphone is gone,
   without exiting, retries a graph build the audio server did

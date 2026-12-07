@@ -16,6 +16,63 @@ internal static class PipeWireSnapshot
 {
     internal static JsonDocument Parse(ReadOnlySpan<byte> json)
     {
+        try { return ParseBatches(json); }
+        catch (JsonException) when (KeyUnnamedMembers(json) is { } keyed) { return ParseBatches(keyed); }
+    }
+
+    /// <summary>One array of a pw-dump subscription, keyed as <see cref="KeyUnnamedMembers"/> keys it when it does not parse as written.</summary>
+    internal static JsonDocument ParseBatch(ReadOnlyMemory<byte> json)
+    {
+        try { return JsonDocument.Parse(json); }
+        catch (JsonException) when (KeyUnnamedMembers(json.Span) is { } keyed) { return JsonDocument.Parse(keyed); }
+    }
+
+    /// <summary>
+    /// pw-dump writes each param of an object under the param's name, and a
+    /// param its own PipeWire has no name for with no key at all, which is
+    /// not JSON. A pw-dump older than the PipeWire it talks to does that for
+    /// every param the newer PipeWire added, such as Capability and
+    /// PeerCapability on the ports of a 1.6 server read by a 1.4 pw-dump.
+    /// Gives each such member the key "unnamed-N", unique in the document,
+    /// and returns null when every member has a key.
+    /// </summary>
+    internal static byte[]? KeyUnnamedMembers(ReadOnlySpan<byte> json)
+    {
+        var output = new List<byte>(json.Length + 64);
+        var objects = new Stack<bool>();
+        bool quoted = false, escaped = false, wantKey = false;
+        int added = 0;
+        foreach (byte b in json)
+        {
+            if (quoted)
+            {
+                if (escaped) escaped = false;
+                else if (b == '\\') escaped = true;
+                else if (b == '"') quoted = false;
+                output.Add(b);
+                continue;
+            }
+            if (wantKey && b is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+            {
+                wantKey = false;
+                if (b is not ((byte)'"' or (byte)'}'))
+                    output.AddRange(System.Text.Encoding.ASCII.GetBytes($"\"unnamed-{++added}\": "));
+            }
+            switch (b)
+            {
+                case (byte)'"': quoted = true; break;
+                case (byte)'{': objects.Push(true); wantKey = true; break;
+                case (byte)'[': objects.Push(false); break;
+                case (byte)'}' or (byte)']': if (objects.Count > 0) objects.Pop(); break;
+                case (byte)',': wantKey = objects.Count > 0 && objects.Peek(); break;
+            }
+            output.Add(b);
+        }
+        return added == 0 ? null : output.ToArray();
+    }
+
+    private static JsonDocument ParseBatches(ReadOnlySpan<byte> json)
+    {
         var reader = new Utf8JsonReader(json,
             new JsonReaderOptions { AllowMultipleValues = true });
         JsonDocument first = JsonDocument.ParseValue(ref reader);

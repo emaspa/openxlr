@@ -104,6 +104,20 @@ public sealed class PipeWireGraphTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(4096)]
+    public async Task SubscriptionKeysMembersWithoutAKey(int chunk)
+    {
+        string input = PipeWireSnapshotTests.UnnamedParamsDump + "\n[{\"id\":91}]\n";
+        using var stream = new ChunkStream(Encoding.UTF8.GetBytes(input), chunk);
+        var batches = new List<JsonElement>();
+        await PipeWireGraph.ReadBatchesAsync(stream, element => batches.Add(element.Clone()), default);
+        Assert.Equal(2, batches.Count);
+        Assert.True(batches[0][0].GetProperty("info").GetProperty("params").TryGetProperty("unnamed-2", out _));
+        Assert.Equal(91, batches[1][0].GetProperty("id").GetInt32());
+    }
+
+    [Theory]
     [InlineData("{}")]
     [InlineData("[}")]
     [InlineData("[{\"id\":1}")]
