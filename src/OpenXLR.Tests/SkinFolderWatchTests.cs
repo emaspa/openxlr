@@ -25,8 +25,8 @@ public sealed class SkinFolderWatchTests : IDisposable
         _fired.Dispose();
     }
 
-    private SkinFolderWatch Watch(string? id) =>
-        new([_user, _system, Path.Combine(_user, "missing")], () => { Interlocked.Increment(ref _count); _fired.Release(); }, Settle) { Id = id };
+    private SkinFolderWatch Watch(string? id, TimeSpan? settle = null) =>
+        new([_user, _system, Path.Combine(_user, "missing")], () => { Interlocked.Increment(ref _count); _fired.Release(); }, settle ?? Settle) { Id = id };
 
     private static string Folder(string root, string id) => Directory.CreateDirectory(Path.Combine(root, id)).FullName;
 
@@ -43,7 +43,10 @@ public sealed class SkinFolderWatchTests : IDisposable
     public async Task AnEditToTheFollowedSkinIsOneReadAfterTheWritesSettle()
     {
         string folder = Folder(_user, "mine");
-        using SkinFolderWatch watch = Watch("mine");
+        // A quiet time well past the gaps between the writes: a CI runner
+        // that stalls one 20 ms delay past the usual 150 ms settle would
+        // otherwise split the burst into two reads.
+        using SkinFolderWatch watch = Watch("mine", TimeSpan.FromSeconds(1));
         Assert.Equal(2, watch.Watching);
         string file = Path.Combine(folder, "skin.json");
         for (int i = 0; i < 5; i++)
