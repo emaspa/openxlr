@@ -54,6 +54,11 @@ public sealed class WaveXlrMk1DeviceTests
     private sealed class FakeCard
     {
         public int Gain { get; set; } = 147;   // the owner's archive: about 73.5 dB cached
+        /// <summary>
+        /// Both switches: on the MK.1 the capture and playback switches are one
+        /// in the firmware, and setting either sets the other (issue #975).
+        /// Off silences the microphone and the headphones alike.
+        /// </summary>
         public string Capture { get; set; } = "on";
         public int Hp { get; set; } = 73;
         public List<(string Name, string Value)> Sets { get; } = [];
@@ -77,7 +82,7 @@ public sealed class WaveXlrMk1DeviceTests
                     string text = $"""
                         numid=3,iface=MIXER,name='PCM Playback Switch'
                           ; type=BOOLEAN,access=rw------,values=1
-                          : values=on
+                          : values={Capture}
                         numid=4,iface=MIXER,name='PCM Playback Volume'
                           ; type=INTEGER,access=rw---R--,values=2,min=0,max=120,step=0
                           : values={Hp},{Hp}
@@ -97,7 +102,7 @@ public sealed class WaveXlrMk1DeviceTests
                     switch (name)
                     {
                         case "Mic Capture Volume": Gain = int.Parse(args[4]); break;
-                        case "Mic Capture Switch": Capture = args[4]; break;
+                        case "Mic Capture Switch" or "PCM Playback Switch": Capture = args[4]; break;
                         case "PCM Playback Volume": Hp = int.Parse(args[4]); break;
                         default: Assert.Fail($"unexpected control {name}"); break;
                     }
@@ -140,8 +145,9 @@ public sealed class WaveXlrMk1DeviceTests
         Assert.Null(dev.ConnectionNote);
         DeviceState s = dev.ReadState();
         Assert.Equal(48, s.GainDb);
-        // The stale 73.5 dB the card cached is replaced by the block's 48 dB.
-        Assert.Equal([("Mic Capture Volume", "96"), ("Mic Capture Switch", "on"), ("PCM Playback Volume", "73")], card.Sets);
+        // The stale 73.5 dB the card cached is replaced by the block's 48 dB;
+        // the switch, already on, is left alone.
+        Assert.Equal([("Mic Capture Volume", "96"), ("PCM Playback Volume", "73")], card.Sets);
         Assert.Equal(1, card.Reads);   // the ranges, not the values
         Assert.Empty(usb.Writes);
 
@@ -149,7 +155,7 @@ public sealed class WaveXlrMk1DeviceTests
         dev.ReadState();
         Assert.Empty(card.Sets);
         Assert.Empty(usb.Writes);
-        Assert.StartsWith("card=5 given=gain=96 capture=on hp=73 ranges=", dev.DumpBlocks()["alsa"]);
+        Assert.StartsWith("card=5 given=gain=96 hp=73 ranges=", dev.DumpBlocks()["alsa"]);
     }
 
     [Fact]
@@ -161,8 +167,8 @@ public sealed class WaveXlrMk1DeviceTests
 
         usb.Config[4] = 1;                                                       // the mute pad
         BinaryPrimitives.WriteUInt16LittleEndian(usb.Config.AsSpan(0), 30 * 256);   // the dial
-        dev.ReadState();
-        Assert.Equal([("Mic Capture Volume", "60"), ("Mic Capture Switch", "off")], card.Sets);
+        Assert.True(dev.ReadState().Mute);
+        Assert.Equal([("Mic Capture Volume", "60")], card.Sets);
         Assert.Empty(usb.Writes);
 
         card.Sets.Clear();
@@ -173,7 +179,53 @@ public sealed class WaveXlrMk1DeviceTests
     }
 
     [Fact]
-    public void ADesktopMuteOrHeadphoneChangeReachesTheInterfaceEveryHalfSecond()
+    public void TheMuteNeverReachesTheCardSoTheHeadphonesKeepPlaying()
+    {
+        // Issue #975: the card's capture switch is also the headphones' switch.
+        (WaveXlrMk1Device dev, FakeUsb usb, FakeCard card, Clock clock) = Mirrored();
+        dev.ReadState();
+        card.Sets.Clear();
+
+        usb.Config[4] = 1;   // the mute pad
+        Assert.True(dev.ReadState().Mute);
+        dev.SetMute(false);
+        clock.Now += TimeSpan.FromSeconds(1);
+        Assert.False(dev.ReadState().Mute);
+        dev.SetMute(true);
+        clock.Now += TimeSpan.FromSeconds(1);
+        Assert.True(dev.ReadState().Mute);
+        Assert.Empty(card.Sets);
+        Assert.Equal("on", card.Capture);
+    }
+
+    [Fact]
+    public void ASwitchLeftOffIsTurnedOnOnceAtConnect()
+    {
+        // The sync in 0.2.3 to 0.9.9 turned the switch off with the mute pad,
+        // and WirePlumber restores it off at login.
+        var card = new FakeCard { Capture = "off" };
+        (WaveXlrMk1Device dev, FakeUsb usb, _, Clock clock) = Mirrored(card);
+        Assert.False(dev.ReadState().Mute);
+        Assert.Equal([("Mic Capture Switch", "on"), ("Mic Capture Volume", "96"), ("PCM Playback Volume", "73")], card.Sets);
+        Assert.Contains("capture switch found off and turned on", dev.DumpBlocks()["alsa"]);
+
+        // Turned off again on the desktop: left alone, and not taken as a mute.
+        card.Sets.Clear();
+        card.Capture = "off";
+        clock.Now += TimeSpan.FromSeconds(1);
+        Assert.False(dev.ReadState().Mute);
+        Assert.Empty(card.Sets);
+        Assert.Empty(usb.Writes);
+
+        // The next connect looks again.
+        dev.Connect();
+        dev.ReadState();
+        Assert.Contains(("Mic Capture Switch", "on"), card.Sets);
+        Assert.Equal("on", card.Capture);
+    }
+
+    [Fact]
+    public void ADesktopHeadphoneChangeReachesTheInterfaceEveryHalfSecond()
     {
         (WaveXlrMk1Device dev, FakeUsb usb, FakeCard card, Clock clock) = Mirrored();
         dev.ReadState();
@@ -189,8 +241,8 @@ public sealed class WaveXlrMk1DeviceTests
         DeviceState s = dev.ReadState();
         Assert.Single(usb.Writes);
         Assert.Equal(-10 * 256, BinaryPrimitives.ReadInt16LittleEndian(usb.Config.AsSpan(9)));
-        Assert.Equal(1, usb.Config[4]);
-        Assert.Equal((-10.0, true), (s.HpVolumeDb, s.Mute));
+        Assert.Equal(0, usb.Config[4]);
+        Assert.Equal((-10.0, false), (s.HpVolumeDb, s.Mute));
         Assert.Empty(card.Sets);
 
         clock.Now += TimeSpan.FromSeconds(1);
@@ -240,7 +292,7 @@ public sealed class WaveXlrMk1DeviceTests
         };
         (WaveXlrMk1Device dev, FakeUsb usb, _, _) = Mirrored(card);
         Assert.Equal(48, dev.ReadState().GainDb);
-        Assert.Equal([("Mic Capture Switch", "on"), ("PCM Playback Volume", "73")], card.Sets);
+        Assert.Equal([("PCM Playback Volume", "73")], card.Sets);
         Assert.Empty(usb.Writes);
     }
 
@@ -299,7 +351,7 @@ public sealed class WaveXlrMk1DeviceTests
 
         card.Fail = null;
         dev.ReadState();
-        Assert.Equal(3, card.Sets.Count);
+        Assert.Equal(2, card.Sets.Count);
         Assert.Empty(usb.Writes);
     }
 
