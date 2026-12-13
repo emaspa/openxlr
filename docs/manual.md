@@ -2785,8 +2785,9 @@ sudo dnf install openxlr-yabridge
 On NixOS, set `services.openxlr.yabridgePackage` to the flake's
 `openxlr-yabridge` package. On any other distribution, take the `.deb`,
 the `.rpm` or the `.pkg.tar.zst` from the
-[latest release](https://github.com/emaspa/openxlr/releases/latest), check
-it against `SHA256SUMS-yabridge.txt`, and install it by hand. The
+[0.9.9 release](https://github.com/emaspa/openxlr/releases/tag/v0.9.9),
+the last one to carry the frozen companion, check it against
+`SHA256SUMS-yabridge.txt`, and install it by hand. The
 companion has no provenance attestation, so the checksum only shows the
 download is not damaged ([release assets](releases.md)). The
 [package guide](../packaging/yabridge/README.md) covers building it
