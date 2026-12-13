@@ -1,3 +1,9 @@
+openxlr (0.9.10) resolute; urgency=medium
+
+  * On the original Wave XLR the mute pad no longer silences the headphones: the mute stays on the interface instead of the card's shared mute switch, and a switch an earlier release left off is turned back on at connect (#975).
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Sun, 13 Dec 2026 03:33:51 +0000
+
 openxlr (0.9.9) resolute; urgency=medium
 
   * Per-app routing keeps working when pw-dump is older than the PipeWire server and writes params without a key, as the Flatpak's tools did on a PipeWire 1.6 host while a screencast ran (#969).

@@ -12,7 +12,7 @@
 %global deepfilter_version 0.5.6
 
 Name:           openxlr
-Version: 0.9.9
+Version: 0.9.10
 Release:        1%{?dist}
 Summary:        Linux Wave Link replacement for Elgato XLR interfaces and Wave microphones
 # OpenXLR is GPL-3.0-only. The native helper links RNNoise (BSD-3-Clause),
@@ -280,6 +280,9 @@ MSG
 %{_datadir}/gnome-shell/extensions/openxlr-focus@emaspa.github.com/
 
 %changelog
+* Sun Dec 13 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.10-1
+- On the original Wave XLR the mute pad no longer silences the headphones: the mute stays on the interface instead of the card's shared mute switch, and a switch an earlier release left off is turned back on at connect (#975).
+
 * Mon Dec 07 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.9-1
 - Per-app routing keeps working when pw-dump is older than the PipeWire server and writes params without a key, as the Flatpak's tools did on a PipeWire 1.6 host while a screencast ran (#969).
 - The Flatpak builds PipeWire 1.6.12 and WirePlumber 0.5.19.
