@@ -13,10 +13,16 @@ workflow of this repository.
 | `com.emaspa.openxlr.sdPlugin.zip` | `SHA256SUMS-plugin.txt` | `release-addons.yml` |
 | `openxlr-browser-<version>.tar.gz` | `SHA256SUMS-browser.txt` | `release-addons.yml` |
 | `openxlr-<version>-x86_64.flatpak` | `SHA256SUMS-flatpak.txt` | None, built and uploaded by hand |
-| `openxlr-yabridge` packages and source | `SHA256SUMS-yabridge.txt` | None, built by the [Optional Windows bridge workflow](https://github.com/emaspa/openxlr/actions/workflows/yabridge.yml) and uploaded by hand |
 
 Releases up to 0.9.1 carry the deck plugin zip and the browser companion
 without a checksum file or an attestation. They were made by hand.
+
+Releases up to 0.9.9 also carry the `openxlr-yabridge` packages and their
+source, with `SHA256SUMS-yabridge.txt` and no attestation. The companion
+is frozen at 5.1.1.54-4 since OpenXLR's own Windows plugin host became the
+default, so later releases leave it out; it stays in the AUR, the PPA,
+the COPR repository and on
+[the 0.9.9 release](https://github.com/emaspa/openxlr/releases/tag/v0.9.9).
 
 The deck plugin is the only zip on a release. OpenDeck offers every zip
 on the latest release as a plugin, which is why the browser companion is a
@@ -58,9 +64,8 @@ sha256sum -c --ignore-missing SHA256SUMS-deb.txt
 A checksum file sits on the same release as the file it lists, so it only
 shows that the download is complete and undamaged. It does not show who
 made the file, since anyone who could replace the asset could replace the
-checksum file too. For the Flatpak bundle and the `openxlr-yabridge`
-packages, which have no attestation, the checksum is the only check a
-release offers.
+checksum file too. For the Flatpak bundle, which has no attestation, the
+checksum is the only check a release offers.
 
 ### Rebuilding the add-ons from the tag
 
@@ -92,9 +97,8 @@ maintainer's steps for the GitHub release:
    `OpenXLR <version>`; the others attach to it. Fill in the notes with
    `gh release edit v<version> --notes-file <file>`. Do not create a second
    release for the tag.
-4. Attach the hand-built assets to the draft: the Flatpak bundle with
-   `SHA256SUMS-flatpak.txt`, and the `openxlr-yabridge` files with
-   `SHA256SUMS-yabridge.txt`.
+4. Attach the hand-built asset to the draft: the Flatpak bundle with
+   `SHA256SUMS-flatpak.txt`.
 5. When the three workflows have passed, check the draft's asset list, then
    verify one asset of each workflow with the commands above.
 6. Publish the draft.

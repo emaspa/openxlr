@@ -79,10 +79,12 @@ sudo dnf install openxlr-yabridge   # Fedora 44, from the COPR repository
 On NixOS, set `services.openxlr.yabridgePackage` to the flake's
 `openxlr-yabridge` package.
 
-Every release also carries the packages themselves, next to a
-`SHA256SUMS-yabridge.txt` to check them against. They are uploaded by
-hand with no provenance attestation, so the checksum only guards against a
-damaged download ([release assets](../../docs/releases.md)). The
+Releases up to [0.9.9](https://github.com/emaspa/openxlr/releases/tag/v0.9.9)
+also carry the packages themselves, next to a `SHA256SUMS-yabridge.txt`
+to check them against. The companion is frozen, so later releases leave
+them out. They were uploaded by hand with no provenance attestation, so
+the checksum only guards against a damaged download
+([release assets](../../docs/releases.md)). The
 [Optional Windows bridge workflow](https://github.com/emaspa/openxlr/actions/workflows/yabridge.yml)
 builds the same set from any branch, for review.
 
