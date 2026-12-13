@@ -97,8 +97,9 @@ Wave XLR: gain, mute, headphone volume, low impedance, phantom power,
 ClipGuard and the direct monitor balance, shown as the crossfade.
 ClipGuard and the balance follow another project's map of the unit and
 are not yet checked on an MK.1. The desktop's volume controls follow the
-interface's gain, mute and headphone level and can set the mute and
-headphone level; this is not yet checked on an MK.1 either.
+interface's gain and headphone level and can set the headphone level;
+this is not yet checked on an MK.1 either. The mute stays on the
+interface: the card's mute switch also silences the headphones.
 
 Wave:3: gain (0 to 40 dB), mute, ClipGuard, headphone volume and the
 direct monitor balance, shown as the crossfade; the low cut is the

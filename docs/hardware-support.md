@@ -236,13 +236,24 @@ and 'PCM Playback Volume', the controls a desktop's sound settings and
 WirePlumber's restore at login act on. The kernel caches their values and
 never reads them back from the interface. An owner's archive showed the
 card's capture volume, which spans 0 to 75 dB, cached at about 74 dB while
-the config block read 48 dB. The backend keeps the card in step with
-the block as it does on the Wave:3: a change in the block (the dial, the
-mute pad, a write from OpenXLR) goes to the card on the next poll, and
-every half second a mute or headphone level changed on the card goes into
-the block. The gain only goes from the block to the card. Each control's
-range is read from the card at connect, and a control the card lacks or
-reports with an empty range is left alone. Whether the MK.1's firmware
+the config block read 48 dB. The backend keeps the card's two levels in
+step with the block much as it does on the Wave:3: a gain or headphone
+level changed in the block (the dial, a write from OpenXLR) goes to the
+card on the next poll, and every half second a headphone level changed on
+the card goes into the block. The gain only goes from the block to the
+card. Each control's range is read from the card at connect, and a
+control the card lacks or reports with an empty range is left alone.
+
+The mute is not synced. On an MK.1 the card's 'Mic Capture Switch' and
+'PCM Playback Switch' are one switch in the firmware. An owner turned the
+playback switch on with `amixer` and the capture switch came on with it.
+Releases 0.2.3 to 0.9.9 copied the mute pad to the card, so a tap on the
+pad silenced the headphones too
+([#975](https://github.com/emaspa/openxlr/issues/975)). The mute now stays
+in the config block. Those releases could leave the capture switch off,
+and WirePlumber restores it off at login, so the backend turns a switch it
+finds off at connect back on once. The diagnostics dump's `alsa` line
+says when it did. Whether the MK.1's firmware
 applies a gain written through the card, as the XLR Dock's does, has not
 been checked on an MK.1. Without its card, or without `amixer`, the
 interface is still driven, and the diagnostics dump gives the reason on
@@ -253,7 +264,7 @@ its `alsa` line.
 | Gain, mute | verified | community tester; scale is 256 raw units per dB ([openwave PR #8](https://github.com/rikkichy/openwave/pull/8) measured it on the shared protocol) |
 | Headphone volume, low impedance | verified | community tester |
 | Phantom 48V | verified | config byte 6, found by [openwave PR #8](https://github.com/rikkichy/openwave/pull/8) against the MK.1's own 48V LED; the same byte is verified on the XLR Dock. Confirmed by a community tester on a MK.1 after the first run |
-| Desktop volume controls | coded | the card's three controls kept in step with the config block, as on the Wave:3; see above. Not yet checked on an MK.1 |
+| Desktop volume controls | coded | the card's gain and headphone level kept in step with the config block, as on the Wave:3; the mute switch is left out because it also switches the headphones ([#975](https://github.com/emaspa/openxlr/issues/975)); see above. Not yet checked on an MK.1 |
 | ClipGuard | coded | config byte 5, 0x01 on, which a unit reads at power-on. From [wavexlr-linux](https://github.com/paulherter/wavexlr-linux), whose author tested it on an MK.1; not yet checked with OpenXLR. Taken as hardware, so the submixer's limiter is not offered |
 | Mic/PC crossfade | coded | config bytes 12 and 13, a Q8.8 percent word for the microphone's share of the headphones, 0 (the computer alone) at power-on, from the same project. Mapped to the crossfade as on the Wave:3, half a percent per crossfade unit. Not yet checked with OpenXLR. A last-settings snapshot or profile saved before OpenXLR read these two bytes leaves them as the unit has them |
 | Hardware low cut | unmapped | Wave Link exposes it; its offset is unknown. The submixer's low cut is offered instead |

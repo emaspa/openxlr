@@ -6047,6 +6047,49 @@ yourself:
 
 Delete the file and restart WirePlumber to go back.
 
+<a name="mk1-mute"></a>
+### 5.13 Muting the original Wave XLR silences its headphones
+
+On the original Wave XLR (MK.1) the kernel shows two mute switches, one
+for the microphone and one for the headphones, but the unit treats them as
+one. OpenXLR's mute and the mute pad stay on the interface and never touch
+those switches. When the interface connects, OpenXLR turns the
+microphone's switch back on if it finds it off. A mute from the desktop's
+sound settings or a keyboard's microphone mute key still goes to the
+switch and silences the headphones too. Mute from OpenXLR or the pad
+instead, or stop the desktop using the card's switches:
+
+1. Create `~/.config/wireplumber/wireplumber.conf.d/60-wave-xlr-soft-mixer.conf`:
+
+   ```
+   monitor.alsa.rules = [
+     {
+       matches = [
+         { device.vendor.id = "0x0fd9", device.product.id = "0x007d" }
+       ]
+       actions = {
+         update-props = {
+           api.alsa.soft-mixer = true
+         }
+       }
+     }
+   ]
+   ```
+
+2. Restart WirePlumber. Every audio device stops for a moment:
+
+   ```sh
+   systemctl --user restart wireplumber
+   ```
+
+3. Check: muting the Wave XLR's microphone in the desktop's sound settings
+   leaves the headphones playing.
+
+The desktop's volume sliders for the Wave XLR then change PipeWire's
+volume instead of the interface's; OpenXLR's gain and headphone sliders
+still drive the interface. Delete the file and restart WirePlumber to go
+back.
+
 <a name="files"></a>
 ## 6. Files and services
 
@@ -6100,6 +6143,7 @@ settings. See
 | `/usr/share/wireplumber/wireplumber.conf.d/50-xlr-dock-capture-hold.conf`, `52-openxlr-mk1-capture-hold.conf`, `53-openxlr-wave3-capture-hold.conf` | installed by the packages: keep the capture of the XLR Dock, the original Wave XLR, the Wave:3 and the Wave:3 MK.2 running, and make it the audio clock off pro-audio ([section 5.2](#dock-silent)) |
 | `~/.config/wireplumber/wireplumber.conf.d/57-openxlr-clock.conf` | the audio clock picked in Options → Audio → AUDIO, written and deleted by the daemon; not in the Flatpak ([section 5.12](#garbled-mic)) |
 | `~/.config/wireplumber/wireplumber.conf.d/56-openxlr-clock.conf` | not installed: a rule you write by hand to make an interface the audio clock, the Flatpak's way ([section 5.12](#garbled-mic)) |
+| `~/.config/wireplumber/wireplumber.conf.d/60-wave-xlr-soft-mixer.conf` | not installed: a rule you write by hand so a desktop mute on the original Wave XLR leaves its headphones playing ([section 5.13](#mk1-mute)) |
 | `/usr/share/wireplumber/wireplumber.conf.d/55-openxlr-wave3-mk2-playback.conf` | installed by the packages: opens the Wave:3 MK.2's headphones in the unit's float format ([section 5.2](#dock-silent)) |
 | `/usr/share/wireplumber/wireplumber.conf.d/51-openxlr-pro-raw-names.conf` | installed by the packages: names the Wave XLR Pro's raw multichannel nodes for what they are, so volume applets do not list them like OpenXLR's mixes |
 | `/usr/share/wireplumber/main.lua.d/54-openxlr-owned-state.lua` | installed by the `.deb` where WirePlumber is 0.4: keeps desktop state off OpenXLR's own nodes ([section 5.9](#quiet-mixes)) |

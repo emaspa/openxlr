@@ -47,13 +47,21 @@ namespace OpenXLR.Core.Devices;
 /// the card's capture volume spanning 0 to 75 dB while the block read 48 dB,
 /// so the two had drifted apart. The kernel caches those values and never
 /// reads them back, so the block stays the one source of truth and the card
-/// is kept in step with it as on the Wave:3 (<see cref="Wave3Device"/>):
-/// every change seen in the block (the dial, the mute pad, a write from
-/// OpenXLR) is written to the card, and every half second the card's mute
-/// and headphone level are read back and a change made there by something
-/// else is written into the block. The gain only goes from the block to the
+/// is kept in step with it much as on the Wave:3 (<see cref="Wave3Device"/>):
+/// a gain or headphone level seen in the block (the dial, a write from
+/// OpenXLR) is written to the card, and every half second the card's
+/// headphone level is read back and a change made there by something else
+/// is written into the block. The gain only goes from the block to the
 /// card. Each control's range and dB span are read from the card once per
-/// connect rather than assumed, because no MK.1 amixer dump is public.
+/// connect rather than assumed.
+///
+/// The mute is left out of the sync. On an MK.1 the card's 'Mic Capture
+/// Switch' and 'PCM Playback Switch' are one switch in the firmware: an
+/// owner turned the playback switch on with amixer and the capture switch
+/// came on with it (issue #975), so giving the card the mute pad's state
+/// silenced the headphones too. The mute stays in the block alone. A switch
+/// found off at connect, as the sync in 0.2.3 to 0.9.9 could leave it and
+/// WirePlumber then restore it, is turned on once.
 /// </summary>
 public abstract class Mk1ClassProtocolDevice : IAudioDevice
 {
@@ -100,13 +108,13 @@ public abstract class Mk1ClassProtocolDevice : IAudioDevice
     private readonly Func<DateTime> _now;
 
     // The ALSA card kept in step with the block, -1 without one; the two
-    // level controls' ranges and whether the card has the mute switch, read
-    // once after a connect (null until then); the values
-    // the card was last given or last read at; when the card was last read;
-    // the last mirror failure.
+    // level controls' ranges, read once after a connect (null until then);
+    // whether that read found the capture switch off and turned it on; the
+    // values the card was last given or last read at; when the card was last
+    // read; the last mirror failure.
     private int _card = -1;
     private Dictionary<string, AlsaRange>? _ranges;
-    private bool _hasMute;
+    private bool _switchCleared;
     private AlsaValues? _mirrored;
     private DateTime _alsaReadAt;
     private string? _mirrorError;
@@ -121,10 +129,10 @@ public abstract class Mk1ClassProtocolDevice : IAudioDevice
     }
 
     /// <summary>
-    /// The three controls in the card's own units, and the microphone muted.
-    /// -1 and null for one the card has not been given or does not have.
+    /// The two level controls in the card's own units, -1 for one the card
+    /// has not been given or does not have.
     /// </summary>
-    internal readonly record struct AlsaValues(int Gain, bool? Mute, int Hp);
+    internal readonly record struct AlsaValues(int Gain, int Hp);
 
     /// <summary>The transport, amixer (null leaves the card alone), the card lookup and the clock.</summary>
     private protected Mk1ClassProtocolDevice(IUsbTransport usb, Func<IReadOnlyList<string>, ProcessResult>? amixer,
@@ -152,6 +160,7 @@ public abstract class Mk1ClassProtocolDevice : IAudioDevice
         {
             _card = -1;
             _ranges = null;
+            _switchCleared = false;
             _mirrored = null;
             _mirrorError = null;
             ConnectionNote = null;
@@ -255,14 +264,15 @@ public abstract class Mk1ClassProtocolDevice : IAudioDevice
 
     /// <summary>
     /// One step of keeping the card in step with the block (see the class
-    /// summary). The first step after a connect reads the card's ranges and
-    /// gives it all three; after that a control the block changed is written
-    /// to the card, which wins over a read of the card in the same step, and
-    /// otherwise, once the read is due, a mute or headphone level the card
-    /// holds that differs from what it was last given is written into
-    /// <paramref name="c"/> and the device. An amixer failure leaves that
-    /// control to the next step and is kept for the diagnostics dump; a
-    /// failed block write throws, as any block write does.
+    /// summary). The first step after a connect reads the card's ranges,
+    /// turns its capture switch on if it is off, and gives it both levels;
+    /// after that a level the block changed is written to the card, and
+    /// otherwise, once the read is due, a headphone level the card holds
+    /// that differs from what it was last given is written into
+    /// <paramref name="c"/> and the device. The mute is never written to the
+    /// card nor taken from it. An amixer failure leaves that control to the
+    /// next step and is kept for the diagnostics dump; a failed block write
+    /// throws, as any block write does.
     /// </summary>
     private void MirrorLocked(byte[] c)
     {
@@ -271,51 +281,39 @@ public abstract class Mk1ClassProtocolDevice : IAudioDevice
             string? contents = null;
             if (!TryAlsa(() => contents = Amixer("contents"))) return;
             _ranges = ParseRanges(contents!);
-            _hasMute = Wave3Device.ParseContents(contents!).ContainsKey(MuteCtl);
+            if (Wave3Device.ParseContents(contents!).TryGetValue(MuteCtl, out string? sw) && sw == "off")
+                _switchCleared = TryAlsa(() => Cset(MuteCtl, "on"));
         }
         DateTime now = _now();
         if (_mirrored is null) _alsaReadAt = now;
-        AlsaValues seen = _mirrored ?? new(-1, null, -1);
+        AlsaValues seen = _mirrored ?? new(-1, -1);
         AlsaValues block = ToAlsa(c, _ranges);
         AlsaValues next = seen;
-        bool gainOut = block.Gain >= 0 && block.Gain != seen.Gain, muteOut = _hasMute && block.Mute != seen.Mute,
-            hpOut = block.Hp >= 0 && block.Hp != seen.Hp;
+        bool gainOut = block.Gain >= 0 && block.Gain != seen.Gain, hpOut = block.Hp >= 0 && block.Hp != seen.Hp;
         if (gainOut && TryAlsa(() => Cset(GainCtl, block.Gain.ToString(CultureInfo.InvariantCulture)))) next = next with { Gain = block.Gain };
-        if (muteOut && TryAlsa(() => Cset(MuteCtl, block.Mute == true ? "off" : "on"))) next = next with { Mute = block.Mute };
         if (hpOut && TryAlsa(() => Cset(HpCtl, block.Hp.ToString(CultureInfo.InvariantCulture)))) next = next with { Hp = block.Hp };
 
-        if ((!muteOut || !hpOut) && now - _alsaReadAt >= AlsaReadInterval)
+        if (!hpOut && now - _alsaReadAt >= AlsaReadInterval && _ranges.TryGetValue(HpCtl, out AlsaRange hpRange))
         {
             _alsaReadAt = now;
             Dictionary<string, string>? card = null;
-            if (TryAlsa(() => card = Wave3Device.ParseContents(Amixer("contents"))))
+            if (TryAlsa(() => card = Wave3Device.ParseContents(Amixer("contents")))
+                && card!.TryGetValue(HpCtl, out string? hp)
+                && int.TryParse(hp.Split(',')[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int level)
+                && level >= hpRange.Min && level <= hpRange.Max && level != seen.Hp)
             {
-                bool edited = false;
-                if (_hasMute && !muteOut && card!.TryGetValue(MuteCtl, out string? sw) && sw is "on" or "off" && (sw == "off") != seen.Mute)
-                {
-                    c[OffMute] = sw == "off" ? (byte)1 : (byte)0;
-                    next = next with { Mute = sw == "off" };
-                    edited = true;
-                }
-                if (!hpOut && _ranges.TryGetValue(HpCtl, out AlsaRange hpRange) && card!.TryGetValue(HpCtl, out string? hp)
-                    && int.TryParse(hp.Split(',')[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int level)
-                    && level >= hpRange.Min && level <= hpRange.Max && level != seen.Hp)
-                {
-                    short word = (short)(Math.Clamp(hpRange.ToDb(level), HpMinDb, HpMaxDb) * 256);
-                    BinaryPrimitives.WriteInt16LittleEndian(c.AsSpan(OffHpVol), word);
-                    next = next with { Hp = level };
-                    edited = true;
-                }
-                if (edited) Write(BlockConfig, c);
+                short word = (short)(Math.Clamp(hpRange.ToDb(level), HpMinDb, HpMaxDb) * 256);
+                BinaryPrimitives.WriteInt16LittleEndian(c.AsSpan(OffHpVol), word);
+                next = next with { Hp = level };
+                Write(BlockConfig, c);
             }
         }
         _mirrored = next;
     }
 
-    /// <summary>The block's three controls in the card's units; -1 for a level control the card does not have.</summary>
+    /// <summary>The block's two levels in the card's units; -1 for one the card does not have.</summary>
     internal static AlsaValues ToAlsa(ReadOnlySpan<byte> c, IReadOnlyDictionary<string, AlsaRange> ranges)
         => new(ranges.TryGetValue(GainCtl, out AlsaRange gain) ? gain.ToRaw(GainDb(c)) : -1,
-            c[OffMute] != 0,
             ranges.TryGetValue(HpCtl, out AlsaRange hp) ? hp.ToRaw(HpDb(c)) : -1);
 
     private static readonly Regex RangeEntry = new(
@@ -423,7 +421,8 @@ public abstract class Mk1ClassProtocolDevice : IAudioDevice
         {
             blocks["alsa"] = _card < 0
                 ? (_mirrorError is string why ? $"not mirrored: {why}" : "not mirrored")
-                : $"card={_card} given={(_mirrored is AlsaValues m ? $"gain={m.Gain} capture={(m.Mute is bool muted ? (muted ? "off" : "on") : "?")} hp={m.Hp}" : "nothing yet")}"
+                : $"card={_card} given={(_mirrored is AlsaValues m ? $"gain={m.Gain} hp={m.Hp}" : "nothing yet")}"
+                    + (_switchCleared ? " capture switch found off and turned on" : "")
                     + (_ranges is { } r ? $" ranges={string.Join(' ', r.Select(p => FormattableString.Invariant($"'{p.Key}'={p.Value.Min}..{p.Value.Max}:{p.Value.MinDb:0.##}..{p.Value.MaxDb:0.##}dB")))}" : "")
                     + (_mirrorError is string error ? $" last error: {error}" : "");
         }
