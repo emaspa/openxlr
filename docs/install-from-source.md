@@ -40,7 +40,7 @@ The native editor tests additionally use Xvfb and xauth.
 
 ```sh
 # Arch Linux, CachyOS and Omarchy
-sudo pacman -S --needed dotnet-sdk aspnet-runtime pipewire pipewire-pulse wireplumber libusb libpulse alsa-utils glib2 xdg-utils gdk-pixbuf2 librsvg xorg-xprop
+sudo pacman -S --needed dotnet-sdk-10.0 aspnet-runtime-10.0 pipewire pipewire-pulse wireplumber libusb libpulse alsa-utils glib2 xdg-utils gdk-pixbuf2 librsvg xorg-xprop
 # optional: software ClipGuard for the XLR Dock, and LV2 plugins for inserts
 sudo pacman -S --needed swh-plugins lilv lsp-plugins-lv2
 # native host and editor test dependencies (rust, or rustup with a toolchain)
