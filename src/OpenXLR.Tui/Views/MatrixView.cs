@@ -28,7 +28,7 @@ internal sealed class MatrixView : View
             return;
         }
 
-        List<MixEntry> mixes = state.Mixer.Mixes;
+        List<MixEntry> mixes = state.Mixer.ShownMixes;
         List<ChannelEntry> channels = state.Mixer.Shown;
         if (mixes.Count == 0 || channels.Count == 0)
         {
@@ -185,7 +185,7 @@ internal sealed class MatrixView : View
     {
         Snapshot? state = State(app);
         if (state is null) return false;
-        List<MixEntry> mixes = state.Mixer.Mixes;
+        List<MixEntry> mixes = state.Mixer.ShownMixes;
         List<ChannelEntry> channels = state.Mixer.Shown;
         if (mixes.Count == 0) return false;
 

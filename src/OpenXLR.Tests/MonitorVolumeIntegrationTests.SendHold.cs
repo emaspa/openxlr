@@ -91,8 +91,8 @@ public sealed partial class MonitorVolumeIntegrationTests
             MixerState state = mixer.Snapshot();
             var legs = Legs();
             var off = new List<string>();
-            foreach (ChannelStatus channel in state.Channels)
-                foreach (MixStatus mix in state.Mixes)
+            foreach (ChannelStatus channel in state.Channels.Where(c => c.Present))
+                foreach (MixStatus mix in state.Mixes.Where(m => m.Present))
                 {
                     double gain = channel.Levels[mix.Id] * (channel.Volume ?? 1);
                     bool muted = channel.MutedIn.Contains(mix.Id);

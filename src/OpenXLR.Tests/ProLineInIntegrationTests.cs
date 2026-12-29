@@ -55,6 +55,7 @@ public sealed partial class MonitorVolumeIntegrationTests
 
     private static bool AllFed(Mixer mixer, params string[] strips)
     {
+        mixer.SyncPresentNodes();   // as the sweep does, before the feeds
         mixer.EnsureInputFeeds();
         return strips.All(strip => IncomingRouteLinks($"OpenXLR_ch_{strip}").Length == 2);
     }

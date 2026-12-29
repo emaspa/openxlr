@@ -215,6 +215,12 @@ modules or custom drivers:
   wired by capture-channel pair (XLR 1 = pair 0, XLR 2 = pair 1, Line
   In/USB Aux = pair 2); the Aux mix feeds the device's aux return pair
   so the hardware forwards it to the USB Aux port.
+- XLR 2, Aux In, Line In and the Aux mix have nodes only while the
+  connected unit has the hardware, a source is bound to XLR 2, or an
+  output is fed from the Aux mix. The layout always holds them. The sweep
+  loads and unloads their nodes (`PresentNodes.cs`) without rebuilding the
+  others, because each extra sink and send costs time whenever an
+  application opens a stream.
 - Each mix in an output's feed is a direct port link from the mix's
   monitor into that output, and PipeWire sums what arrives on one port,
   so a feed of several mixes costs no node. Outputs on one hardware bus

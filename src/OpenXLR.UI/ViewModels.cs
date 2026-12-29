@@ -1962,6 +1962,10 @@ public sealed partial class MainViewModel : ViewModelBase
         Inserts2.MicSetup.Apply(mixer["soundCheck"]);
         bool auxAudible = mixer["monitorFeeds"] is JsonObject monitorFeeds && monitorFeeds.Any(
             feed => (feed.Value?.GetValue<string>() ?? "").Split('+').Contains("auxout"));
+        // The daemon says whether the Aux mix has anything to play into; an
+        // older one does not, and then the device's port decides.
+        bool auxPresent = (mixer["mixes"] as JsonArray)?.FirstOrDefault(m => m?["id"]?.GetValue<string>() == "auxout")?["present"]?.GetValue<bool>()
+            ?? (!DeviceConnected || CapOutputRouting || auxAudible);
 
         if (mixer["mixes"] is JsonArray mixes)
         {
@@ -1985,8 +1989,8 @@ public sealed partial class MainViewModel : ViewModelBase
             // the same rule below, once the channels have synced.
             foreach (MixViewModel mv in Mixes.Where(mv => mv.IsAuxPort))
             {
-                mv.AuxPortAvailable = !DeviceConnected || CapOutputRouting;
-                mv.Visible = mv.AuxPortAvailable || auxAudible;
+                mv.AuxPortAvailable = DeviceConnected ? CapOutputRouting : auxPresent;
+                mv.Visible = auxPresent;
             }
 
             foreach (MixViewModel mv in Mixes)
@@ -2024,7 +2028,7 @@ public sealed partial class MainViewModel : ViewModelBase
             {
                 c.Visible = c.Present;
                 foreach (SendViewModel send in c.Sends.Where(s => s.MixId == "auxout"))
-                    send.Visible = !DeviceConnected || CapOutputRouting || auxAudible;
+                    send.Visible = auxPresent;
             }
             RefreshChannelPresentation();
             RefreshBindings();

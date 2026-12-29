@@ -45,7 +45,7 @@ public sealed partial class Mixer
     private List<string> RestoreLostLegsLocked(HashSet<string> missing)
     {
         foreach (ChannelDefinition channel in _config.Channels)
-            if (!_combineModules.ContainsKey(channel.Id)) missing.Add(channel.Id);
+            if (!_combineModules.ContainsKey(channel.Id) && !_dormantChannels.Contains(channel.Id)) missing.Add(channel.Id);
         foreach (string channel in _legMissing.Keys.Where(c => !missing.Contains(c)).ToList()) _legMissing.Remove(channel);
         foreach (string channel in missing) _legMissing[channel] = _legMissing.GetValueOrDefault(channel) + 1;
         List<string> due = [.. _legMissing.Where(e => e.Value >= LegMissingSweeps).Select(e => e.Key)];
@@ -58,7 +58,7 @@ public sealed partial class Mixer
         {
             _legMissing.Remove(id);
             if (_config.Channels.FirstOrDefault(c => c.Id == id) is not { } channel) continue;
-            string[] mixes = [.. _config.Mixes.Select(m => m.Id).Where(mix => _cells.Contains(Cell(id, mix)))];
+            string[] mixes = [.. LiveMixesLocked().Select(m => m.Id).Where(mix => _cells.Contains(Cell(id, mix)))];
             List<long> recent = _legReloads.TryGetValue(id, out List<long>? times) ? times : _legReloads[id] = [];
             recent.RemoveAll(at => now - at >= (long)LegReloadWindow.TotalMilliseconds);
             if (mixes.All(mix => _legIndex.TryGetValue(Cell(id, mix), out int index) && legs.ContainsKey(index) && !mislinked.Contains(index))

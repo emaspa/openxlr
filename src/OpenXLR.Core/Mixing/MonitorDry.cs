@@ -115,6 +115,7 @@ public sealed partial class Mixer
     /// </summary>
     private bool DryWantedLocked(ChannelDefinition channel)
         => _built && _dryMonitors.Any(m => MonitorMixLocked(m) is not null) && CarriesMicrophoneStage(channel) && ChannelPresentLocked(channel)
+            && !_dormantChannels.Contains(channel.Id)
             && !(_soundCheck is not null && _soundCheckChannel == channel.Id);
 
     /// <summary>Whether the dry route carries this channel's send into this mix, and the channel's own send is held closed for it.</summary>

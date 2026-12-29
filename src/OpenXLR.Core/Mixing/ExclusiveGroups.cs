@@ -237,7 +237,7 @@ public sealed partial class Mixer
     {
         if (masters)
             foreach (string mix in mixes)
-                if (MixLocked(mix) is { } sink)
+                if (!_dormantMixes.Contains(mix) && MixLocked(mix) is { } sink)
                 {
                     _pw.SetSinkVolume(sink.SinkName, _mixVolume.GetValueOrDefault(mix, 1));
                     _pw.SetSinkMuted(sink.SinkName, _mixMuted.Contains(mix));

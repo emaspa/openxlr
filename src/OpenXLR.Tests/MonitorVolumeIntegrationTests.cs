@@ -467,6 +467,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         var pw = new PipeWireAdapter();
         using var registry = pw.WatchGraph();
         using var mixer = new Mixer(pw);
+        mixer.SetAttached(true);   // a unit with every input and the USB Aux port
         pw.CreateNullSink("test_master_output", "Test master output");
         var config = MonitorConfig();
         mixer.Build(config with

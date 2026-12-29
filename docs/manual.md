@@ -214,6 +214,10 @@ aux stage and the Line In, so on every other model the UI, the terminal
 mixer and the Omarchy bar leave those strips out rather than offering a
 fader that reaches nothing. Line In also needs the Pro's capture source in
 its 18-channel layout; on a source with fewer channels it stays hidden.
+A strip left out has no PipeWire device either. The Aux mix has one only if
+the interface has the USB Aux port or you play that mix on an output. Windows
+games under Proton open a stream on every device when they start, so unused
+ones would delay the launch.
 The channels keep their levels, so plugging a Pro back in brings them back
 as they were. While no interface is connected the strips stay as the last
 one left them. Until one has connected since the daemon started, XLR 2,
