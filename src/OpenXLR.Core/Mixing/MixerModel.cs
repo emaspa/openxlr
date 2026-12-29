@@ -323,6 +323,12 @@ public sealed partial record MixStatus(string Id, string Name, double Volume, bo
     public bool Deletable { get; init; }
 
     /// <summary>
+    /// False for the Aux mix while the unit has no USB Aux port and no output
+    /// is fed from the mix: it has no PipeWire sink then, and keeps its levels.
+    /// </summary>
+    public bool Present { get; init; } = true;
+
+    /// <summary>
     /// Whether this monitor mix hears the microphones dry, before their
     /// software effects (<c>setMonitorDry</c>); null on every other mix.
     /// </summary>

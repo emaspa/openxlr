@@ -242,6 +242,7 @@ public sealed partial class Mixer
     /// </summary>
     private bool ReplaceMixEqLocked(MixDefinition mix)
     {
+        if (_dormantMixes.Contains(mix.Id)) return false;   // started when its sink is loaded
         SoftwareEqBackend? old = _mixEqStages.GetValueOrDefault(mix.Id);
         PortLink? into = null;
         SoftwareEqBackend? stage = MixEqRunLocked(mix.Id).Enabled ? StartMixEqStageLocked(mix, out into) : null;

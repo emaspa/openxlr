@@ -44,6 +44,9 @@ internal sealed record MixEntry
     public bool? Deletable { get; init; }
     public bool IsDeletable => Deletable ?? IsEditable;
 
+    /// <summary>False for the Aux mix while nothing can play it; an older daemon does not say, which means present.</summary>
+    public bool Present { get; init; } = true;
+
     /// <summary>A monitor mix goes to 150%, everything else to 100%.</summary>
     public double Ceiling => Kind == "monitor" ? 1.5 : 1.0;
 
@@ -680,15 +683,21 @@ internal sealed record MixerSnapshot
     [JsonIgnore]
     public List<ChannelEntry> Strips => _strips ??= [.. Shown.Where(channel => !channel.Appearance.Hidden)];
 
+    private List<MixEntry>? _shownMixes;
+
+    /// <summary>The mixes worth drawing: every one with something to play into.</summary>
+    [JsonIgnore]
+    public List<MixEntry> ShownMixes => _shownMixes ??= [.. Mixes.Where(mix => mix.Present)];
+
     private List<MixEntry>? _masters;
 
     /// <summary>
-    /// The mixes the mixer tab draws a master and sends for: every mix less
-    /// those hidden in the layout editor. The matrix still lists a hidden
+    /// The mixes the mixer tab draws a master and sends for: every shown mix
+    /// less those hidden in the layout editor. The matrix still lists a hidden
     /// mix, so its master and the sends into it stay within reach.
     /// </summary>
     [JsonIgnore]
-    public List<MixEntry> Masters => _masters ??= [.. Mixes.Where(mix => !mix.Appearance.Hidden)];
+    public List<MixEntry> Masters => _masters ??= [.. ShownMixes.Where(mix => !mix.Appearance.Hidden)];
     public List<string> MonitorOutputs { get; init; } = [];
     public Dictionary<string, string> MonitorFeeds { get; init; } = [];
     /// <summary>The selected Bluetooth outputs whose link comes down while their feed is silent; empty from an older daemon.</summary>

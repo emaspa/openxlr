@@ -1011,6 +1011,9 @@ public sealed partial class MixerService : IHostedService, IDisposable
         // Before the build, so the meters start with the force.
         _mixer.SetBlockSize(saved?.BlockSize);
         UpdateInputDeviceHint();
+        // And the jacks it has, so the build loads no node for one it lacks.
+        OpenXLR.Core.Devices.DeviceCapabilities? jacks = _devices.ActiveCapabilities;
+        _mixer.SetInputJacks(jacks?.XlrInputs, jacks?.AuxInput, jacks?.LineInput);
         // The saved masters go into the build, so a recorded mix saved muted
         // never plays between its sink appearing and the settings below.
         _mixer.Build(MixerConfig.FromSettings(saved).WithSavedMasters(saved), output);
@@ -1230,6 +1233,9 @@ public sealed partial class MixerService : IHostedService, IDisposable
                 _mixer.SetClipGuardApplicable(!(_devices.ActiveCapabilities?.ClipGuard ?? false));
                 return false;
             });
+            stop.ThrowIfCancellationRequested();
+            // The nodes of the inputs and the Aux mix follow the unit's jacks.
+            if (Phase("present nodes", _mixer.SyncPresentNodes)) Changed?.Invoke();
             stop.ThrowIfCancellationRequested();
             Phase("levels", () =>
             {

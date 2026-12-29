@@ -226,6 +226,7 @@ public sealed partial class DspAudioIntegrationTests
         try
         {
             using var mixer = new Mixer(pw);
+            mixer.SetAttached(true);   // the fake unit has both XLR inputs
             mixer.SetInputDeviceHint(["Wave_XLR_BINDUNIT-"], hardwareOutputRouting: false, modelFallback: false);
             mixer.Build(MixerConfig.Default());
             Assert.True(SpinWait.SpinUntil(() =>

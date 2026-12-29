@@ -26,7 +26,7 @@ Item {
     readonly property var channels: Mixer.shownChannels(mixer.channels)
     // The popout leaves hidden strips and mixes out; the tooltip does not.
     readonly property var strips: Mixer.mixerEntries(channels)
-    readonly property var mixes: Mixer.mixerEntries(mixer.mixes)
+    readonly property var mixes: Mixer.mixerEntries(Mixer.shownMixes(mixer.mixes))
     readonly property var inputs: channels.filter(function (channel) {
         return Mixer.mono(channel);
     })

@@ -219,6 +219,13 @@ public sealed partial class Mixer
                 if (_soundCheck is not null && _soundCheckChannel == channel) StopSoundCheckLocked(restore: false);
                 bool clipGuardApplied = SoftClipGuardApplicableLocked;
                 AssignBindingLocked(channel, binding);
+                if (_dormantChannels.Contains(channel))
+                {
+                    // Loading the strip's nodes feeds it, so its monitor
+                    // sends are muted before a live microphone can reach them.
+                    MuteInputMonitorsLocked(channel);
+                    SyncPresentNodesLocked();
+                }
                 // A software ClipGuard left on behind the unit's hardware one
                 // starts to apply once XLR 1 takes a source. Without its
                 // plugin it goes off, as when the unit changes, rather than

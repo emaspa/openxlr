@@ -54,6 +54,7 @@ public sealed partial class MonitorVolumeIntegrationTests(ITestOutputHelper outp
         var pw = new PipeWireAdapter();
         using var registry = pw.WatchGraph();
         using var mixer = new Mixer(pw);
+        mixer.SetAttached(true);   // a unit with every input and the USB Aux port
         pw.CreateNullSink(VirtualMixOutput, "Virtual mix output");
         BuildVirtualMixes(mixer, pw, VirtualMixConfig());
         mixer.SetMonitorOutputs([VirtualMixOutput]);
@@ -104,6 +105,7 @@ public sealed partial class MonitorVolumeIntegrationTests(ITestOutputHelper outp
         var pw = new PipeWireAdapter();
         using var registry = pw.WatchGraph();
         using var mixer = new Mixer(pw);
+        mixer.SetAttached(true);   // a unit with every input and the USB Aux port
         BuildVirtualMixes(mixer, pw, VirtualMixConfig());
         mixer.SetMixVolume("stream", .5);
         mixer.SetMixMuted("chat", true);
@@ -145,6 +147,7 @@ public sealed partial class MonitorVolumeIntegrationTests(ITestOutputHelper outp
         var pw = new PipeWireAdapter();
         using var registry = pw.WatchGraph();
         using var mixer = new Mixer(pw);
+        mixer.SetAttached(true);   // a unit with every input and the USB Aux port
         pw.CreateNullSink(VirtualMixOutput, "Virtual mix output");
         BuildVirtualMixes(mixer, pw, VirtualMixConfig());
         mixer.SetMonitorOutputs([VirtualMixOutput]);
@@ -189,6 +192,7 @@ public sealed partial class MonitorVolumeIntegrationTests(ITestOutputHelper outp
         var pw = new PipeWireAdapter();
         using var registry = pw.WatchGraph();
         using var mixer = new Mixer(pw);
+        mixer.SetAttached(true);   // a unit with every input and the USB Aux port
         const string restored = "OpenXLR_mix_restored", learned = "OpenXLR_mix_learned";
         BuildVirtualMixes(mixer, pw, VirtualMixConfig("restored", "learned"));
         try
@@ -234,6 +238,7 @@ public sealed partial class MonitorVolumeIntegrationTests(ITestOutputHelper outp
         var pw = new PipeWireAdapter();
         using var registry = pw.WatchGraph();
         using var mixer = new Mixer(pw);
+        mixer.SetAttached(true);   // a unit with every input and the USB Aux port
         var settings = new MixerSettings { MixVolumes = new() { ["stream"] = .5, ["chat"] = 1 }, MixMuted = ["stream"] };
         try
         {
@@ -271,6 +276,7 @@ public sealed partial class MonitorVolumeIntegrationTests(ITestOutputHelper outp
         var pw = new PipeWireAdapter(() => Interlocked.Increment(ref runs));
         using var registry = pw.WatchGraph();
         using var mixer = new Mixer(pw);
+        mixer.SetAttached(true);   // a unit with every input and the USB Aux port
         var levels = new Dictionary<string, double> { ["monitor"] = .8, ["stream"] = .8, ["chat"] = .8, ["auxout"] = .8 };
         mixer.Build(VirtualMixConfig() with
         {
@@ -306,6 +312,7 @@ public sealed partial class MonitorVolumeIntegrationTests(ITestOutputHelper outp
         var pw = new PipeWireAdapter();
         using var registry = pw.WatchGraph();
         using var mixer = new Mixer(pw);
+        mixer.SetAttached(true);   // a unit with every input and the USB Aux port
         BuildVirtualMixes(mixer, pw, VirtualMixConfig());
         mixer.SetMixVolume("stream", .5);
         SettleSends(mixer);

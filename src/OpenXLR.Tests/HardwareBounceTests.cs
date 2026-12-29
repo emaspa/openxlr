@@ -50,6 +50,7 @@ public sealed partial class MonitorVolumeIntegrationTests
             var pw = new PipeWireAdapter();
             using var registry = pw.WatchGraph();
             using var mixer = new Mixer(pw);
+            mixer.SetAttached(true);   // a unit with every input and the USB Aux port
             WaitForRecovery(() => pw.FindNodeId(output) is not null);
             // Routes made before the ports exist link nothing, and only the
             // daemon's sweep would retry them.

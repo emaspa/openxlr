@@ -430,6 +430,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         var pw = new PipeWireAdapter();
         using var registry = pw.WatchGraph();
         using var mixer = new Mixer(pw);
+        mixer.SetAttached(true);   // a unit with every input and the USB Aux port
         (uint unitParent, uint unit) = LoadBindUnit(pw);
         pw.CreateNullSink("primary_signal", "Webcam test signal");
         uint source = pw.CreateVirtualMic("bind_source", "primary_signal.monitor", "Webcam microphone");
@@ -520,6 +521,7 @@ public sealed partial class MonitorVolumeIntegrationTests
         var pw = new PipeWireAdapter();
         using var registry = pw.WatchGraph();
         using var mixer = new Mixer(pw);
+        mixer.SetAttached(true);   // a unit with every input and the USB Aux port
         (uint unitParent, uint unit) = LoadBindUnit(pw);
         try
         {

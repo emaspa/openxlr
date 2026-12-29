@@ -22,6 +22,7 @@ public sealed partial class SoundboardIntegrationTests
         // The output belongs to an adapter of its own, so the mixer's teardown leaves it in place.
         var outputs = new PipeWireAdapter();
         var mixer = new Mixer(pw);
+        mixer.SetAttached(true);   // a unit with every input and the USB Aux port
         try
         {
             outputs.CreateNullSink(Output, "Audition test output");
