@@ -83,7 +83,7 @@ let
 in
 buildDotnetModule {
   pname = "openxlr";
-  version = "0.9.10";
+  version = "0.9.11";
 
   src = ../..;
 
