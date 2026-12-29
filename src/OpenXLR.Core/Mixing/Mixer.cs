@@ -212,8 +212,17 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
             string? previousDefaultSource = _pw.GetDefaultSource();
 
             // Mixes first: the cells attach to them as masters.
+            // A mix or channel the connected device has no hardware for keeps
+            // its place, levels and mutes, and gets its nodes when that changes.
+            ChooseDormantLocked();
             foreach (MixDefinition mix in config.Mixes)
             {
+                if (_dormantMixes.Contains(mix.Id))
+                {
+                    _mixVolume[mix.Id] = Math.Clamp(mix.Volume, 0, MixVolumeMaximumLocked(mix.Id));
+                    if (mix.Muted) _mixMuted.Add(mix.Id);
+                    continue;
+                }
                 _mixModules[mix.Id] = _pw.CreateNullSink(mix.SinkName, $"OpenXLR {mix.Name}", restoreState: RestoresMixSinkState(mix.Kind));
                 double volume = _mixVolume[mix.Id] = Math.Clamp(mix.Volume, 0, MixVolumeMaximumLocked(mix.Id));
                 if (mix.Muted) _mixMuted.Add(mix.Id);
@@ -240,6 +249,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
                     if (ch.MutedIn.Contains(mix.Id)) _muted.Add(cell);
                     _cells.Add(cell);
                 }
+                if (_dormantChannels.Contains(ch.Id)) continue;
                 _combineModules[ch.Id] = _pw.CreateCombineSink(ch.SinkName, MixSinkPattern,
                     $"OpenXLR {ch.Name}",
                     visible: ch.IsApplication);   // hardware inputs are not playback devices
@@ -263,8 +273,8 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
             }
 
             // Meter every channel and mix so the UI can show what is flowing.
-            foreach (ChannelDefinition ch in config.Channels) _meters.Add($"ch:{ch.Id}", ch.SinkName);
-            foreach (MixDefinition mix in config.Mixes) _meters.Add($"mix:{mix.Id}", mix.SinkName);
+            foreach (ChannelDefinition ch in config.Channels.Where(c => !_dormantChannels.Contains(c.Id))) _meters.Add($"ch:{ch.Id}", ch.SinkName);
+            foreach (MixDefinition mix in LiveMixesLocked()) _meters.Add($"mix:{mix.Id}", mix.SinkName);
 
             _built = true;
 
@@ -282,6 +292,8 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
             if (monitorOutputSink is not null) SetMonitorOutputsLocked([monitorOutputSink]);
             WireAuxRouteLocked();
             foreach (MixDefinition mix in config.Mixes) WireMixChainLocked(mix);
+            // Line In shows once the capture source is wired and its port count known.
+            SyncPresentNodesLocked();
             // The soundboard's player went with the last graph; it starts
             // again here and loads its clips anew.
             StartSoundboardIfWantedLocked();
@@ -413,7 +425,8 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
                 _stripWarnings.Remove(ch.Id);
                 source = unitNode;
             }
-            if (source is not null) next[ch.Id] = source;
+            // A strip without nodes has nothing to feed.
+            if (source is not null && !_dormantChannels.Contains(ch.Id)) next[ch.Id] = source;
         }
 
         // The sample belongs to the microphone it was recorded from.
@@ -865,7 +878,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
             _auxTargetSink = null;
             if (!_auxPortEnabled || !_hardwareOutputRouting || UnitBuildsJacksLocked) return;
             MixDefinition? aux = _config.Mixes.FirstOrDefault(m => m.Kind == MixKind.AuxPort);
-            if (aux is null) return;
+            if (aux is null || _dormantMixes.Contains(aux.Id)) return;
             string? proSink = HardwareOutputSinkLocked();
             if (proSink is null || HoldPlaybackLocked(proSink)) return;   // EnsureAuxRoute wires it later
             (string tapNode, string tapPrefix) = MixTapLocked(aux);
@@ -1114,6 +1127,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
     /// </summary>
     private void WireMixChainLocked(MixDefinition mix)
     {
+        if (_dormantMixes.Contains(mix.Id)) return;   // wired when its sink is loaded
         string key = MixKey(mix);
         if (_mixTaps.Remove(key, out PortLink? tap)) _pw.Unlink(tap);
         if (_chains.Remove(key, out FilterHandle? old)) _pw.StopFilter(old);
@@ -1150,6 +1164,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
     /// </summary>
     private void RewireMixConsumersLocked(MixDefinition mix)
     {
+        if (_dormantMixes.Contains(mix.Id)) return;
         string key = MixKey(mix);
         if (_mixPostLinks.Remove(key, out PortLink? post)) _pw.Unlink(post);
         WireMixDelayLocked(mix);
@@ -1608,8 +1623,9 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
     /// <summary>
     /// The active device's XLR jack count and whether it has the auxiliary
     /// input stage and the analog Line In. The channels the device cannot
-    /// feed are still built and still hold their levels; they are reported as
-    /// not present so clients leave them out. Returns true when the answer
+    /// feed stay in the layout and hold their levels, without PipeWire nodes
+    /// (<see cref="SyncPresentNodes"/>); they are reported as not present so
+    /// clients leave them out. Returns true when the answer
     /// changed.
     /// </summary>
     public bool SetInputJacks(int? xlrInputs, bool? auxInput, bool? lineInput = null)
@@ -2917,6 +2933,8 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
         // So is the idle release: ticking the output again starts with it off.
         _monitorIdleRelease.IntersectWith(_monitorOutputs);
         _incompleteMonitorRoutes.Clear();
+        // An output can be fed from the Aux mix, which may have no sink yet.
+        LoadPresentMixesLocked();
         foreach (string? channel in _hardwareMicChannels) RefreshHardwareMicCellsLocked(channel);
         if (!_monitorMuted)
             foreach ((string key, string target) in MonitorRouteTargetsLocked())
@@ -3924,6 +3942,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
                     _mixMuted.Contains(m.Id), KindName(m.Kind), m.IsEditable)
                     {
                         Deletable = m.IsEditable && (m.Kind != MixKind.Monitor || monitorCount > 1),
+                        Present = MixPresentLocked(m),
                         MonitorDry = m.Kind == MixKind.Monitor ? _dryMonitors.Contains(m.Id) : null,
                         Eq = MixEqStateLocked(m.Id),
                         Maximizer = _maximizers.GetValueOrDefault(m.Id),
@@ -4031,6 +4050,8 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
     private void ApplyCellLocked(string channelId, string mixId)
     {
         string cell = Cell(channelId, mixId);
+        // The stored fader goes on when the send's nodes are loaded.
+        if (DormantCellLocked(channelId, mixId)) { _pendingCells.Remove(cell); return; }
         bool bus = _duckBuses.ContainsKey(mixId);
         if (!_legIndex.ContainsKey(cell) || bus && !_duckLegIndex.ContainsKey(cell)) DiscoverLegsLocked();
         try
@@ -4277,10 +4298,10 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
 
     /// <summary>
     /// The mix whose sink a master or mute command writes: a monitor mix
-    /// always, as before, and any other mix once the graph is built, since
-    /// until then it has no sink and the stored value goes on at the build.
+    /// always, as before, and any other mix once its sink is loaded, since
+    /// until then the stored value waits and goes on with the sink.
     /// </summary>
-    private MixDefinition? MasterSinkLocked(string mixId) => MonitorMixLocked(mixId) ?? (_built ? MixLocked(mixId) : null);
+    private MixDefinition? MasterSinkLocked(string mixId) => MonitorMixLocked(mixId) ?? (_built && !_dormantMixes.Contains(mixId) ? MixLocked(mixId) : null);
 
     /// <summary>
     /// The recorded mix (Stream, Chat, Aux or another that is not a monitor)
@@ -4355,6 +4376,8 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
         _pw.TearDown();     // unloads modules in reverse order: combines, then mixes
         _combineModules.Clear();
         _mixModules.Clear();
+        _dormantChannels.Clear();
+        _dormantMixes.Clear();
         _postModules.Clear();
         _virtualMicModules.Clear();
         _renamedSinceBuild = false;

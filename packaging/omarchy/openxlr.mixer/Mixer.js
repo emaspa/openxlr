@@ -199,6 +199,11 @@ function shownChannels(channels) {
     return (channels || []).filter(function (channel) { return channel.present !== false; });
 }
 
+// The Aux mix is absent the same way while nothing can play it.
+function shownMixes(mixes) {
+    return (mixes || []).filter(function (mix) { return !!mix && mix.present !== false; });
+}
+
 // The layout editor's hide flag. The popout is the full mixer, so it leaves
 // out a hidden channel's strip and a hidden mix's master and the sends into
 // it. The bar, its tooltip and the monitor feeds still name them, as Stream

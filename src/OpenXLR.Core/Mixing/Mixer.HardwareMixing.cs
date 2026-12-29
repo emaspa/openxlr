@@ -575,7 +575,7 @@ public sealed partial class Mixer
                 if (_pw.EnsureLinks(link) != LinkHealth.Broken && link.Complete) continue;
                 _pw.Unlink(link);
             }
-            if (_config.Channels.FirstOrDefault(c => c.Id == channel) is not { } definition) continue;
+            if (_config.Channels.FirstOrDefault(c => c.Id == channel) is not { } definition || _dormantChannels.Contains(channel)) continue;
             _hardwareLinks[channel] = _pw.RouteTapToPair(definition.SinkName, "monitor", pro, pair);
             _linkedPairs[channel] = pair;
         }

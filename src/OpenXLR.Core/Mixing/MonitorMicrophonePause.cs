@@ -28,10 +28,11 @@ public sealed partial class Mixer
     {
         if (!_built || !force && !_monitorMuteMicrophones && !_microphonePausePending) return;
         _microphonePauseRepairs.Clear();
-        foreach (ChannelDefinition channel in _config.Channels.Where(c => c.Microphone))
+        ChannelDefinition[] microphones = [.. _config.Channels.Where(c => c.Microphone && !_dormantChannels.Contains(c.Id))];
+        foreach (ChannelDefinition channel in microphones)
             _microphonePauseRepairs[channel.SinkName] = default;
         bool available = true;
-        foreach (ChannelDefinition channel in _config.Channels.Where(c => c.Microphone))
+        foreach (ChannelDefinition channel in microphones)
         {
             if (available) available = ApplyMicrophonePauseLocked(channel.SinkName);
         }

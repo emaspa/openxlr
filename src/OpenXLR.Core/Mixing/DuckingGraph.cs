@@ -105,7 +105,7 @@ public sealed partial class Mixer
                 foreach (MixDefinition mix in _config.Mixes) _restarts.Forget(DuckKey(mix.Id));
             if (plan is not null && previous is not null && plan.Keys.SequenceEqual(previous.Keys) && plan.Cells.SetEquals(previous.Cells)
                 && plan.Cells.Count > 0 && _duckBuses.Count > 0
-                && _config.Mixes.Where(m => DuckCells(plan, m.Id).Count > 0).All(m =>
+                && LiveMixesLocked().Where(m => DuckCells(plan, m.Id).Count > 0).All(m =>
                     _duckBuses.TryGetValue(m.Id, out DuckBus? bus) && bus.Ready && bus.Stage is { IsAlive: true }))
             {
                 foreach (DuckBus bus in _duckBuses.Values)
@@ -159,6 +159,7 @@ public sealed partial class Mixer
     {
         // The pause mutes a microphone's channel sink, but the sink's monitor,
         // which feeds the key, still carries the speech.
+        if (_dormantChannels.Contains(key)) return false;
         if (MicrophonesPausedLocked && _config.Channels.Any(c => c.Id == key && c.Microphone)) return false;
         foreach (MixDefinition mix in _config.Mixes)
         {
@@ -222,7 +223,7 @@ public sealed partial class Mixer
     }
 
     private IEnumerable<string> CombineSinkNamesLocked()
-        => _config.Mixes.Select(m => m.SinkName).Concat(_duckBuses.Values.Select(b => b.Mix.DuckBusName));
+        => LiveMixesLocked().Select(m => m.SinkName).Concat(_duckBuses.Values.Select(b => b.Mix.DuckBusName));
 
     private bool PrepareDuckBusLocked(DuckBus bus)
     {
@@ -239,7 +240,7 @@ public sealed partial class Mixer
     private bool SyncDuckBusesLocked()
     {
         bool changed = false;
-        var wanted = _config.Mixes.Where(m => DuckCells(_duckPlan, m.Id).Count > 0).ToList();
+        var wanted = LiveMixesLocked().Where(m => DuckCells(_duckPlan, m.Id).Count > 0).ToList();
         foreach (string id in _duckBuses.Keys.Where(id => wanted.All(m => m.Id != id)).ToList())
         {
             RemoveDuckBusLocked(id);
@@ -326,6 +327,12 @@ public sealed partial class Mixer
         // takes the loudest, so two keys never add up.
         for (int i = 0; i < keys.Count; i++)
         {
+            if (_dormantChannels.Contains(keys[i]))
+            {
+                // A key without nodes is silent; its input waits for it.
+                if (bus.Keys[i] is { } gone) { _pw.Unlink(gone); bus.Keys[i] = null; changed = true; }
+                continue;
+            }
             string keySink = _config.Channels.First(c => c.Id == keys[i]).SinkName;
             changed |= EnsureDuckLinkLocked(ref bus.Keys[i], keySink, "monitor", stage.SinkName, $"key_{i}", 1, fromChannel: 0);
         }

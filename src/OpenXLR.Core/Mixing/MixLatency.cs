@@ -227,13 +227,13 @@ public sealed partial class Mixer
         bool changed = TrackLatencyReportsLocked();
         string? error = null;
         Dictionary<string, double> plan = _compensateMixLatency
-            ? MixLatency.Plan(_config.Mixes.ToDictionary(m => m.Id, MixLatencyLocked), out error)
+            ? MixLatency.Plan(LiveMixesLocked().ToDictionary(m => m.Id, MixLatencyLocked), out error)
             : [];
         _mixDelayPlan.Clear();
         foreach ((string id, double delay) in plan)
             if (delay > 0) _mixDelayPlan[id] = delay;
 
-        foreach (MixDefinition mix in _config.Mixes)
+        foreach (MixDefinition mix in LiveMixesLocked().ToList())
         {
             bool required = _mixDelayPlan.ContainsKey(mix.Id);
             bool exists = _mixDelays.TryGetValue(mix.Id, out FilterHandle? filter);

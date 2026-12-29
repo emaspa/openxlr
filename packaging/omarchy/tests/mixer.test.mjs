@@ -268,6 +268,9 @@ test('a channel the device cannot feed is left out, and an older daemon keeps th
   assert.deepEqual(plain(mixer.shownChannels(channels)).map(c => c.id), ['xlr1', 'line', 'game']);
   // A daemon that does not send the field says nothing, not absent.
   assert.deepEqual(plain(mixer.shownChannels([{ id: 'xlr2' }])).map(c => c.id), ['xlr2']);
+  const mixes = [{ id: 'monitor' }, { id: 'auxout', present: false }];
+  assert.deepEqual(plain(mixer.shownMixes(mixes)).map(m => m.id), ['monitor']);
+  assert.deepEqual(plain(mixer.shownMixes(undefined)), []);
   assert.deepEqual(plain(mixer.shownChannels(null)), []);
   assert.deepEqual(plain(mixer.shownChannels(undefined)), []);
 });

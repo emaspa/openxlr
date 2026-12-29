@@ -71,7 +71,9 @@ The settings must be a regular file of at most 16 MiB. Pipes, devices and
 sockets are refused without reading them or replacing an earlier
 `mixer.json.corrupt` or `mixer.json.bak` copy.
 
-Only hardware inputs and Aux (`auxout`) remain structural. Monitor A
+Only hardware inputs and Aux (`auxout`) remain structural. They are always
+in the layout, and one the connected device has no hardware for has no
+PipeWire nodes ([`present`](api.md)). Monitor A
 (`monitor`) and Monitor B (`monitor2`) can be renamed, moved or removed;
 at least one monitor mix must remain. The `ignore` application target is reserved.
 Invalid or duplicate entries are ignored; ids compare without regard to case,

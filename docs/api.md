@@ -1469,6 +1469,14 @@ Line In was measured on, 18 channels. On a source with fewer, such as a
 six-channel or a stereo profile, it is absent and silent. The daemon takes the
 count from the source it last wired in this run.
 
+A mix has `present` too. It is false only for the Aux mix, while the unit has
+no USB Aux port, by the rule Aux In follows, and no selected output is fed
+from the mix. An absent channel or mix has no PipeWire nodes. It stays in the
+state with its levels, mutes and inserts, and the daemon stores commands on
+it. When it becomes present, the next sweep loads its nodes with those values. A
+`setMonitorFeed` that names `auxout` loads the mix at once. A missing
+`present` means true, which is what an older daemon sends.
+
 A microphone strip's `name` follows what feeds it. XLR 1 and XLR 2 keep
 those names only while a real XLR jack feeds them: the driven unit's input
 on a Wave XLR Pro, a Wave XLR of either model or an XLR Dock, or such a
