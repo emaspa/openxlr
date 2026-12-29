@@ -177,9 +177,10 @@
       ],
       "sources": [
         {
-          "type": "archive",
-          "url": "https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/1.6.12/pipewire-1.6.12.tar.gz",
-          "sha256": "73dd5d5c7e67993d33de0930df5189bd5cb8883d8e3c81ab7866b1370f029eb3"
+          "type": "git",
+          "url": "https://gitlab.freedesktop.org/pipewire/pipewire.git",
+          "tag": "1.6.12",
+          "commit": "d3069f761fe7d6e54980d55d59de22ce8cdf6bb4"
         }
       ]
     },
@@ -241,9 +242,10 @@
       ],
       "sources": [
         {
-          "type": "archive",
-          "url": "https://gitlab.freedesktop.org/pipewire/wireplumber/-/archive/0.5.19/wireplumber-0.5.19.tar.gz",
-          "sha256": "f9454eae3a5a6ca903c05ead2a7e47d7d3957fb0ffac3ebb11d92842603ae80f"
+          "type": "git",
+          "url": "https://gitlab.freedesktop.org/pipewire/wireplumber.git",
+          "tag": "0.5.19",
+          "commit": "4ab992fa2931ae2b17ef73508b1370030b7878c3"
         }
       ]
     },
