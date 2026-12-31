@@ -776,7 +776,7 @@
                                 MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}" IsVisible="{Binding ShowsCaptureMute}"
                                 AutomationProperties.Name="{Binding Channel.CaptureMuteName}" ToolTip.Tip="{loc:Text Key=CaptureMuteTip}"/>
                 </Panel>
-                <!-- a capture input's plugin chain, the button an XLR row has, with the microphone's
+                <!-- a capture input's or an application channel's plugin chain, the button an XLR row has, with the microphone's
                      EQ over it on a capture input the daemon reports one for, as on XLR 1.
                      The part is in the row's spec only while the daemon reports the input's chain
                      width, and the strip panel alone decides whether a part is shown. -->
@@ -791,7 +791,7 @@
                           Padding="5,2" FontSize="{DynamicResource UiText.FontSize11}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                           MinWidth="{DynamicResource Ox.Mixer.SmallControlMinSize}"
                           Click="OnXlrInserts" AutomationProperties.Name="{Binding Channel.Name, StringFormat={loc:Text Key=InsertsTitle}}"
-                          ToolTip.Tip="{loc:Text Key=InputChainHint}"/>
+                          ToolTip.Tip="{Binding Inserts.ChainHint, FallbackValue=''}"/>
                 </StackPanel>
               </layout:StripPanel>
               <!-- the channel's volume, while its fader moves and for a second after, where the row has no

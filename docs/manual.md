@@ -423,7 +423,7 @@ shortened name to read it in full.
 
 **Inserts** are LV2, CLAP or VST3 effects placed in the signal path: a mono
 chain on each XLR input, a mono or stereo chain on each capture input,
-a stereo chain on each mix. On an interface whose
+a stereo chain on each application channel and on each mix. On an interface whose
 backend exposes no hardware low cut or ClipGuard, OpenXLR offers the
 missing one in software on XLR 1: both on the first XLR Dock and the Wave
 Neo, the low cut on the original Wave XLR, the Wave:3 and Wave:1.
@@ -1571,11 +1571,12 @@ and its Level Lock as they are.
 <a name="plugins"></a>
 ### 3.5 Add a plugin to the signal path
 
-1. Under XLR 1, XLR 2, a capture input or a mix, press "Inserts". The
+1. Under XLR 1, XLR 2, a capture input, an application channel or a mix,
+   press "Inserts", which a mix matrix shortens to "FX". The
    chain window opens with that chain's plugins and an "Add plugin"
    button. The picker lists compatible installed LV2, CLAP and VST3
    effects (ones that can run mono for a mono input, stereo for a stereo
-   capture input or a mix), searchable by name, category or
+   capture input, an application channel or a mix), searchable by name, category or
    format. A VST3 effect that reports stereo buses but accepts a mono
    layout when asked, as the Elgato effects do, is offered for the inputs
    too: OpenXLR asks each plugin when it scans it. Host
@@ -1600,6 +1601,24 @@ and its Level Lock as they are.
    selections or a plugin's own presets. OpenXLR's presets of control
    values are described below. Ctrl+Z takes back a chain edit, with the
    limits in [Undo and redo](#undo-and-redo).
+
+**On an application channel**, such as Voice Chat or SFX, the chain works on
+that channel alone, before its volume and its sends, so a compressor evens
+out one app and leaves your microphone as it is. To even out a soundboard
+application whose sounds differ in loudness:
+
+1. In APPLICATIONS, put the soundboard on a channel of its own.
+2. Press "Inserts" on that channel and add a stereo compressor, then a
+   limiter after it.
+3. Play a quiet and a loud sound and lower the compressor's threshold until
+   they sit close together.
+
+OpenXLR's own [soundboard](#play-sound-clips) plays into SFX, so a chain on
+SFX covers it. **Audition** skips that chain. A plugin that adds delay makes
+its channel that much later than the others, and later than the picture for
+a video or a game. Adding the first plugin or removing the last one makes a
+very short gap on that channel. If a plugin fails, the channel plays on
+without its inserts.
 
 The generated controls cover the parameters the daemon read from the
 plugin. After recalling a profile, preset or A/B slot, a control without a
@@ -5171,7 +5190,7 @@ mix, with the profile's id from the API:
 its name, so saving it again under the same name keeps the key; after a
 rename, pick the new name in the key's settings.
 
-Capture chains also appear in the insert key and dial choices, named by
+Capture and application channel chains also appear in the insert key and dial choices, named by
 their channel. Saved insert targets keep the channel id through a rename.
 Mic setup is not offered on the Deck.
 

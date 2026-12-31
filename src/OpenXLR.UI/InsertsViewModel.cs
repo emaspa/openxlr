@@ -41,15 +41,18 @@ public sealed partial class InsertsViewModel : ViewModelBase
     private readonly DaemonClient _client;
     private readonly string _channel;
     private readonly int _channels;
+    private readonly bool _application;
     private bool _applying;
     private bool _pluginsRequested;
     private int _catalogGeneration;
     internal bool IsDetached { get; private set; }
 
-    /// <param name="channel">Insert key: "xlr1", "xlr2", a capture id or "mix:&lt;id&gt;".</param>
-    /// <param name="channels">1 for a mono input, 2 for a stereo input or mix.</param>
-    public InsertsViewModel(DaemonClient client, string channel, int channels = 1, string? title = null)
+    /// <param name="channel">Insert key: "xlr1", "xlr2", a capture or application channel id or "mix:&lt;id&gt;".</param>
+    /// <param name="channels">1 for a mono input, 2 for a stereo input, an application channel or a mix.</param>
+    /// <param name="application">True on an application channel, whose chain sits before the channel's volume.</param>
+    public InsertsViewModel(DaemonClient client, string channel, int channels = 1, string? title = null, bool application = false)
     {
+        _application = application;
         _client = client;
         _channel = channel;
         _channels = channels;
@@ -76,7 +79,7 @@ public sealed partial class InsertsViewModel : ViewModelBase
     /// <summary>Chain window subtitle: where these plugins sit in the path.</summary>
     public string ChainHint => _channel.StartsWith("mix:", StringComparison.Ordinal)
         ? Localizer.Text("MixChainHint")
-        : Localizer.Text("InputChainHint");
+        : _application ? Localizer.Text("ChannelChainHint") : Localizer.Text("InputChainHint");
 
     /// <summary>Picker header: which plugins fit this chain.</summary>
     public string PickerHint => _channels == 1

@@ -243,7 +243,7 @@ public static class SkinMatrixParts
     /// hardware gain or Aux In's level over the channel's own volume (the
     /// volume alone on a channel without one), the input's hardware mute, its
     /// microphone switches and the input's plugin chain. A channel without one
-    /// of them, an application channel without mute, switches or chain,
+    /// of them, an application channel without mute or switches,
     /// simply does not draw it. The binding stands under the name, in the
     /// name column, wherever the order puts it.
     /// </summary>

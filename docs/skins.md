@@ -1650,7 +1650,7 @@ An input row's parts, in their default order, are `identity`, `binding`,
 | `meter` | the channel's own level meter, left and right. A capture input on one microphone port draws one bar and leaves the second bar's room empty |
 | `gain` | the input's hardware gain, Aux In's level or Line In's gain, with the channel's own volume under it; on an application or capture channel, its own volume |
 | `hardware-controls` | the input's switches, or Aux In's or Line In's level lock, with Line In's **Raw** switch on a unit that takes raw capture there. A capture input with a gain of its own has its source's mute here, and a capture input has its **Own clock** switch here |
-| `effects` | the input's processing in software: the microphone's **EQ** button, which opens its EQ editor, then its plugin chain's button and the chain at a glance. A capture input has the chain without EQ, only when the daemon reports `chainWidth` |
+| `effects` | the input's processing in software: the microphone's **EQ** button, which opens its EQ editor, then its plugin chain's button and the chain at a glance. A capture input has the chain without EQ, and an application channel its chain, only when the daemon reports `chainWidth` |
 | `fader` | the send's level into the bank's mix, or the channel's own volume while the bank shows the volumes |
 | `value` | that level as a number, or the volume as a percentage |
 | `mute` | the send's mute in the bank's mix, with the channel's **Link** chip over it, or before it in a send list, where the daemon reports the link; or the channel's own mute, without the chip, while the bank shows the volumes |
@@ -1931,14 +1931,14 @@ cell's are `mute`, `fader` and `value`.
 | `gain` | row head | the input's hardware gain with XLR 1's gain lock where the interface has one, Aux In's level and level lock, or Line In's gain and level lock, with the channel's own volume as a second fader under it; a channel without a gain shows its volume alone. A capture channel carrying the interface's microphone shows the interface's gain over its volume. The channel's **Link** chip stands after the volume |
 | `mute` | row head, column head, cell | the input's hardware mute, the mix's mute, or the send's mute in the column's mix. A capture channel carrying the interface's microphone has the interface's mute, and a capture input with a gain of its own has its source's mute |
 | `processing` | row head | the **Mic** button that opens the input's switches in a flyout. It is lettered in `Ox.Led.On` while a switch is on, and its lamp lights while phantom power is on. It stands at the end of the name column, wherever `parts` puts it, so the source controls keep their room. The flyout also holds a capture input's **Own clock** switch, which lights the button while it is on; when that switch is all the input has, the part is an **Own clock** button that turns it on and off, with no flyout. On Line In the part is a **Raw** button that turns Line In's raw capture on and off, where the unit takes it. A row whose input has no switch does not draw it, nor does a channel that is not Line In or a capture input and carries no interface's input. A skin that lists every other part and not this one still gets it |
-| `effects` | row head, column head | the button that opens the input's or the mix's plugin chain, including a capture input whose daemon reports `chainWidth`. On XLR 1 and XLR 2 the **EQ** button, which opens the microphone's EQ editor, stands over it in the same part, as the signal meets them, so the row grows to hold both and the source controls keep their width |
+| `effects` | row head, column head | the button that opens the input's or the mix's plugin chain, including a capture input or an application channel whose daemon reports `chainWidth`. On XLR 1 and XLR 2 the **EQ** button, which opens the microphone's EQ editor, stands over it in the same part, as the signal meets them, so the row grows to hold both and the source controls keep their width |
 | `master` | column head | the mix's master level as a short fader |
 | `outputs` | column head | the outputs line |
 | `fader` | cell | the send's level as a short fader. It cannot be hidden |
 | `value` | cell | that level as a number |
 
-For capture row heads, an explicit `rowHead.parts` list shows `binding`
-and `effects` only when it names them, and a row without `binding` keeps
+For capture and application row heads, an explicit `rowHead.parts` list shows
+`binding` and `effects` only when it names them, and a row without `binding` keeps
 its connection line under the name. With no list, both use their default
 places. The source line opens the binding dialog. Every capture input, on one mono port or a stereo pair, has the microphone EQ button over its chain's, as XLR 1 has.
 A capture input on one microphone port draws one meter bar, including under

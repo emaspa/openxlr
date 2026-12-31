@@ -983,6 +983,9 @@
   <data name="ImportPreset" xml:space="preserve">
     <value>Voreinstellung importieren</value>
   </data>
+  <data name="ChannelChainHint" xml:space="preserve">
+    <value>Stereo-Plugins in ihrer Reihenfolge, vor der Lautstärke dieses Kanals und seinen Sends in die Mixe</value>
+  </data>
   <data name="InputChainHint" xml:space="preserve">
     <value>Plugins in ihrer Reihenfolge, bevor dieser Eingang die Mixe erreicht</value>
   </data>
