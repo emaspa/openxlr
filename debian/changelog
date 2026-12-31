@@ -1,3 +1,9 @@
+openxlr (0.9.12) resolute; urgency=medium
+
+  * Every application channel takes a chain of stereo plugins of its own, before its volume and its sends, so a compressor on one application or on the soundboard leaves the microphone alone (#988).
+
+ -- Emanuele Sparvoli <sparvoli@gmail.com>  Thu, 31 Dec 2026 08:57:27 +0000
+
 openxlr (0.9.11) resolute; urgency=medium
 
   * A unit without the Wave XLR Pro's extra inputs no longer gets PipeWire devices for XLR 2, Aux In, Line In and the Aux mix, so Windows games under Proton open faster; the devices come with a unit that has the hardware, with the levels and mutes the layout kept (#985).

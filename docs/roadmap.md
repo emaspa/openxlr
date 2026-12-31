@@ -15,7 +15,7 @@ the docs say it is coded or in beta. The project is small on purpose. It
 prefers one small, idiomatic change over a framework, and a feature that
 is measured over one that is described.
 
-## Where it stands (0.9.11)
+## Where it stands (0.9.12)
 
 - [x] Devices. The Wave XLR Pro, the XLR Dock (MK.1 and MK.2 modules),
   the Wave XLR and the Wave XLR MK.2 have their core hardware controls
@@ -81,7 +81,8 @@ is measured over one that is described.
   move. An option per Bluetooth output unlinks it while its feed is
   silent, so multipoint headphones can switch to another device.
 - [x] Plugins. LV2, CLAP and VST3 inserts on every microphone, capture
-  input and mix, with generated controls and the plugin's own editor;
+  input, application channel and mix, with generated controls and the
+  plugin's own editor;
   Windows plugins on OpenXLR's own Windows plugin host, with yabridge and
   the optional companion as the fallback;
   installation from the UI; presets with A/B comparison; latency

@@ -12,7 +12,7 @@
 %global deepfilter_version 0.5.6
 
 Name:           openxlr
-Version: 0.9.11
+Version: 0.9.12
 Release:        1%{?dist}
 Summary:        Linux Wave Link replacement for Elgato XLR interfaces and Wave microphones
 # OpenXLR is GPL-3.0-only. The native helper links RNNoise (BSD-3-Clause),
@@ -280,6 +280,9 @@ MSG
 %{_datadir}/gnome-shell/extensions/openxlr-focus@emaspa.github.com/
 
 %changelog
+* Thu Dec 31 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.12-1
+- Every application channel takes a chain of stereo plugins of its own, before its volume and its sends, so a compressor on one application or on the soundboard leaves the microphone alone (#988).
+
 * Tue Dec 29 2026 Emanuele Sparvoli <sparvoli@gmail.com> - 0.9.11-1
 - A unit without the Wave XLR Pro's extra inputs no longer gets PipeWire devices for XLR 2, Aux In, Line In and the Aux mix, so Windows games under Proton open faster; the devices come with a unit that has the hardware, with the levels and mutes the layout kept (#985).
 
