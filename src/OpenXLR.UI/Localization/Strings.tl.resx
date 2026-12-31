@@ -890,6 +890,9 @@
   <data name="ImportPreset" xml:space="preserve">
     <value>I-import ang preset</value>
   </data>
+  <data name="ChannelChainHint" xml:space="preserve">
+    <value>Mga stereo plugin, ayon sa ayos, bago ang volume ng channel na ito at ang pagpapadala nito sa mga mix</value>
+  </data>
   <data name="InputChainHint" xml:space="preserve">
     <value>Mga plugin, ayon sa ayos, bago makarating ang input sa mga mix</value>
   </data>

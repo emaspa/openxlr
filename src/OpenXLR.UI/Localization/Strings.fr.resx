@@ -975,6 +975,9 @@
   <data name="ImportPreset" xml:space="preserve">
     <value>Importer un préréglage</value>
   </data>
+  <data name="ChannelChainHint" xml:space="preserve">
+    <value>Plugins stéréo, dans l'ordre, avant le volume de ce canal et ses départs vers les mix</value>
+  </data>
   <data name="InputChainHint" xml:space="preserve">
     <value>Plugins, dans l'ordre, avant que cette entrée n'atteigne les mix</value>
   </data>

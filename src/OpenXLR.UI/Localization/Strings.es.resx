@@ -940,6 +940,9 @@
   <data name="ImportPreset" xml:space="preserve">
     <value>Importar preset</value>
   </data>
+  <data name="ChannelChainHint" xml:space="preserve">
+    <value>Plugins estéreo, en orden, antes del volumen de este canal y de sus envíos a las mezclas</value>
+  </data>
   <data name="InputChainHint" xml:space="preserve">
     <value>Plugins, en orden, antes de que esta entrada llegue a las mezclas</value>
   </data>

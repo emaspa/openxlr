@@ -126,8 +126,9 @@ public sealed class MixMatrixViewModel : ViewModelBase, IDisposable
         // also brings the interface's mute and switches. Its source and its
         // chain follow the binding and effects parts; see Available and ShowsBinding.
         InputStripKind.Capture => SkinMatrixParts.RowHead,
-        // An application channel's gain part holds its channel volume alone.
-        _ => [SkinStripParts.Identity, SkinStripParts.Meter, SkinStripParts.Gain],
+        // An application channel's gain part holds its channel volume alone,
+        // its effects part its chain; see Available.
+        _ => [SkinStripParts.Identity, SkinStripParts.Meter, SkinStripParts.Gain, SkinStripParts.Effects],
     };
 
     /// <summary>
@@ -587,7 +588,7 @@ public sealed class MatrixRowViewModel : ViewModelBase
         (InputStripKind.LineIn, SkinStripParts.Gain) => Main.CapLineInput || Channel.HasVolume,
         (InputStripKind.LineIn, SkinMatrixParts.Processing) => Main.CapLineInRawCapture,
         (_, SkinStripParts.Gain) => CarriesUnit || CarriesExtraUnit || Channel.HasVolume || ShowsCaptureGain,
-        (InputStripKind.Capture, SkinStripParts.Effects) => Channel.HasInserts && CapturePartOrdered(part),
+        (InputStripKind.Capture or InputStripKind.Application, SkinStripParts.Effects) => Channel.HasInserts && CapturePartOrdered(part),
         _ => true,
     };
 
@@ -829,7 +830,7 @@ public sealed class MatrixRowViewModel : ViewModelBase
     {
         InputStripKind.Xlr1 => Main.Inserts,
         InputStripKind.Xlr2 => Main.Inserts2,
-        InputStripKind.Capture => Channel.Inserts,
+        InputStripKind.Capture or InputStripKind.Application => Channel.Inserts,
         _ => null,
     };
 
@@ -838,7 +839,7 @@ public sealed class MatrixRowViewModel : ViewModelBase
     {
         InputStripKind.Xlr1 => "xlr1",
         InputStripKind.Xlr2 => "xlr2",
-        InputStripKind.Capture when Channel.HasInserts => Channel.Id,
+        InputStripKind.Capture or InputStripKind.Application when Channel.HasInserts => Channel.Id,
         _ => null,
     };
 

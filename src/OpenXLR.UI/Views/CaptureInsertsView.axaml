@@ -5,20 +5,20 @@
              xmlns:loc="using:OpenXLR.UI.Localization"
              x:Class="OpenXLR.UI.Views.CaptureInsertsView"
              x:DataType="vm:ChannelViewModel">
-  <!-- A capture input's plugin chain, drawn as XLR 1's: in the INPUTS panel an Inserts
+  <!-- A capture input's plugin chain, and an application channel's in a rack, drawn as XLR 1's: in the INPUTS panel an Inserts
        row with the button at its end, in a rack strip the button on its own; then the
        chain at a glance. Adding, ordering and removing live in the chain window. -->
   <StackPanel Spacing="4" IsVisible="{Binding HasInserts}">
     <Grid Name="InsertsRow" ColumnDefinitions="Auto,*,Auto">
       <TextBlock Name="InsertsLabel" Text="{loc:Text Key=Inserts}" Classes="h" MinWidth="{DynamicResource UiText.Width90}" VerticalAlignment="Center"
-                 ToolTip.Tip="{loc:Text Key=InputChainHint}"/>
+                 ToolTip.Tip="{Binding Inserts.ChainHint, FallbackValue=''}"/>
       <Button Name="CaptureInserts" Grid.Column="2" Content="{Binding Inserts.ButtonText}" Classes="fx"
               Classes.fxOn="{Binding Inserts.IsProcessing, FallbackValue=False}"
               Classes.fxOff="{Binding Inserts.IsOff, FallbackValue=False}"
               Padding="12,3" FontSize="{DynamicResource UiText.FontSize12}"
               MinHeight="{DynamicResource Ox.Mixer.SmallControlMinSize}" Click="OnInserts"
               AutomationProperties.Name="{Binding Name, StringFormat={loc:Text Key=InsertsTitle}}"
-              ToolTip.Tip="{loc:Text Key=InputChainHint}"/>
+              ToolTip.Tip="{Binding Inserts.ChainHint, FallbackValue=''}"/>
     </Grid>
     <ItemsControl ItemsSource="{Binding Inserts.Items}" IsVisible="{Binding Inserts.HasItems, FallbackValue=False}">
       <ItemsControl.ItemTemplate>

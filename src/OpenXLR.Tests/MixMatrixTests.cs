@@ -83,6 +83,34 @@ public sealed class MixMatrixTests
     }
 
     [Fact]
+    public void AnApplicationRowAndStripHaveTheirChainOnlyWhileTheDaemonReportsItsWidth()
+    {
+        var model = new MainViewModel(new DaemonClient());
+        string State(string width) => $$"""
+            {"channels":[{"id":"aux","name":"Aux In","hardware":true{{width}}},{"id":"game","name":"Game"{{width}}}],
+             "mixes":[{"id":"monitor","name":"Monitor A"}]}
+            """;
+        ApplyMixer.Invoke(model, [JsonNode.Parse(State(",\"chainWidth\":null"))]);
+        using var matrix = new MixMatrixViewModel(model);
+        using var rack = new InputRackViewModel(model);
+        MatrixRowViewModel row = matrix.Rows.Single(r => r.Channel.Id == "game");
+        InputStripViewModel strip = rack.Strips.Single(s => s.Channel.Id == "game");
+        Assert.DoesNotContain(SkinStripParts.Effects, row.Spec.Parts);
+        Assert.DoesNotContain(SkinStripParts.Effects, strip.Spec.Parts);
+        Assert.Null(row.InsertsKey);
+
+        ApplyMixer.Invoke(model, [JsonNode.Parse(State(",\"chainWidth\":2"))]);
+        Assert.Contains(SkinStripParts.Effects, row.Spec.Parts);
+        Assert.Contains(SkinStripParts.Effects, strip.Spec.Parts);
+        Assert.Equal("game", row.InsertsKey);
+        Assert.Same(row.Channel.Inserts, row.Inserts);
+        Assert.Same(row.Channel.Inserts, strip.Inserts);
+        Assert.False(row.Channel.Inserts!.CanMicSetup);
+        Assert.True(row.Channel.ShowsTileInserts);
+        Assert.False(model.Channels.Single(c => c.Id == "aux").HasInserts);
+    }
+
+    [Fact]
     public void AHardwareRowStacksItsGainOverItsVolumeAndABoundOneKeepsTheVolume()
     {
         var model = new MainViewModel(new DaemonClient());

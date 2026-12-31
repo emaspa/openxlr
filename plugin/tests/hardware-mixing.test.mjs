@@ -44,7 +44,7 @@ test("insert keys on a mix the unit builds are greyed by the daemon's map", asyn
         mixes:[{id:"monitor",name:"Monitor A",kind:"monitor",volume:1,hardwareSection:mode.active ? 0 : null},
                {id:"stream",name:"Stream",kind:"virtualMic",volume:1}],
         monitorOutputs:[], monitorFeeds:{}, lowCutHz:0, auxPortEnabled:false,
-        inserts:{"mix:monitor":chain("a"), "mix:stream":chain("b")},
+        inserts:{"mix:monitor":chain("a"), "mix:stream":chain("b"), game:chain("c")},
         hardwareMixing:mode,
       }});
     const alerted = (context) => host.messages.filter(m => m.event === "showAlert" && m.context === context).length;
@@ -69,6 +69,11 @@ test("insert keys on a mix the unit builds are greyed by the daemon's map", asyn
 
     host.receive({event:"keyDown",context:"computer-chain"});
     assert.deepEqual(daemon.messages.at(-1), {cmd:"setInsertBypass",channel:"mix:stream",insertId:"b",value:true});
+
+    // An application channel's chain is the computer's, whoever builds the mixes.
+    key("channel-chain", "inschain|game");
+    host.receive({event:"keyDown",context:"channel-chain"});
+    assert.deepEqual(daemon.messages.at(-1), {cmd:"setInsertBypass",channel:"game",insertId:"c",value:true});
 
     // A dial's press on a plugin control of the unit's mix alerts too.
     host.receive({event:"willAppear",context:"unit-param",action:"com.emaspa.openxlr.dial",payload:{settings:{target:"insparam|mix:monitor|a|gain"}}});

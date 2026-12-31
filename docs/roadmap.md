@@ -320,9 +320,8 @@ features wait until the sections above are done.
 
 The first one has started ahead of that order, by the maintainer's decision:
 an insert chain on application channels, so a compressor on Voice Chat or on
-a soundboard's channel leaves the microphone alone. The mixer and the API
-have it; the UI, the Stream Deck plugin and the manual follow, then an EQ on
-the same channels.
+a soundboard's channel leaves the microphone alone. An EQ on
+the same channels follows.
 
 Another piece of plugin work started ahead of that order the same way: a Windows plugin host of our own, built into OpenXLR,
 to replace yabridge and the optional companion. A small Windows program

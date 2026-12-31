@@ -762,6 +762,7 @@ public sealed class WindowLayoutTests
                 MixerViewWindowTests.Check();
                 ChannelTileAlignmentWindowTests.Check();
                 LinkedSendsWindowTests.Check();
+                ChannelInsertsWindowTests.Check();
                 MixerPopOutWindowTests.Check(main);
                 // The arrange check opens its own window, with a real pointer
                 // on it; nothing else may sit in front.

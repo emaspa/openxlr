@@ -948,6 +948,9 @@
   <data name="ImportPreset" xml:space="preserve">
     <value>Importa preset</value>
   </data>
+  <data name="ChannelChainHint" xml:space="preserve">
+    <value>Plugin stereo, in ordine, prima del volume di questo canale e delle sue mandate ai mix</value>
+  </data>
   <data name="InputChainHint" xml:space="preserve">
     <value>Plugin, in ordine, prima che questo ingresso raggiunga i mix</value>
   </data>

@@ -891,7 +891,8 @@ board in its Sounds tab ([manual](manual.md#terminal-sounds)); the
 ## Inserts
 
 LV2, CLAP and VST3 effects can form a mono chain on each XLR input, a mono
-or stereo chain on each capture input, and a stereo chain
+or stereo chain on each capture input, a stereo chain on every application
+channel, before its volume and sends, and a stereo chain
 on every mix, including virtual microphones you add. The
 picker filters by format, name, category and compatible channel width; a
 VST3 effect that reports stereo buses but accepts a mono layout when asked

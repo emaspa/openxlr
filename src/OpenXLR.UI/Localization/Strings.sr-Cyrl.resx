@@ -890,6 +890,9 @@
   <data name="ImportPreset" xml:space="preserve">
     <value>Увези пресет</value>
   </data>
+  <data name="ChannelChainHint" xml:space="preserve">
+    <value>Стерео додаци по реду, пре јачине овог канала и његових слања у миксеве</value>
+  </data>
   <data name="InputChainHint" xml:space="preserve">
     <value>Додаци по реду, пре него што улаз стигне до миксева</value>
   </data>

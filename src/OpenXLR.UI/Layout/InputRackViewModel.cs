@@ -85,8 +85,9 @@ public sealed class InputRackViewModel : IDisposable
         // A capture channel has its source chip and its chain, and the interface's
         // gain and switches while it carries the interface's microphone.
         InputStripKind.Capture => SkinStripParts.InputRow,
-        // An application channel's gain part holds its channel volume alone.
-        _ => [SkinStripParts.Identity, SkinStripParts.Meter, SkinStripParts.Gain],
+        // An application channel's gain part holds its channel volume alone,
+        // its effects part its chain; see Available.
+        _ => [SkinStripParts.Identity, SkinStripParts.Meter, SkinStripParts.Gain, SkinStripParts.Effects],
     };
 
     /// <summary>What a channel is, as the rack draws it.</summary>
@@ -197,7 +198,7 @@ public sealed class InputStripViewModel : ViewModelBase
         (InputStripKind.LineIn, SkinStripParts.Gain) => Main.CapLineInput || Channel.HasVolume,
         (InputStripKind.LineIn, SkinStripParts.HardwareControls) => Main.CapLineInput,
         (InputStripKind.Capture, SkinStripParts.Binding) => CapturePartOrdered(part),
-        (InputStripKind.Capture, SkinStripParts.Effects) => Channel.HasInserts && CapturePartOrdered(part),
+        (InputStripKind.Capture or InputStripKind.Application, SkinStripParts.Effects) => Channel.HasInserts && CapturePartOrdered(part),
         _ => true,
     };
 
@@ -246,7 +247,7 @@ public sealed class InputStripViewModel : ViewModelBase
     {
         InputStripKind.Xlr1 => _rack.Main.Inserts,
         InputStripKind.Xlr2 => _rack.Main.Inserts2,
-        InputStripKind.Capture => Channel.Inserts,
+        InputStripKind.Capture or InputStripKind.Application => Channel.Inserts,
         _ => null,
     };
 
@@ -255,7 +256,7 @@ public sealed class InputStripViewModel : ViewModelBase
     {
         InputStripKind.Xlr1 => "xlr1",
         InputStripKind.Xlr2 => "xlr2",
-        InputStripKind.Capture when Channel.HasInserts => Channel.Id,
+        InputStripKind.Capture or InputStripKind.Application when Channel.HasInserts => Channel.Id,
         _ => null,
     };
 

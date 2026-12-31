@@ -2548,13 +2548,21 @@ public sealed class ChannelViewModel : ViewModelBase, IHasId
     public bool HasEq => _eq is not null;
 
     private InsertsViewModel? _inserts;
-    /// <summary>A capture input's chain, only while the daemon reports its width.</summary>
+    /// <summary>A capture input's or an application channel's chain, only while the daemon reports its width.</summary>
     public InsertsViewModel? Inserts
     {
         get => _inserts;
-        private set { if (Set(ref _inserts, value)) Raise(nameof(HasInserts)); }
+        private set
+        {
+            if (!Set(ref _inserts, value)) return;
+            Raise(nameof(HasInserts));
+            Raise(nameof(ShowsTileInserts));
+        }
     }
     public bool HasInserts => _inserts is not null;
+
+    /// <summary>The classic tile draws the chain of an application channel; a capture input's is in INPUTS.</summary>
+    public bool ShowsTileInserts => HasInserts && IsApplication;
     private int? _chainWidth;
 
     private bool _microphone;
@@ -2577,7 +2585,7 @@ public sealed class ChannelViewModel : ViewModelBase, IHasId
             InsertWindows.CloseChain(gone, Id);
         }
         _chainWidth = width;
-        if (width is 1 or 2) Inserts = new InsertsViewModel(_client, Id, width.Value, Name);
+        if (width is 1 or 2) Inserts = new InsertsViewModel(_client, Id, width.Value, Name, IsApplication);
     }
 
     /// <summary>Take the channel's <c>eq</c> and the mixer's <c>eqLimits</c> from a state push.</summary>
@@ -3184,7 +3192,7 @@ public sealed class ChannelViewModel : ViewModelBase, IHasId
         CapturePair = n["capturePair"]?.GetValue<int>() ?? 0;
         CaptureMonoChannel = n["captureMonoChannel"]?.GetValue<int>();
         Microphone = n["microphone"]?.GetValue<bool>() ?? Id is "xlr1" or "xlr2";
-        ApplyChainWidth(CaptureSource is not null && n["chainWidth"]?.GetValue<int>() is 1 or 2
+        ApplyChainWidth(!IsHardware && n["chainWidth"]?.GetValue<int>() is 1 or 2
             ? n["chainWidth"]!.GetValue<int>() : null);
         if (Inserts is not null) Inserts.CanMicSetup = Microphone;
         int capturePair = CapturePair + 1;

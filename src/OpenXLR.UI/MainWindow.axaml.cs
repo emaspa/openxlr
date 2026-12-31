@@ -551,6 +551,13 @@ public partial class MainWindow : Window
             InsertWindows.OpenChain(TopLevel.GetTopLevel((Control)sender!) as Window ?? this, mix.Inserts, $"mix:{mix.Id}");
     }
 
+    /// <summary>A classic channel tile's Inserts button: open the application channel's chain.</summary>
+    private void OnChannelInserts(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is ChannelViewModel { Inserts: { } inserts } channel)
+            InsertWindows.OpenChain(TopLevel.GetTopLevel((Control)sender!) as Window ?? this, inserts, channel.Id);
+    }
+
     /// <summary>A classic mix tile's EQ button: open the mix's EQ editor.</summary>
     private void OnMixEq(object? sender, RoutedEventArgs e)
     {
