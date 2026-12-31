@@ -113,7 +113,11 @@ public sealed partial class Mixer
                     catch (InvalidOperationException ex) { FailDuckStageLocked(bus, ex.Message); }
                 return;
             }
-            if (_built) SyncDuckBusesLocked();
+            if (_built)
+            {
+                SyncDuckBusesLocked();
+                SyncFxRoutesLocked();   // their sends follow the buses
+            }
         }
 
         static void Check(double value, double min, double max, string name)
@@ -131,13 +135,14 @@ public sealed partial class Mixer
     /// <summary>
     /// The two paths of one cell, both using the existing fader and mute
     /// calculation; both closed while the microphone's dry route carries the
-    /// cell instead (see <see cref="DryLegTargetLocked"/>).
+    /// cell instead (see <see cref="DryLegTargetLocked"/>), or the
+    /// application channel's effects do (<see cref="FxLegTargetsLocked"/>).
     /// </summary>
     private ((double Level, bool Muted) Direct, (double Level, bool Muted) Bus) CellLegTargetsLocked(
         string channel, string mix, out bool waiting)
     {
         var target = CellTargetLocked(channel, mix, out waiting);
-        if (DryCarriesLocked(channel, mix)) return ((0, true), (0, true));
+        if (DryCarriesLocked(channel, mix) || FxCarriesLocked(channel, mix)) return ((0, true), (0, true));
         return UsesDuckBusLocked(Cell(channel, mix), mix) ? ((0, true), target) : (target, (0, true));
     }
 
@@ -333,7 +338,13 @@ public sealed partial class Mixer
                 if (bus.Keys[i] is { } gone) { _pw.Unlink(gone); bus.Keys[i] = null; changed = true; }
                 continue;
             }
-            string keySink = _config.Channels.First(c => c.Id == keys[i]).SinkName;
+            // An application channel's key moves with its effects.
+            string keySink = ChannelTapLocked(_config.Channels.First(c => c.Id == keys[i]));
+            if (bus.Keys[i] is { } moved && moved.Pairs.Any(p => !p.From.StartsWith(keySink + ":", StringComparison.Ordinal)))
+            {
+                _pw.Unlink(moved);
+                bus.Keys[i] = null;
+            }
             changed |= EnsureDuckLinkLocked(ref bus.Keys[i], keySink, "monitor", stage.SinkName, $"key_{i}", 1, fromChannel: 0);
         }
         // Break before make: even a partial old output must go before a
@@ -415,6 +426,8 @@ public sealed partial class Mixer
             // former targets must get their direct sends back.
             foreach (string cell in _duckLegIndex.Keys.Where(c => c.EndsWith("|" + id, StringComparison.Ordinal)).ToList())
                 _duckLegIndex.Remove(cell);
+            foreach (string cell in _fxDuckLegIndex.Keys.Where(c => c.EndsWith("|" + id, StringComparison.Ordinal)).ToList())
+                _fxDuckLegIndex.Remove(cell);
             foreach (ChannelDefinition ch in _config.Channels)
                 if (_cells.Contains(Cell(ch.Id, id))) ApplyCellLocked(ch.Id, id);
         }
@@ -433,6 +446,7 @@ public sealed partial class Mixer
         }
         _duckBuses.Clear();
         _duckLegIndex.Clear();
+        _fxDuckLegIndex.Clear();
         _duckErrors.Clear();
     }
 

@@ -184,6 +184,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
             }
         }
         DiscoverDryLegsLocked();
+        DiscoverFxLegsLocked();
     }
 
     /// <summary>
@@ -292,6 +293,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
             if (monitorOutputSink is not null) SetMonitorOutputsLocked([monitorOutputSink]);
             WireAuxRouteLocked();
             foreach (MixDefinition mix in config.Mixes) WireMixChainLocked(mix);
+            foreach (ChannelDefinition channel in config.Channels.Where(c => c.IsApplication)) WireFxChainLocked(channel);
             // Line In shows once the capture source is wired and its port count known.
             SyncPresentNodesLocked();
             // The soundboard's player went with the last graph; it starts
@@ -648,7 +650,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
             UnlinkDiscardedInputFeed(old, nextFeeds.GetValueOrDefault(key));
         foreach ((string key, PortLink old) in _chainOuts)
             if (!ReferenceEquals(old, nextChainOuts.GetValueOrDefault(key))) _pw.Unlink(old);
-        foreach (string key in _chains.Keys.Where(k => !k.StartsWith("mix:", StringComparison.Ordinal)).ToList())
+        foreach (string key in _chains.Keys.Where(IsInputChainLocked).ToList())
         {
             if (!ReferenceEquals(_chains[key], nextChains.GetValueOrDefault(key))) _pw.StopFilter(_chains[key]);
             _chains.Remove(key);
@@ -720,10 +722,11 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
 
     private void RemoveInputChainsLocked()
     {
-        // Input chains only; mix chains are owned by WireMixChainLocked.
+        // Input chains only; mix chains are owned by WireMixChainLocked,
+        // application channels' by WireFxChainLocked.
         foreach (PortLink link in _chainOuts.Values) _pw.Unlink(link);
         _chainOuts.Clear();
-        foreach (string key in _chains.Keys.Where(k => !k.StartsWith("mix:", StringComparison.Ordinal)).ToList())
+        foreach (string key in _chains.Keys.Where(IsInputChainLocked).ToList())
         {
             _pw.StopFilter(_chains[key]);
             _chains.Remove(key);
@@ -780,6 +783,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
             soundCheckChanged |= TrackVoiceReportsLocked();
             soundCheckChanged |= HealDuckBusesLocked();
             soundCheckChanged |= SyncDryRoutesLocked();
+            soundCheckChanged |= SyncFxRoutesLocked();
             soundCheckChanged |= HealMixEqStagesLocked();
             if (_chains.Count == 0 && _mixDelays.Count == 0 && _latencyReports.Count == 0)
                 return EnsureMixRoutesLocked() || soundCheckChanged;
@@ -800,7 +804,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
             HashSet<string>? waitingForPause = MicrophonesPausedLocked && _microphonePausePending
                 ? _config.Channels.Where(UnconfirmedMicrophonePauseLocked).Select(c => c.Id).ToHashSet(StringComparer.Ordinal) : null;
             foreach ((string key, FilterHandle chain) in _chains)
-                if (!key.StartsWith("mix:", StringComparison.Ordinal) && waitingForPause?.Contains(key) != true && !chain.IsAlive)
+                if (IsInputChainLocked(key) && waitingForPause?.Contains(key) != true && !chain.IsAlive)
                 {
                     ChainDiedLocked(key, chain);
                     broken.Add(key);
@@ -1512,7 +1516,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
             if (MixForKey(key) is MixDefinition mix) WireMixChainLocked(mix);
             else if (IsInsertChannel(key)) inputs.Add(key);
         }
-        if (inputs.Count > 0) WireInputFeedsLocked(inputs);
+        WireChannelChainsLocked(inputs);
         if (endWine) EndUnusedWineLocked();
     }
 
@@ -1596,7 +1600,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
                 NativePluginHost? host = stage?.NativeHost;
                 return new InsertStatus(i,
                     PluginCatalog.Find(i) is not { } plugin ? "plugin not installed"
-                    : _config.Channels.FirstOrDefault(c => c.Id == channel && c.CaptureSource is not null)?.ChainWidth is int width
+                    : _config.Channels.FirstOrDefault(c => c.Id == channel && c.InputPair is null)?.ChainWidth is int width
                         && !plugin.Fits(width) ? $"plugin has no {(width == 1 ? "mono" : "stereo")} layout for this chain"
                     : !i.Bypass && _insertErrors.TryGetValue(channel, out string? err) ? err
                     : host?.EditorStalled == true ? "the plugin's editor stopped answering; its controls are frozen while audio keeps playing"
@@ -4082,6 +4086,9 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
             bool dry = DryCarriesLocked(channelId, mixId);
             int? dryLeg = _dryLegIndex.TryGetValue(cell, out int dryIndex) ? dryIndex : null;
             if (!dry && dryLeg is int closing) Leg(closing, (0, true));
+            // The same order for an application channel's effects route.
+            bool fx = FxCarriesLocked(channelId, mixId);
+            if (!fx) WriteFxLegsLocked(channelId, mixId);
             // Close the unused leg first. A failed close must never be
             // followed by opening the other path onto the same audio.
             if (bus && UsesDuckBusLocked(cell, mixId))
@@ -4095,6 +4102,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
                 Leg(direct, targets.Direct);
             }
             if (dry && dryLeg is int opening) Leg(opening, DryLegTargetLocked(channelId, mixId));
+            if (fx) WriteFxLegsLocked(channelId, mixId);
             if (waiting) MarkCellPendingLocked(cell); else _pendingCells.Remove(cell);
         }
 
@@ -4136,6 +4144,8 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
         if (_legIndex.TryGetValue(cell, out int direct)) _legWritten.Remove(direct);
         if (_duckLegIndex.TryGetValue(cell, out int bus)) _legWritten.Remove(bus);
         if (_dryLegIndex.TryGetValue(cell, out int dry)) _legWritten.Remove(dry);
+        if (_fxLegIndex.TryGetValue(cell, out int fx)) _legWritten.Remove(fx);
+        if (_fxDuckLegIndex.TryGetValue(cell, out int fxBus)) _legWritten.Remove(fxBus);
     }
 
     /// <summary>A cell that could not be pushed, and a fresh round of tries for it.</summary>
@@ -4247,6 +4257,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
         var held = new List<string>();
         if (_legIndex.Count == 0) return held;
         (IReadOnlyDictionary<int, (int Percent, bool Muted)> legs, IReadOnlySet<int> mislinked) = _pw.CombineLegs();
+        var fxLost = new HashSet<string>(StringComparer.Ordinal);
         foreach ((string cell, int index) in _legIndex.ToList())
         {
             if (_pendingCells.Contains(cell) || !_cells.Contains(cell)) continue;
@@ -4269,13 +4280,16 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
             // A dry leg the registry does not show yet is left for the next sweep.
             bool dryHeld = !_dryLegIndex.TryGetValue(cell, out int dryIndex) || !legs.TryGetValue(dryIndex, out var dryLeg)
                 || Matches(dryLeg, DryLegTargetLocked(channel, mix));
-            if (directHeld && busHeld && dryHeld) continue;
+            bool fxHeld = FxLegsHeldLocked(channel, mix, legs, mislinked, fxLost);
+            if (directHeld && busHeld && dryHeld && fxHeld) continue;
             // The leg moved from outside, or never took our write: what the
             // mixer remembers writing no longer holds, so write it all.
             ForgetLegWritesLocked(cell);
             ApplyCellLocked(channel, mix);
             held.Add(cell);
         }
+        // A route short of a send is loaded again by SyncFxRoutesLocked.
+        foreach ((string channel, FxRoute route) in _fxRoutes) route.LostSweeps = fxLost.Contains(channel) ? route.LostSweeps + 1 : 0;
         return held;
 
         static bool Matches((int Percent, bool Muted) leg, (double Level, bool Muted) target)
@@ -4359,6 +4373,7 @@ public sealed partial class Mixer : IDisposable, ILayoutInfo
         RemoveEqStagesLocked();
         RemoveDuckBusesLocked();
         DropDryRoutesLocked();
+        DropFxRoutesLocked();
         RemoveInputChainsLocked();
         RemoveMixChainsLocked();
         _chainStructures.Clear();

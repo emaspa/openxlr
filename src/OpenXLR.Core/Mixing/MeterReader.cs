@@ -279,6 +279,17 @@ public sealed class MeterReader : IDisposable
         lock (_gate) RemoveLocked(id);
     }
 
+    /// <summary>Read meter <paramref name="id"/> from another sink; one already on it keeps its capture process.</summary>
+    public void Retarget(string id, string sinkName)
+    {
+        lock (_gate)
+        {
+            if (_meters.TryGetValue(id, out Meter? meter) && meter.SinkName == sinkName) return;
+            RemoveLocked(id);
+            AddLocked(id, SinkMeter(sinkName), sinkName);
+        }
+    }
+
     private void RemoveLocked(string id)
     {
         if (!_meters.Remove(id, out Meter? meter)) return;

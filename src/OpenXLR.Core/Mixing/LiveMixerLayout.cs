@@ -255,6 +255,7 @@ public sealed partial class Mixer
             if (_soundCheckChannel == id)
                 StopSoundCheckLocked(restore: false, error: "Sound Check stopped because the capture input was deleted.");
             bool chained = _chains.ContainsKey(id);
+            RemoveFxRouteLocked(gone);
             RemoveCaptureRouteLocked(id);
             RemoveClockBridgeLocked(id);
             // A bridged plugin in the deleted chain may have been the last
@@ -370,6 +371,7 @@ public sealed partial class Mixer
             SyncDuckingLocked();
             // A dry route names the monitor mixes it feeds; a new one needs it loaded again.
             if (kind == MixKind.Monitor) SyncDryRoutesLocked();
+            SyncFxRoutesLocked();
         }
     }
 
@@ -483,6 +485,7 @@ public sealed partial class Mixer
                     catch (Exception ex) { errors.Add(ex.Message); }
                 }
             if (mix.Kind == MixKind.Monitor) SyncDryRoutesLocked();
+            SyncFxRoutesLocked();
             if (errors.Count > 0)
                 throw new InvalidOperationException(
                     $"the mix was removed, but a PipeWire node could not be unloaded ({string.Join("; ", errors)}); it disappears when the daemon restarts");
@@ -538,6 +541,7 @@ public sealed partial class Mixer
             _streams.Remove(streamId);   // the next sweep confirms the destination
         }
         string oldDescription = $"OpenXLR {previousName}";
+        SuspendFxInputLocked(id);
         _meters.Remove($"ch:{id}");
         if (_combineModules.Remove(id, out uint old))
         {
@@ -589,6 +593,7 @@ public sealed partial class Mixer
         // The soundboard's player is linked to the sink's ports, which went
         // with the old sink.
         if (channel.Id == SoundboardChannel) RelinkPlayerLocked();
+        SyncFxRoutesLocked();
         if (!complete)
             throw new InvalidOperationException(
                 "the name was saved, but not every send of the reloaded channel came up within 3 s; check its sends, or restart the daemon");

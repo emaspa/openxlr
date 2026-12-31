@@ -245,7 +245,7 @@ unit sends XLR 1 to the computer before its low cut, with
 `softClipGuardError`, `compensateMixLatency`, `mixDelayMilliseconds`,
 `mixLatencyError` (see [plugin latency](#plugin-latency)), `eqLimits` (see
 [microphone EQ](#microphone-eq)), `inserts`
-(chains by insert key, `xlr1`, `xlr2`, a capture channel id or `mix:<id>`; each entry carries
+(chains by insert key, `xlr1`, `xlr2`, a capture or application channel id or `mix:<id>`; each entry carries
 `insert`, `error`, `meters`, `nativeHostRunning`, `nativeUiBlocked`,
 `nativeUiBlockReason`, `filterChainError`, `windowsHostRunning`,
 `windowsHostError`, `latencyMilliseconds` and
@@ -366,7 +366,7 @@ failure in that final acknowledgement (or an `error` without a request id):
 | `rescanPlugins` | none | read the plugin directories again, for plugins installed by other means; answered with `pluginInstall` |
 | `addPluginSearchPath` | `kind`, `path` | add an existing folder to the `lv2`, `clap` or `vst3` search path, or with `windows` to the [Windows plugin folders](#windows-plugin-folders), without copying anything, save the list in `daemon.json` and read the catalogues again; answered with `pluginInstall`. See [Plugin search paths](#plugin-search-paths) |
 | `removePluginSearchPath` | `kind`, `path` | stop searching an added folder, keeping its files, and read the catalogues again; works for a folder that no longer exists; answered with `pluginInstall` |
-| `setInserts` | `channel`, `inserts[]` | replace a chain; `channel` is `xlr1`, `xlr2`, a capture channel id or `mix:<id>`, each insert is `{id, kind, plugin, label?, bypass?, ownBlock?, params?}` where `kind` is `"lv2"` with the plugin URI, `"clap"` with the plugin's id, or `"vst3"` with the class id as 32 hex digits; a CLAP or VST3 insert always runs in the native host, so its `nativeHost` reads true whatever was sent. An insert being added is refused when its plugin cannot run at the chain's width (`chainWidth` on an input, two on a mix, by `widths` or the port counts as `plugins` describes them); an insert already in the chain, the same plugin under the same id, is left to the chain builder, so one can always be removed; an id kept while its `kind` or `plugin` changes counts as an addition. The daemon does not read a `windowsHost` in the chain. An insert keeps the [host of its Windows plugin](#windows-host), and one being added follows the default. Only this chain is rebuilt; every other chain keeps its running plugins |
+| `setInserts` | `channel`, `inserts[]` | replace a chain; `channel` is `xlr1`, `xlr2`, a capture or [application channel](#application-channel-chains) id or `mix:<id>`, each insert is `{id, kind, plugin, label?, bypass?, ownBlock?, params?}` where `kind` is `"lv2"` with the plugin URI, `"clap"` with the plugin's id, or `"vst3"` with the class id as 32 hex digits; a CLAP or VST3 insert always runs in the native host, so its `nativeHost` reads true whatever was sent. An insert being added is refused when its plugin cannot run at the chain's width (`chainWidth` on a channel, two on a mix, by `widths` or the port counts as `plugins` describes them); an insert already in the chain, the same plugin under the same id, is left to the chain builder, so one can always be removed; an id kept while its `kind` or `plugin` changes counts as an addition. The daemon does not read a `windowsHost` in the chain. An insert keeps the [host of its Windows plugin](#windows-host), and one being added follows the default. Only this chain is rebuilt; every other chain keeps its running plugins |
 | `setInsertBypass` | `channel`, `insertId`, `value` | bypass one insert; rebuilds this chain only |
 | `setInsertOwnBlock` | `channel`, `insertId`, `value` | `true` runs one insert's plugin [on its own block](#own-block), `false` back in PipeWire's cycle; saved with the insert as `ownBlock`. Rebuilds this chain only, which starts that insert's host again in the new mode. Refused when the insert is not in the chain, when `value` is not a boolean, and, for `true`, when the native plugin host is not installed |
 | `setInsertWindowsHost` | `channel`, `insertId`, `value` | `"openxlr"` pins one insert's Windows plugin to the [Windows plugin host](#windows-host) built into OpenXLR, `"yabridge"` pins it to yabridge, and `"default"` clears the pin so it follows the [default](#windows-host-default); a pin is saved with the insert as `windowsHost`. Rebuilds this chain only, which starts that insert's helper again with the same control values. Refused when the insert is not in the chain, when `value` is none of the three, and, for `"openxlr"`, when the build has no Windows plugin host, the plugin is not a Windows plugin bridged through yabridge, or its Windows module is missing or not 64-bit. `"yabridge"` and `"default"` are never refused |
@@ -1189,8 +1189,7 @@ channel.
 Each chain allows at most 16 inserts. A new plugin must fit the binding's
 width: a mono capture input reports "has no mono layout for an input chain"
 and a stereo capture input "has no stereo layout for an input chain" when
-it does not. Aux In, Line In and application channels still report "has no insert
-chain". A saved insert whose plugin does not fit the width stays in the
+it does not. Aux In and Line In report "has no insert chain". A saved insert whose plugin does not fit the width stays in the
 saved chain, is left out of the running one and carries its own error, and
 it can still be removed. CLAP, VST3 and native LV2 editors still need the
 native host.
@@ -1207,6 +1206,34 @@ Profiles save every input key, including an empty list. Recall replaces
 only the input keys the profile names, so an older profile leaves capture
 chains alone. Mix keys keep their existing absent-means-empty rule. The
 settings loader drops and logs insert keys outside the restored layout.
+
+### Application channel chains
+
+An application channel, the soundboard's SFX included, takes a stereo chain
+under its channel id. Its `chainWidth` is 2 and `microphone` false; an older
+daemon writes `chainWidth` as null there and refuses the chain, and drops one
+it finds in `mixer.json`. The commands, limits, profiles and undo are those
+of [capture input chains](#capture-input-chains).
+
+Applications play into the channel's sink themselves, so its chain runs
+beside that sink: from the sink's monitor, through the plugins, into a hidden
+sink `OpenXLR_ch_<id>.fx` that has a send into every mix. While it runs, the
+channel's own sends are closed and the hidden sink's carry the send levels,
+the channel volume and the mutes. The channel's meter, a ducking key on the
+channel and its pair in hardware mixing all follow the processed sound. No
+application stream moves when a chain comes or goes, but the switch between
+the two paths is a gap of about one block. A channel without an active insert
+has neither the chain nor the hidden sink.
+
+A chain that fails to load, cannot be linked or is given up on after repeated
+failures leaves the channel playing through its own sends, with the reason in
+the inserts' `error`. A changed set of mixes or ducked mixes loads the hidden
+sink again and keeps the plugins running. The delay a plugin adds makes the
+channel later than the others and than a video it belongs to;
+`compensateMixLatency` lines up mixes only.
+
+Soundboard auditions play straight into the monitor mixes and do not pass
+through SFX's chain.
 
 ### Block size
 

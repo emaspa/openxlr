@@ -89,7 +89,7 @@ public sealed partial class Mixer
         bool cg = ch.InputPair == 0 && _softClipGuard && (bound || _clipGuardApplicable);
         List<InsertDefinition> inserts = IsInsertChannel(ch.Id) ? InsertsFor(ch.Id) : [];
         bool anyInsert = inserts.Any(i => !i.Bypass && PluginCatalog.Find(i) is { } plugin
-            && (ch.CaptureSource is null || plugin.Fits(ch.ChainWidth!.Value)));
+            && (ch.InputPair is not null || plugin.Fits(ch.ChainWidth!.Value)));
         return new InputRoute(ch, input, bound, looped, lc ? _lowCutHz : 0, cg, inserts, anyInsert)
         {
             Source = looped ? _soundCheck!.SourceName : input,
@@ -152,7 +152,7 @@ public sealed partial class Mixer
                 || !PushChainParamsLocked(ch.Id, before.GetValueOrDefault(ch.Id)))
                 inputs.Add(ch.Id);
         }
-        if (inputs.Count > 0) WireInputFeedsLocked(inputs);
+        WireChannelChainsLocked(inputs);
 
         foreach (MixDefinition mix in _config.Mixes)
         {
@@ -162,6 +162,15 @@ public sealed partial class Mixer
                 || !PushChainParamsLocked(key, before.GetValueOrDefault(key)))
                 WireMixChainLocked(mix);
         }
+    }
+
+    /// <summary>Build the chains of these channels again: the inputs' together, an application channel's on its own route.</summary>
+    private void WireChannelChainsLocked(IReadOnlyCollection<string> keys)
+    {
+        List<ChannelDefinition> applications = [.. _config.Channels.Where(c => c.IsApplication && keys.Contains(c.Id))];
+        string[] inputs = [.. keys.Where(k => applications.All(c => c.Id != k))];
+        if (inputs.Length > 0) WireInputFeedsLocked(inputs);
+        foreach (ChannelDefinition channel in applications) WireFxChainLocked(channel);
     }
 
     /// <summary>
@@ -197,11 +206,11 @@ public sealed partial class Mixer
         // The chain names LV2 stages i0, i1, ... in the order of the
         // non-bypassed, loadable inserts, so find this insert's stage index.
         int k = 0;
-        ChannelDefinition? capture = _config.Channels.FirstOrDefault(c => c.Id == key && c.CaptureSource is not null);
-        if (capture is not null && PluginCatalog.Find(list[idx])?.Fits(capture.ChainWidth!.Value) != true) return true;
+        ChannelDefinition? fitted = _config.Channels.FirstOrDefault(c => c.Id == key && c.InputPair is null);
+        if (fitted is not null && PluginCatalog.Find(list[idx])?.Fits(fitted.ChainWidth!.Value) != true) return true;
         for (int j = 0; j < idx; j++)
             if (!list[j].Bypass && PluginCatalog.Find(list[j]) is { } plugin
-                && (capture is null || plugin.Fits(capture.ChainWidth!.Value))) k++;
+                && (fitted is null || plugin.Fits(fitted.ChainWidth!.Value))) k++;
         try { _pw.SetFilterControl(chain, $"i{k}:{symbol}", value); }
         catch (InvalidOperationException) { return false; }
         return true;

@@ -519,6 +519,8 @@ Multiple interfaces can therefore supply audio simultaneously, independently
 of the interface selected for hardware controls. Hardware controls still
 target their unit. The software low cut and ClipGuard stay on the XLR
 strips.
+Application channels host a stereo insert chain through the API, with
+`chainWidth: 2` ([api.md](api.md#application-channel-chains)).
 Capture inputs host their own insert chains through the API. A binding with
 `captureMonoChannel` has `microphone: true` and `chainWidth: 1`; a pair has
 `microphone: false` and `chainWidth: 2`, even while disconnected. Every

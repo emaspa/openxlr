@@ -95,6 +95,14 @@ public sealed partial class MonitorVolumeIntegrationTests
             WaitForRecovery(() => PortsFrom("OpenXLR_ch_music").SequenceEqual(["playback_AUX4", "playback_AUX5"]));
             WaitForRecovery(() => PortsFrom("OpenXLR_ch_sfx").SequenceEqual(["playback_AUX12", "playback_AUX13"]));
             Assert.Empty(PortsFrom("OpenXLR_ch_xlr1"));
+            // A channel with inserts plays its processed sound on the same pair, and its own again without them.
+            Run(new() { Cmd = "setInserts", Channel = "music", Inserts = [CaptureChainFixture.Gain(2)] });
+            WaitForRecovery(() => PortsFrom("OpenXLR_ch_music.fx").SequenceEqual(["playback_AUX4", "playback_AUX5"])
+                && PortsFrom("OpenXLR_ch_music").Length == 0);
+            Sweep();
+            Assert.Empty(PortsFrom("OpenXLR_ch_music"));
+            Run(new() { Cmd = "setInserts", Channel = "music", Inserts = [] });
+            WaitForRecovery(() => PortsFrom("OpenXLR_ch_music").SequenceEqual(["playback_AUX4", "playback_AUX5"]));
             Assert.Equal(1.0, SinkVolume(), 2);
             Assert.Equal(0.5, service.Snapshot()!.OutputVolume!.Value, 2);
             // The unit: section 0 from the faders, byte 98 at 0 dB, Headphones 1
