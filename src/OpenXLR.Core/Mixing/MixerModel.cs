@@ -163,8 +163,12 @@ public sealed record ChannelDefinition(string Id, string Name)
     /// <summary>XLR strips and capture inputs bound to one mono port.</summary>
     public bool Microphone => Id is "xlr1" or "xlr2" || CaptureSource is not null && CaptureMonoChannel is not null;
 
-    /// <summary>The binding decides the chain width even while its source is absent.</summary>
-    public int? ChainWidth => Microphone ? 1 : CaptureSource is not null ? 2 : null;
+    /// <summary>
+    /// The width of the channel's insert chain. The binding decides a capture
+    /// input's even while its source is absent, and an application channel's
+    /// is stereo. Null on the USB Aux and Line In strips, which have none.
+    /// </summary>
+    public int? ChainWidth => Microphone ? 1 : CaptureSource is not null || IsApplication ? 2 : null;
 
     /// <summary>PipeWire node name of the channel sink.</summary>
     public string SinkName => $"OpenXLR_ch_{Id}";
@@ -175,6 +179,12 @@ public sealed record ChannelDefinition(string Id, string Name)
     /// each monitor mix only.
     /// </summary>
     public string DrySinkName => $"{SinkName}.dry";
+
+    /// <summary>
+    /// The hidden combine an application channel's insert chain plays into,
+    /// with a send into every mix. See <see cref="Mixer"/>'s ChannelFx.cs.
+    /// </summary>
+    public string FxSinkName => $"{SinkName}.fx";
 }
 
 /// <summary>Live mixer state pushed to clients.</summary>

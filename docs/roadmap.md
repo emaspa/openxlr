@@ -318,12 +318,13 @@ LV2, CLAP and VST3 hosting and plugin installation are complete. Fixes to
 the existing hosts are maintenance and land at any time; new plugin
 features wait until the sections above are done.
 
-The first one, when that time comes: an EQ and an insert chain on
-application channels. Today a chain sits on a microphone, a capture input
-or a whole mix, so a compressor on Voice Chat alone is not possible.
+The first one has started ahead of that order, by the maintainer's decision:
+an insert chain on application channels, so a compressor on Voice Chat or on
+a soundboard's channel leaves the microphone alone. The mixer and the API
+have it; the UI, the Stream Deck plugin and the manual follow, then an EQ on
+the same channels.
 
-One piece of plugin work has started ahead of that order, by the
-maintainer's decision: a Windows plugin host of our own, built into OpenXLR,
+Another piece of plugin work started ahead of that order the same way: a Windows plugin host of our own, built into OpenXLR,
 to replace yabridge and the optional companion. A small Windows program
 runs the plugin under Wine and talks to the native plugin host directly.
 What exists is in the tree behind the build flag `WINHOST=1`. It carries

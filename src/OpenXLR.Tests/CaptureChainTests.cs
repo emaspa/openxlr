@@ -28,7 +28,7 @@ public sealed class CaptureChainTests
         foreach (ChannelStatus channel in state.Channels)
         {
             bool microphone = channel.Id is "xlr1" or "xlr2" or "mono";
-            int? width = microphone ? 1 : channel.Id == "stereo" ? 2 : null;
+            int? width = microphone ? 1 : channel.Id is "aux" or "line" ? null : 2;   // a capture pair and every application channel
             Assert.Equal(microphone, channel.Microphone);
             Assert.Equal(width, channel.ChainWidth);
             Assert.Equal(width is not null, mixer.IsInsertKey(channel.Id));
@@ -43,7 +43,10 @@ public sealed class CaptureChainTests
         Assert.True(mono.GetProperty("microphone").GetBoolean());
         Assert.Equal(1, mono.GetProperty("chainWidth").GetInt32());
         JsonElement app = json.RootElement.GetProperty("channels").EnumerateArray().Single(c => c.GetProperty("id").GetString() == "system");
-        Assert.Equal(JsonValueKind.Null, app.GetProperty("chainWidth").ValueKind);
+        Assert.Equal(2, app.GetProperty("chainWidth").GetInt32());
+        Assert.False(app.GetProperty("microphone").GetBoolean());
+        JsonElement aux = json.RootElement.GetProperty("channels").EnumerateArray().Single(c => c.GetProperty("id").GetString() == "aux");
+        Assert.Equal(JsonValueKind.Null, aux.GetProperty("chainWidth").ValueKind);
     }
 
     [Theory]
@@ -81,9 +84,9 @@ public sealed class CaptureChainTests
                 ["mix:monitor"] = [], ["mix:custom"] = [], ["mix:missing"] = [], ["apps"] = [], ["aux"] = [], ["missing"] = [] },
         };
         MixerSettings kept = SavedMixerValidation.Sanitize(settings, out IReadOnlyList<string> dropped);
-        Assert.Equal(new[] { "mix:custom", "mix:monitor", "mono", "stereo", "xlr1", "xlr2" }, kept.Inserts.Keys.Order());
+        Assert.Equal(new[] { "apps", "mix:custom", "mix:monitor", "mono", "stereo", "xlr1", "xlr2" }, kept.Inserts.Keys.Order());
         Assert.Equal(Insert.Plugin, Assert.Single(kept.Inserts["stereo"]).Plugin);
-        Assert.Equal(4, dropped.Count);
+        Assert.Equal(3, dropped.Count);
         Assert.All(dropped, text => Assert.Contains("has no insert chain", text));
         SavedMixerValidation.Validate(new OpenXLR.Core.MixerScene { Inserts = new() { ["deleted"] = [Insert] } });
     }
@@ -102,7 +105,8 @@ public sealed class CaptureChainTests
     [InlineData("stereo", 1, "no stereo layout for an input chain")]
     [InlineData("stereo", 2, null)]
     [InlineData("aux", 2, "has no insert chain")]
-    [InlineData("system", 2, "has no insert chain")]
+    [InlineData("system", 1, "no stereo layout for an input chain")]
+    [InlineData("system", 2, null)]
     public void InsertValidationUsesEachCaptureWidth(string channel, int width, string? error)
     {
         using var mixer = Layout();

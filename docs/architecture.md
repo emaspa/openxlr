@@ -91,6 +91,13 @@ modules or custom drivers:
   any channel being reloaded. The default layout's 10 channels and 5
   mixes are 15 sinks, plus a post sink per virtual microphone, and no
   loopback processes.
+- An application channel with an active insert gets a second, hidden
+  combine, `OpenXLR_ch_<id>.fx`, fed by its chain, which reads the
+  channel sink's monitor. The channel's own sends are held at zero and
+  muted while the hidden combine's carry the levels, so no application
+  stream moves. It names its mixes and duck buses exactly, never by
+  pattern, and is loaded again when they change. See
+  [application channel chains](api.md#application-channel-chains).
 - A microphone with the EQ in software, noise removal, the compressor or
   expander in software or the voice changer on gets one native stage,
   `OpenXLR_eq_<id>`, at the head of its route, before the low cut,

@@ -105,6 +105,7 @@ public sealed partial class Mixer
                 _pw.MeasurePluginLatency = previous;
                 throw;
             }
+            foreach (ChannelDefinition channel in _config.Channels.Where(c => c.IsApplication)) WireFxChainLocked(channel);
             foreach (MixDefinition mix in _config.Mixes)
             {
                 _restarts.Forget(DelayKey(mix.Id));

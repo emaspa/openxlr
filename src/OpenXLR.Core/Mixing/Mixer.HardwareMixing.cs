@@ -576,9 +576,18 @@ public sealed partial class Mixer
                 _pw.Unlink(link);
             }
             if (_config.Channels.FirstOrDefault(c => c.Id == channel) is not { } definition || _dormantChannels.Contains(channel)) continue;
-            _hardwareLinks[channel] = _pw.RouteTapToPair(definition.SinkName, "monitor", pro, pair);
+            _hardwareLinks[channel] = _pw.RouteTapToPair(ChannelTapLocked(definition), "monitor", pro, pair);
             _linkedPairs[channel] = pair;
         }
+    }
+
+    /// <summary>Move a channel's linked pair onto the sink its mixes hear now, its own or its effects'.</summary>
+    private void RetapHardwarePairLocked(ChannelDefinition channel)
+    {
+        if (!_linkedPairs.TryGetValue(channel.Id, out int pair) || !_hardwareLinks.TryGetValue(channel.Id, out PortLink? link)
+            || (JackSinkLocked() ?? HardwareOutputSinkLocked()) is not { } pro) return;
+        _pw.Unlink(link);
+        _hardwareLinks[channel.Id] = _pw.RouteTapToPair(ChannelTapLocked(channel), "monitor", pro, pair);
     }
 
     private void UnlinkHardwarePairsLocked()

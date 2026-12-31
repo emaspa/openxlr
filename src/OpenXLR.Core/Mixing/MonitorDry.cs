@@ -156,14 +156,18 @@ public sealed partial class Mixer
     /// ever gets a leg from the dry route.
     /// </summary>
     internal static string DryPattern(IEnumerable<MixDefinition> mixes)
+        => ExactSinks(mixes.Where(m => m.Kind == MixKind.Monitor).Select(m => m.SinkName));
+
+    /// <summary>A combine's slaves pattern that matches these sinks and no other.</summary>
+    internal static string ExactSinks(IEnumerable<string> sinks)
     {
         var pattern = new StringBuilder("~^(");
         bool first = true;
-        foreach (MixDefinition mix in mixes.Where(m => m.Kind == MixKind.Monitor))
+        foreach (string sink in sinks)
         {
             if (!first) pattern.Append('|');
             first = false;
-            foreach (char c in mix.SinkName)
+            foreach (char c in sink)
                 pattern.Append(char.IsAsciiLetterOrDigit(c) || c is '_' or '-' ? c.ToString() : $"[{c}]");
         }
         return pattern.Append(")$").ToString();

@@ -1773,6 +1773,10 @@ public sealed class PipeWireAdapter
         return filter;
     }
 
+    /// <summary>A stereo insert chain for an application channel, between its sink's monitor and its effects sink.</summary>
+    public FilterHandle CreateChannelChain(string id, string description, IReadOnlyList<InsertDefinition> inserts)
+        => CreateFilterChain($"OpenXLR_chfx_{id}_in", $"OpenXLR_chfx_{id}_out", description, 2, 0, false, inserts);
+
     /// <summary>A stereo insert chain for a mix, spliced between the mix and its consumers.</summary>
     public FilterHandle CreateMixChain(string id, string description, IReadOnlyList<InsertDefinition> inserts)
         => CreateFilterChain($"OpenXLR_ins_{id}_in", $"OpenXLR_ins_{id}_out", description, 2, 0, false, inserts);
